@@ -44,17 +44,27 @@
 Proved (no `sorry`): `MT.fallbacks_*`, `Geometry.two_halfBlock`,
 `Zone.thpCapable_iff_no_pinned`, `polluted_not_thpCapable`, `movable_le_block`,
 `pinned_le_block`; `Linux.claim_leaves_at_most_half_movable`, `allocate_movable_pinned`,
-`expand_pinned`, `movable_alloc_preserves_thpCapable`; `PMA.τ_mono`, `ρ_anti`,
+`expand_pinned`, `movable_alloc_preserves_thpCapable`, **`nofragment_alloc_label`**
+(label discipline under defrag_mode), **`steal_can_pollute`** (two-block witness),
+the label lemmas `label_of_head`, `claimBig_label`, `claimBlock_label` and the dyadic
+alignment facts `blockOf_eq_within`, `blockOf_range_big`; `PMA.τ_mono`, `ρ_anti`,
 `free_cells_lower`; `Aging.layoutScore_le_one`; `Realloc.impure_persists`;
-`TypeFollowsContent.firstStealFallback_not_movable`; `PcpOwnership.owned_block_label_stable`;
+`TypeFollowsContent.firstStealFallback_not_movable`, `claim_to_movable_strict`,
+**`nonmovable_alloc_not_in_movable_block`** (label discipline *without* defrag_mode
+under the October 2026 rules); `PcpOwnership.owned_block_label_stable`;
 `SPB.clean_gigaCapable`, `taint_only_when_unavoidable`; `BinModel.total_eq_sum_tainted`,
 `total_of_all_full`, `inv_init`, `total_update`, `tainted_update_*`, `inv_step`,
-`inv_steps`, `taint_bound`, `gigaCapable_bound`, `base_can_scatter`;
-`Proposal.pstep_sub_step`, `psteps_sub_steps`, `taint_bound_policy`,
+`inv_steps`, **`taint_bound`**, `gigaCapable_bound`, **`base_can_scatter`**;
+`Proposal.pstep_sub_step`, `psteps_sub_steps`, **`taint_bound_policy`**,
 `admissible_choice`, `refuse_admissible`, `canonical_admissible`.
 
-Open (`TODO(proof)`): `Linux.hygiene_invariant`, `Linux.nofragment_alloc_label`,
-`Linux.steal_can_pollute` (witness), `TypeFollowsContent.nonmovable_alloc_not_in_movable_block`.
+Open (`TODO(proof)`): `Linux.hygiene_invariant` only. Its proof needs two model
+refinements first (recorded in `01-linux-v7.3-model.md` §5): the HIGHATOMIC
+reserve/unreserve rules must be restricted to the situations the kernel actually
+reaches (a block containing a just-allocated page; a reserved buddy found on the
+HIGHATOMIC list), and frees of order ≥ `pageblock_order` must carry the fact that
+the freed range was one allocation (uniformly labelled blocks), which the frame
+state does not record.
 
 Imported from papers (`PAPER`, stated with `sorry` by design):
 `PMA.pma_amortized_moves`, `ContiguousObjects.classsort_O1_moves`,
