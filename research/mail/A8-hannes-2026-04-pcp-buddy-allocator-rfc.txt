@@ -1,0 +1,3663 @@
+# semcode query: lore -m '<20260403194526.477775-1-hannes@cmpxchg.org>' --thread -v
+# dumped 2026-10-29T01:38Z from /home/ziy/workspace1/semcode_db
+
+Looking up email with message_id: <20260403194526.477775-1-hannes@cmpxchg.org>
+
+Finding thread root for message: <20260403194526.477775-1-hannes@cmpxchg.org>
+Found thread root: <20260403194526.477775-1-hannes@cmpxchg.org>
+
+Thread: Found 18 message(s) in thread:
+
+1. Fri,  3 Apr 2026 15:40:33 -0400 - [RFC 0/2] mm: page_alloc: pcp buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <20260403194526.477775-1-hannes@cmpxchg.org>
+   Recipients: linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   Hi,
+   
+   this is an RFC for making the page allocator scale better with higher
+   thread counts and larger memory quantities.
+   
+   In Meta production, we're seeing increasing zone->lock contention that
+   was traced back to a few different paths. A prominent one is the
+   userspace allocator, jemalloc. Allocations happen from page faults on
+   all CPUs running the workload. Frees are cached for reuse, but the
+   caches are periodically purged back to the kernel from a handful of
+   purger threads. This breaks affinity between allocations and frees:
+   Both sides use their own PCPs - one side depletes them, the other one
+   overfills them. Both sides routinely hit the zone->locked slowpath.
+   
+   My understanding is that tcmalloc has a similar architecture.
+   
+   Another contributor to contention is process exits, where large
+   numbers of pages are freed at once. The current PCP can only reduce
+   lock time when pages are reused. Reuse is unlikely because it's an
+   avalanche of free pages on a CPU busy walking page tables. Every time
+   the PCP overflows, the drain acquires the zone->lock and frees pages
+   one by one, trying to merge buddies together.
+   
+   The idea proposed here is this: instead of single pages, make the PCP
+   grab entire pageblocks, split them outside the zone->lock. That CPU
+   then takes ownership of the block, and all frees route back to that
+   PCP instead of the freeing CPU's local one.
+   
+   This has several benefits:
+   
+   1. It's right away coarser/fewer allocations transactions under the
+      zone->lock.
+   
+   1a. Even if no full free blocks are available (memory pressure or
+       small zone), with splitting available at the PCP level means the
+       PCP can still grab chunks larger than the requested order from the
+       zone->lock freelists, and dole them out on its own time.
+   
+   2. The pages free back to where the allocations happen, increasing the
+      odds of reuse and reducing the chances of zone->lock slowpaths.
+   
+   3. The page buddies come back into one place, allowing upfront merging
+      under the local pcp->lock. This makes coarser/fewer freeing
+      transactions under the zone->lock.
+   
+   The big concern is fragmentation. Movable allocations tend to be a mix
+   of short-lived anon and long-lived file cache pages. By the time the
+   PCP needs to drain due to thresholds or pressure, the blocks might not
+   be fully re-assembled yet. To prevent gobbling up and fragmenting ever
+   more blocks, partial blocks are remembered on drain and their pages
+   queued last on the zone freelist. When a PCP refills, it first tries
+   to recover any such fragment blocks.
+   
+   On small or pressured machines, the PCP degrades to its previous
+   behavior. If a whole block doesn't fit the pcp->high limit, or a whole
+   block isn't available, the refill grabs smaller chunks that aren't
+   marked for ownership. The free side will use the local PCP as before.
+   
+   I still need to run broader benchmarks, but I've been consistently
+   seeing a 3-4% reduction in %sys time for simple kernel builds on my
+   32-way, 32G RAM test machine.
+   
+   A synthetic test on the same machine that allocates on many CPUs and
+   frees on just a few sees a consistent 1% increase in throughput.
+   
+   I would expect those numbers to increase with higher concurrency and
+   larger memory volumes, but verifying that is TBD.
+   
+   Sending an RFC to get an early gauge on direction.
+   
+   Based on 0257f64bdac7fdca30fa3cae0df8b9ecbec7733a.
+   
+    include/linux/mmzone.h     |  38 ++-
+    include/linux/page-flags.h |   9 +
+    mm/debug.c                 |   1 +
+    mm/internal.h              |  17 +
+    mm/mm_init.c               |  25 +-
+    mm/page_alloc.c            | 784 +++++++++++++++++++++++++++++++------------
+    mm/sparse.c                |   3 +-
+    7 files changed, 622 insertions(+), 255 deletions(-)
+   
+   --- End Message ---
+
+2. Fri,  3 Apr 2026 15:40:34 -0400 - [RFC 1/2] mm: page_alloc: replace pageblock_flags bitmap with struct pageblock_data
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <20260403194526.477775-2-hannes@cmpxchg.org>
+   In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org>
+   Recipients: linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org, Johannes Weiner <jweiner@meta.com>
+
+   --- Message Body ---
+   From: Johannes Weiner <jweiner@meta.com>
+   
+   Replace the packed pageblock_flags bitmap with a per-pageblock struct
+   containing its own flags word. This changes the storage from
+   NR_PAGEBLOCK_BITS bits per pageblock packed into shared unsigned longs,
+   to a dedicated unsigned long per pageblock.
+   
+   The free path looks up migratetype (from pageblock flags) immediately
+   followed by looking up pageblock ownership. Colocating them in a struct
+   means this hot path touches one cache line instead of two.
+   
+   The per-pageblock struct also eliminates all the bit-packing indexing
+   (pfn_to_bitidx, word selection, intra-word shifts), simplifying the
+   accessor code.
+   
+   Memory overhead: 8 bytes per pageblock (one unsigned long). With 2MB
+   pageblocks on x86_64, that's 4KB per GB -- up from ~0.5-1 bytes per
+   pageblock with the packed bitmap, but still negligible in absolute terms.
+   
+   No functional change.
+   
+   Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+   ---
+    include/linux/mmzone.h | 15 ++++----
+    mm/internal.h          | 17 +++++++++
+    mm/mm_init.c           | 25 ++++++-------
+    mm/page_alloc.c        | 81 ++++++------------------------------------
+    mm/sparse.c            |  3 +-
+    5 files changed, 48 insertions(+), 93 deletions(-)
+   
+   diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+   index 3e51190a55e4..2f202bda5ec6 100644
+   --- a/include/linux/mmzone.h
+   +++ b/include/linux/mmzone.h
+   @@ -916,7 +916,7 @@ struct zone {
+    	 * Flags for a pageblock_nr_pages block. See pageblock-flags.h.
+    	 * In SPARSEMEM, this map is stored in struct mem_section
+    	 */
+   -	unsigned long		*pageblock_flags;
+   +	struct pageblock_data	*pageblock_data;
+    #endif /* CONFIG_SPARSEMEM */
+    
+    	/* zone_start_pfn == zone_start_paddr >> PAGE_SHIFT */
+   @@ -1866,9 +1866,6 @@ static inline bool movable_only_nodes(nodemask_t *nodes)
+    #define PAGES_PER_SECTION       (1UL << PFN_SECTION_SHIFT)
+    #define PAGE_SECTION_MASK	(~(PAGES_PER_SECTION-1))
+    
+   -#define SECTION_BLOCKFLAGS_BITS \
+   -	((1UL << (PFN_SECTION_SHIFT - pageblock_order)) * NR_PAGEBLOCK_BITS)
+   -
+    #if (MAX_PAGE_ORDER + PAGE_SHIFT) > SECTION_SIZE_BITS
+    #error Allocator MAX_PAGE_ORDER exceeds SECTION_SIZE
+    #endif
+   @@ -1901,13 +1898,17 @@ static inline unsigned long section_nr_to_pfn(unsigned long sec)
+    #define SUBSECTION_ALIGN_UP(pfn) ALIGN((pfn), PAGES_PER_SUBSECTION)
+    #define SUBSECTION_ALIGN_DOWN(pfn) ((pfn) & PAGE_SUBSECTION_MASK)
+    
+   +struct pageblock_data {
+   +	unsigned long flags;
+   +};
+   +
+    struct mem_section_usage {
+    	struct rcu_head rcu;
+    #ifdef CONFIG_SPARSEMEM_VMEMMAP
+    	DECLARE_BITMAP(subsection_map, SUBSECTIONS_PER_SECTION);
+    #endif
+    	/* See declaration of similar field in struct zone */
+   -	unsigned long pageblock_flags[0];
+   +	struct pageblock_data pageblock_data[];
+    };
+    
+    void subsection_map_init(unsigned long pfn, unsigned long nr_pages);
+   @@ -1960,9 +1961,9 @@ extern struct mem_section **mem_section;
+    extern struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT];
+    #endif
+    
+   -static inline unsigned long *section_to_usemap(struct mem_section *ms)
+   +static inline struct pageblock_data *section_to_usemap(struct mem_section *ms)
+    {
+   -	return ms->usage->pageblock_flags;
+   +	return ms->usage->pageblock_data;
+    }
+    
+    static inline struct mem_section *__nr_to_section(unsigned long nr)
+   diff --git a/mm/internal.h b/mm/internal.h
+   index cb0af847d7d9..bb0e0b8a4495 100644
+   --- a/mm/internal.h
+   +++ b/mm/internal.h
+   @@ -787,6 +787,23 @@ static inline struct page *find_buddy_page_pfn(struct page *page,
+    	return NULL;
+    }
+    
+   +static inline struct pageblock_data *pfn_to_pageblock(const struct page *page,
+   +						      unsigned long pfn)
+   +{
+   +#ifdef CONFIG_SPARSEMEM
+   +	struct mem_section *ms = __pfn_to_section(pfn);
+   +	unsigned long idx = (pfn & (PAGES_PER_SECTION - 1)) >> pageblock_order;
+   +
+   +	return &section_to_usemap(ms)[idx];
+   +#else
+   +	struct zone *zone = page_zone(page);
+   +	unsigned long idx;
+   +
+   +	idx = (pfn - pageblock_start_pfn(zone->zone_start_pfn)) >> pageblock_order;
+   +	return &zone->pageblock_data[idx];
+   +#endif
+   +}
+   +
+    extern struct page *__pageblock_pfn_to_page(unsigned long start_pfn,
+    				unsigned long end_pfn, struct zone *zone);
+    
+   diff --git a/mm/mm_init.c b/mm/mm_init.c
+   index df34797691bd..f3751fe6e5c3 100644
+   --- a/mm/mm_init.c
+   +++ b/mm/mm_init.c
+   @@ -1467,36 +1467,31 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+    
+    #ifndef CONFIG_SPARSEMEM
+    /*
+   - * Calculate the size of the zone->pageblock_flags rounded to an unsigned long
+   - * Start by making sure zonesize is a multiple of pageblock_order by rounding
+   - * up. Then use 1 NR_PAGEBLOCK_BITS worth of bits per pageblock, finally
+   - * round what is now in bits to nearest long in bits, then return it in
+   - * bytes.
+   + * Calculate the size of the zone->pageblock_data array.
+   + * Round up the zone size to a pageblock boundary to get the
+   + * number of pageblocks, then multiply by the struct size.
+     */
+    static unsigned long __init usemap_size(unsigned long zone_start_pfn, unsigned long zonesize)
+    {
+   -	unsigned long usemapsize;
+   +	unsigned long nr_pageblocks;
+    
+    	zonesize += zone_start_pfn & (pageblock_nr_pages-1);
+   -	usemapsize = round_up(zonesize, pageblock_nr_pages);
+   -	usemapsize = usemapsize >> pageblock_order;
+   -	usemapsize *= NR_PAGEBLOCK_BITS;
+   -	usemapsize = round_up(usemapsize, BITS_PER_LONG);
+   +	nr_pageblocks = round_up(zonesize, pageblock_nr_pages) >> pageblock_order;
+    
+   -	return usemapsize / BITS_PER_BYTE;
+   +	return nr_pageblocks * sizeof(struct pageblock_data);
+    }
+    
+    static void __ref setup_usemap(struct zone *zone)
+    {
+    	unsigned long usemapsize = usemap_size(zone->zone_start_pfn,
+    					       zone->spanned_pages);
+   -	zone->pageblock_flags = NULL;
+   +	zone->pageblock_data = NULL;
+    	if (usemapsize) {
+   -		zone->pageblock_flags =
+   +		zone->pageblock_data =
+    			memblock_alloc_node(usemapsize, SMP_CACHE_BYTES,
+    					    zone_to_nid(zone));
+   -		if (!zone->pageblock_flags)
+   -			panic("Failed to allocate %ld bytes for zone %s pageblock flags on node %d\n",
+   +		if (!zone->pageblock_data)
+   +			panic("Failed to allocate %ld bytes for zone %s pageblock data on node %d\n",
+    			      usemapsize, zone->name, zone_to_nid(zone));
+    	}
+    }
+   diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+   index 2d4b6f1a554e..900a9da2cbeb 100644
+   --- a/mm/page_alloc.c
+   +++ b/mm/page_alloc.c
+   @@ -359,52 +359,18 @@ static inline bool _deferred_grow_zone(struct zone *zone, unsigned int order)
+    }
+    #endif /* CONFIG_DEFERRED_STRUCT_PAGE_INIT */
+    
+   -/* Return a pointer to the bitmap storing bits affecting a block of pages */
+   -static inline unsigned long *get_pageblock_bitmap(const struct page *page,
+   -							unsigned long pfn)
+   -{
+   -#ifdef CONFIG_SPARSEMEM
+   -	return section_to_usemap(__pfn_to_section(pfn));
+   -#else
+   -	return page_zone(page)->pageblock_flags;
+   -#endif /* CONFIG_SPARSEMEM */
+   -}
+   -
+   -static inline int pfn_to_bitidx(const struct page *page, unsigned long pfn)
+   -{
+   -#ifdef CONFIG_SPARSEMEM
+   -	pfn &= (PAGES_PER_SECTION-1);
+   -#else
+   -	pfn = pfn - pageblock_start_pfn(page_zone(page)->zone_start_pfn);
+   -#endif /* CONFIG_SPARSEMEM */
+   -	return (pfn >> pageblock_order) * NR_PAGEBLOCK_BITS;
+   -}
+   -
+    static __always_inline bool is_standalone_pb_bit(enum pageblock_bits pb_bit)
+    {
+    	return pb_bit >= PB_compact_skip && pb_bit < __NR_PAGEBLOCK_BITS;
+    }
+    
+   -static __always_inline void
+   -get_pfnblock_bitmap_bitidx(const struct page *page, unsigned long pfn,
+   -			   unsigned long **bitmap_word, unsigned long *bitidx)
+   +static __always_inline unsigned long *
+   +get_pfnblock_flags_word(const struct page *page, unsigned long pfn)
+    {
+   -	unsigned long *bitmap;
+   -	unsigned long word_bitidx;
+   -
+   -#ifdef CONFIG_MEMORY_ISOLATION
+   -	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 8);
+   -#else
+   -	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 4);
+   -#endif
+    	BUILD_BUG_ON(__MIGRATE_TYPE_END > MIGRATETYPE_MASK);
+    	VM_BUG_ON_PAGE(!zone_spans_pfn(page_zone(page), pfn), page);
+    
+   -	bitmap = get_pageblock_bitmap(page, pfn);
+   -	*bitidx = pfn_to_bitidx(page, pfn);
+   -	word_bitidx = *bitidx / BITS_PER_LONG;
+   -	*bitidx &= (BITS_PER_LONG - 1);
+   -	*bitmap_word = &bitmap[word_bitidx];
+   +	return &pfn_to_pageblock(page, pfn)->flags;
+    }
+    
+    
+   @@ -421,18 +387,14 @@ static unsigned long __get_pfnblock_flags_mask(const struct page *page,
+    					       unsigned long pfn,
+    					       unsigned long mask)
+    {
+   -	unsigned long *bitmap_word;
+   -	unsigned long bitidx;
+   -	unsigned long word;
+   +	unsigned long *flags_word = get_pfnblock_flags_word(page, pfn);
+    
+   -	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+    	/*
+    	 * This races, without locks, with set_pfnblock_migratetype(). Ensure
+    	 * a consistent read of the memory array, so that results, even though
+    	 * racy, are not corrupted.
+    	 */
+   -	word = READ_ONCE(*bitmap_word);
+   -	return (word >> bitidx) & mask;
+   +	return READ_ONCE(*flags_word) & mask;
+    }
+    
+    /**
+   @@ -446,15 +408,10 @@ static unsigned long __get_pfnblock_flags_mask(const struct page *page,
+    bool get_pfnblock_bit(const struct page *page, unsigned long pfn,
+    		      enum pageblock_bits pb_bit)
+    {
+   -	unsigned long *bitmap_word;
+   -	unsigned long bitidx;
+   -
+    	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+    		return false;
+    
+   -	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+   -
+   -	return test_bit(bitidx + pb_bit, bitmap_word);
+   +	return test_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+    }
+    
+    /**
+   @@ -493,18 +450,12 @@ get_pfnblock_migratetype(const struct page *page, unsigned long pfn)
+    static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
+    				      unsigned long flags, unsigned long mask)
+    {
+   -	unsigned long *bitmap_word;
+   -	unsigned long bitidx;
+   +	unsigned long *flags_word = get_pfnblock_flags_word(page, pfn);
+    	unsigned long word;
+    
+   -	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+   -
+   -	mask <<= bitidx;
+   -	flags <<= bitidx;
+   -
+   -	word = READ_ONCE(*bitmap_word);
+   +	word = READ_ONCE(*flags_word);
+    	do {
+   -	} while (!try_cmpxchg(bitmap_word, &word, (word & ~mask) | flags));
+   +	} while (!try_cmpxchg(flags_word, &word, (word & ~mask) | flags));
+    }
+    
+    /**
+   @@ -516,15 +467,10 @@ static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
+    void set_pfnblock_bit(const struct page *page, unsigned long pfn,
+    		      enum pageblock_bits pb_bit)
+    {
+   -	unsigned long *bitmap_word;
+   -	unsigned long bitidx;
+   -
+    	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+    		return;
+    
+   -	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+   -
+   -	set_bit(bitidx + pb_bit, bitmap_word);
+   +	set_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+    }
+    
+    /**
+   @@ -536,15 +482,10 @@ void set_pfnblock_bit(const struct page *page, unsigned long pfn,
+    void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+    			enum pageblock_bits pb_bit)
+    {
+   -	unsigned long *bitmap_word;
+   -	unsigned long bitidx;
+   -
+    	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+    		return;
+    
+   -	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+   -
+   -	clear_bit(bitidx + pb_bit, bitmap_word);
+   +	clear_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+    }
+    
+    /**
+   diff --git a/mm/sparse.c b/mm/sparse.c
+   index b5b2b6f7041b..c9473b9a5c24 100644
+   --- a/mm/sparse.c
+   +++ b/mm/sparse.c
+   @@ -298,7 +298,8 @@ static void __meminit sparse_init_one_section(struct mem_section *ms,
+    
+    static unsigned long usemap_size(void)
+    {
+   -	return BITS_TO_LONGS(SECTION_BLOCKFLAGS_BITS) * sizeof(unsigned long);
+   +	return (1UL << (PFN_SECTION_SHIFT - pageblock_order)) *
+   +		sizeof(struct pageblock_data);
+    }
+    
+    size_t mem_section_usage_size(void)
+   -- 
+   2.53.0
+   
+   --- End Message ---
+
+3. Fri, 03 Apr 2026 21:43:21 -0400 - Re: [RFC 1/2] mm: page_alloc: replace pageblock_flags bitmap with struct pageblock_data
+   From: Rik van Riel <riel@surriel.com>
+   Message-ID: <901716dddb748bd91a107cce1f95a8eb44ebeeae.camel@surriel.com>
+   In-Reply-To: <20260403194526.477775-2-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-2-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett"	 <Liam.Howlett@oracle.com>, linux-kernel@vger.kernel.org, Johannes Weiner	 <jweiner@meta.com>
+
+   --- Message Body ---
+   On Fri, 2026-04-03 at 15:40 -0400, Johannes Weiner wrote:
+   > From: Johannes Weiner <jweiner@meta.com>
+   >=20
+   > Replace the packed pageblock_flags bitmap with a per-pageblock struct
+   > containing its own flags word. This changes the storage from
+   > NR_PAGEBLOCK_BITS bits per pageblock packed into shared unsigned
+   > longs,
+   > to a dedicated unsigned long per pageblock.
+   >=20
+   
+   > Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+   
+   Reviewed-by: Rik van Riel <riel@surriel.com>
+   
+   
+   --=20
+   All Rights Reversed.
+   --- End Message ---
+
+4. Sun, 19 Apr 2026 21:40:23 -0400 - Re: [RFC 1/2] mm: page_alloc: replace pageblock_flags bitmap with struct pageblock_data
+   From: Zi Yan <ziy@nvidia.com>
+   Message-ID: <20AA822C-F702-4EC4-B0A3-5C5CEB1D1952@nvidia.com>
+   In-Reply-To: <20260403194526.477775-2-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-2-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org, Johannes Weiner <jweiner@meta.com>
+
+   --- Message Body ---
+   On 3 Apr 2026, at 15:40, Johannes Weiner wrote:
+   
+   > From: Johannes Weiner <jweiner@meta.com>
+   >
+   > Replace the packed pageblock_flags bitmap with a per-pageblock struct
+   > containing its own flags word. This changes the storage from
+   > NR_PAGEBLOCK_BITS bits per pageblock packed into shared unsigned longs,
+   > to a dedicated unsigned long per pageblock.
+   >
+   > The free path looks up migratetype (from pageblock flags) immediately
+   > followed by looking up pageblock ownership. Colocating them in a struct
+   > means this hot path touches one cache line instead of two.
+   >
+   > The per-pageblock struct also eliminates all the bit-packing indexing
+   > (pfn_to_bitidx, word selection, intra-word shifts), simplifying the
+   > accessor code.
+   >
+   > Memory overhead: 8 bytes per pageblock (one unsigned long). With 2MB
+   > pageblocks on x86_64, that's 4KB per GB -- up from ~0.5-1 bytes per
+   > pageblock with the packed bitmap, but still negligible in absolute terms.
+   >
+   > No functional change.
+   >
+   > Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+   > ---
+   >  include/linux/mmzone.h | 15 ++++----
+   >  mm/internal.h          | 17 +++++++++
+   >  mm/mm_init.c           | 25 ++++++-------
+   >  mm/page_alloc.c        | 81 ++++++------------------------------------
+   >  mm/sparse.c            |  3 +-
+   >  5 files changed, 48 insertions(+), 93 deletions(-)
+   >
+   > diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+   > index 3e51190a55e4..2f202bda5ec6 100644
+   > --- a/include/linux/mmzone.h
+   > +++ b/include/linux/mmzone.h
+   > @@ -916,7 +916,7 @@ struct zone {
+   >  	 * Flags for a pageblock_nr_pages block. See pageblock-flags.h.
+   >  	 * In SPARSEMEM, this map is stored in struct mem_section
+   >  	 */
+   > -	unsigned long		*pageblock_flags;
+   > +	struct pageblock_data	*pageblock_data;
+   >  #endif /* CONFIG_SPARSEMEM */
+   >
+   >  	/* zone_start_pfn == zone_start_paddr >> PAGE_SHIFT */
+   > @@ -1866,9 +1866,6 @@ static inline bool movable_only_nodes(nodemask_t *nodes)
+   >  #define PAGES_PER_SECTION       (1UL << PFN_SECTION_SHIFT)
+   >  #define PAGE_SECTION_MASK	(~(PAGES_PER_SECTION-1))
+   >
+   > -#define SECTION_BLOCKFLAGS_BITS \
+   > -	((1UL << (PFN_SECTION_SHIFT - pageblock_order)) * NR_PAGEBLOCK_BITS)
+   > -
+   >  #if (MAX_PAGE_ORDER + PAGE_SHIFT) > SECTION_SIZE_BITS
+   >  #error Allocator MAX_PAGE_ORDER exceeds SECTION_SIZE
+   >  #endif
+   > @@ -1901,13 +1898,17 @@ static inline unsigned long section_nr_to_pfn(unsigned long sec)
+   >  #define SUBSECTION_ALIGN_UP(pfn) ALIGN((pfn), PAGES_PER_SUBSECTION)
+   >  #define SUBSECTION_ALIGN_DOWN(pfn) ((pfn) & PAGE_SUBSECTION_MASK)
+   >
+   > +struct pageblock_data {
+   > +	unsigned long flags;
+   
+   Would it be better to make this uint32_t if !CONFIG_MEMORY_ISOLATION
+   and uint64_t otherwise? MIGRATE_ISOLATE is the only reason to have
+   8 byte pageblock flag.
+   
+   <snip>
+   
+   > -#ifdef CONFIG_MEMORY_ISOLATION
+   > -	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 8);
+   > -#else
+   > -	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 4);
+   > -#endif
+   
+   We probably still need
+   
+   	BUILD_BUG_ON(NR_PAGEBLOCK_BITS > sizeof(struct pageblock_data));
+   
+   just in case in the future we add too many pageblock bits.
+   
+   
+   Otherwise, this patch can be sent and merged separately.
+   
+   
+   --
+   Best Regards,
+   Yan, Zi
+   --- End Message ---
+
+5. Fri,  3 Apr 2026 15:40:35 -0400 - [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <20260403194526.477775-3-hannes@cmpxchg.org>
+   In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org>
+   Recipients: linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On large machines, zone->lock is a scaling bottleneck for page
+   allocation. Two common patterns drive contention:
+   
+   1. Affinity violations: pages are allocated on one CPU but freed on
+   another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+   zone buddy, and the allocating CPU refills from zone buddy -- both
+   under zone->lock, defeating PCP batching entirely.
+   
+   2. Concurrent exits: processes tearing down large address spaces
+   simultaneously overwhelm per-CPU PCP capacity, serializing on
+   zone->lock for overflow.
+   
+   Solution
+   
+   Extend the PCP to operate on whole pageblocks with ownership tracking.
+   
+   Each CPU claims pageblocks from the zone buddy and splits them
+   locally. Pages are tagged with their owning CPU, so frees route back
+   to the owner's PCP regardless of which CPU frees. This eliminates
+   affinity violations: the owner CPU's PCP absorbs both allocations and
+   frees for its blocks without touching zone->lock.
+   
+   It also shortens zone->lock hold time during drain and refill
+   cycles. Whole blocks are acquired under zone->lock and then split
+   outside of it. Affinity routing to the owning PCP on free enables
+   buddy merging outside the zone->lock as well; a bottom-up merge pass
+   runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+   
+   PCP refill uses a four-phase approach:
+   
+   Phase 0: recover owned fragments previously drained to zone buddy.
+   Phase 1: claim whole pageblocks from zone buddy.
+   Phase 2: grab sub-pageblock chunks without migratetype stealing.
+   Phase 3: traditional __rmqueue() with migratetype fallback.
+   
+   Phase 0/1 pages are owned and marked PagePCPBuddy, making them
+   eligible for PCP-level merging. Phase 2/3 pages are cached on PCP for
+   batching only -- no ownership, no merging. However, Phase 2 still
+   benefits from chunky zone transactions: it pulls higher-order entries
+   from zone free lists under zone->lock and splits them on the PCP
+   outside of it, rather than acquiring zone->lock per page.
+   
+   When PCP batch sizes are small (small machines with few CPUs) or the
+   zone is fragmented and no whole pageblocks are available, refill falls
+   through to Phase 2/3 naturally. The allocator degrades gracefully to
+   the original page-at-a-time behavior.
+   
+   When owned blocks accumulate long-lived allocations (e.g. a mix of
+   anonymous and file cache pages), partial block drains send the free
+   fragments to zone buddy and remember the block, so Phase 0 can recover
+   them on the next refill. This allows the allocator to pack new
+   allocations next to existing ones in already-committed blocks rather
+   than consuming fresh pageblocks, keeping fragmentation contained.
+   
+   Data structures:
+   
+   - per_cpu_pages: +owned_blocks list head, +PCPF_CPU_DEAD flag to gate
+     enqueuing on offline CPUs.
+   - pageblock_data: +cpu (owner), +block_pfn, +cpu_node (recovery list
+     linkage). 32 bytes per pageblock, ~16KB per GB with 2MB pageblocks.
+   - PagePCPBuddy page type marks pages eligible for PCP-level merging.
+   
+   [riel@surriel.com: fix ownership clearing on direct block frees]
+   Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+   ---
+    include/linux/mmzone.h     |  23 +-
+    include/linux/page-flags.h |   9 +
+    mm/debug.c                 |   1 +
+    mm/page_alloc.c            | 705 +++++++++++++++++++++++++++++--------
+    4 files changed, 575 insertions(+), 163 deletions(-)
+   
+   diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+   index 2f202bda5ec6..a59260487ab4 100644
+   --- a/include/linux/mmzone.h
+   +++ b/include/linux/mmzone.h
+   @@ -714,17 +714,10 @@ enum zone_watermarks {
+    };
+    
+    /*
+   - * One per migratetype for each PAGE_ALLOC_COSTLY_ORDER. Two additional lists
+   - * are added for THP. One PCP list is used by GPF_MOVABLE, and the other PCP list
+   - * is used by GFP_UNMOVABLE and GFP_RECLAIMABLE.
+   + * One per migratetype for page orders up to and including PAGE_BLOCK_MAX_ORDER.
+     */
+   -#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+   -#define NR_PCP_THP 2
+   -#else
+   -#define NR_PCP_THP 0
+   -#endif
+   -#define NR_LOWORDER_PCP_LISTS (MIGRATE_PCPTYPES * (PAGE_ALLOC_COSTLY_ORDER + 1))
+   -#define NR_PCP_LISTS (NR_LOWORDER_PCP_LISTS + NR_PCP_THP)
+   +#define NR_PCP_ORDERS (PAGE_BLOCK_MAX_ORDER + 1)
+   +#define NR_PCP_LISTS (MIGRATE_PCPTYPES * NR_PCP_ORDERS)
+    
+    /*
+     * Flags used in pcp->flags field.
+   @@ -737,9 +730,13 @@ enum zone_watermarks {
+     * draining PCP for consecutive high-order pages freeing without
+     * allocation if data cache slice of CPU is large enough.  To reduce
+     * zone lock contention and keep cache-hot pages reusing.
+   + *
+   + * PCPF_CPU_DEAD: CPU is offline.  Don't enqueue freed pages; fall
+   + * back to zone buddy instead.
+     */
+    #define	PCPF_PREV_FREE_HIGH_ORDER	BIT(0)
+    #define	PCPF_FREE_HIGH_BATCH		BIT(1)
+   +#define	PCPF_CPU_DEAD			BIT(2)
+    
+    struct per_cpu_pages {
+    	spinlock_t lock;	/* Protects lists field */
+   @@ -755,6 +752,9 @@ struct per_cpu_pages {
+    #endif
+    	short free_count;	/* consecutive free count */
+    
+   +	/* Pageblocks owned by this CPU, for fragment recovery */
+   +	struct list_head owned_blocks;
+   +
+    	/* Lists of pages, one per migrate type stored on the pcp-lists */
+    	struct list_head lists[NR_PCP_LISTS];
+    } ____cacheline_aligned_in_smp;
+   @@ -1900,6 +1900,9 @@ static inline unsigned long section_nr_to_pfn(unsigned long sec)
+    
+    struct pageblock_data {
+    	unsigned long flags;
+   +	int cpu;			/* PCP ownership: owning cpu + 1, or 0 for zone-owned */
+   +	unsigned long block_pfn;	/* first PFN of pageblock */
+   +	struct list_head cpu_node;	/* per-CPU owned-blocks list */
+    };
+    
+    struct mem_section_usage {
+   diff --git a/include/linux/page-flags.h b/include/linux/page-flags.h
+   index f7a0e4af0c73..6798f78ef677 100644
+   --- a/include/linux/page-flags.h
+   +++ b/include/linux/page-flags.h
+   @@ -934,6 +934,7 @@ enum pagetype {
+    	PGTY_zsmalloc		= 0xf6,
+    	PGTY_unaccepted		= 0xf7,
+    	PGTY_large_kmalloc	= 0xf8,
+   +	PGTY_pcp_buddy		= 0xf9,
+    
+    	PGTY_mapcount_underflow = 0xff
+    };
+   @@ -1002,6 +1003,14 @@ static __always_inline void __ClearPage##uname(struct page *page)	\
+     */
+    PAGE_TYPE_OPS(Buddy, buddy, buddy)
+    
+   +/*
+   + * PagePCPBuddy() indicates that the page is free and in a per-cpu
+   + * buddy allocator (see mm/page_alloc.c). Unlike PageBuddy() pages,
+   + * these are not on zone free lists and must not be isolated by
+   + * compaction or other zone-level code.
+   + */
+   +PAGE_TYPE_OPS(PCPBuddy, pcp_buddy, pcp_buddy)
+   +
+    /*
+     * PageOffline() indicates that the page is logically offline although the
+     * containing section is online. (e.g. inflated in a balloon driver or
+   diff --git a/mm/debug.c b/mm/debug.c
+   index 77fa8fe1d641..d4542d5d202b 100644
+   --- a/mm/debug.c
+   +++ b/mm/debug.c
+   @@ -56,6 +56,7 @@ static const char *page_type_names[] = {
+    	DEF_PAGETYPE_NAME(table),
+    	DEF_PAGETYPE_NAME(buddy),
+    	DEF_PAGETYPE_NAME(unaccepted),
+   +	DEF_PAGETYPE_NAME(pcp_buddy),
+    };
+    
+    static const char *page_type_name(unsigned int page_type)
+   diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+   index 900a9da2cbeb..68de25d4c323 100644
+   --- a/mm/page_alloc.c
+   +++ b/mm/page_alloc.c
+   @@ -414,6 +414,22 @@ bool get_pfnblock_bit(const struct page *page, unsigned long pfn,
+    	return test_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+    }
+    
+   +/*
+   + * Extract migratetype from a pageblock_data pointer. Callers that
+   + * already have the pbd can avoid a redundant pfn_to_pageblock().
+   + */
+   +static __always_inline enum migratetype
+   +pbd_migratetype(const struct pageblock_data *pbd)
+   +{
+   +	unsigned long flags = READ_ONCE(pbd->flags) & MIGRATETYPE_AND_ISO_MASK;
+   +
+   +#ifdef CONFIG_MEMORY_ISOLATION
+   +	if (flags & BIT(PB_migrate_isolate))
+   +		return MIGRATE_ISOLATE;
+   +#endif
+   +	return flags & MIGRATETYPE_MASK;
+   +}
+   +
+    /**
+     * get_pfnblock_migratetype - Return the migratetype of a pageblock
+     * @page: The page within the block of interest
+   @@ -427,16 +443,7 @@ bool get_pfnblock_bit(const struct page *page, unsigned long pfn,
+    __always_inline enum migratetype
+    get_pfnblock_migratetype(const struct page *page, unsigned long pfn)
+    {
+   -	unsigned long mask = MIGRATETYPE_AND_ISO_MASK;
+   -	unsigned long flags;
+   -
+   -	flags = __get_pfnblock_flags_mask(page, pfn, mask);
+   -
+   -#ifdef CONFIG_MEMORY_ISOLATION
+   -	if (flags & BIT(PB_migrate_isolate))
+   -		return MIGRATE_ISOLATE;
+   -#endif
+   -	return flags & MIGRATETYPE_MASK;
+   +	return pbd_migratetype(pfn_to_pageblock(page, pfn));
+    }
+    
+    /**
+   @@ -519,6 +526,8 @@ void __meminit init_pageblock_migratetype(struct page *page,
+    					  enum migratetype migratetype,
+    					  bool isolate)
+    {
+   +	unsigned long pfn = page_to_pfn(page);
+   +	struct pageblock_data *pbd;
+    	unsigned long flags;
+    
+    	if (unlikely(page_group_by_mobility_disabled &&
+   @@ -537,8 +546,11 @@ void __meminit init_pageblock_migratetype(struct page *page,
+    	if (isolate)
+    		flags |= BIT(PB_migrate_isolate);
+    #endif
+   -	__set_pfnblock_flags_mask(page, page_to_pfn(page), flags,
+   -				  MIGRATETYPE_AND_ISO_MASK);
+   +	__set_pfnblock_flags_mask(page, pfn, flags, MIGRATETYPE_AND_ISO_MASK);
+   +
+   +	pbd = pfn_to_pageblock(page, pfn);
+   +	pbd->block_pfn = pfn;
+   +	INIT_LIST_HEAD(&pbd->cpu_node);
+    }
+    
+    #ifdef CONFIG_DEBUG_VM
+   @@ -624,19 +636,7 @@ static void bad_page(struct page *page, const char *reason)
+    
+    static inline unsigned int order_to_pindex(int migratetype, int order)
+    {
+   -
+   -#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+   -	bool movable;
+   -	if (order > PAGE_ALLOC_COSTLY_ORDER) {
+   -		VM_BUG_ON(order != HPAGE_PMD_ORDER);
+   -
+   -		movable = migratetype == MIGRATE_MOVABLE;
+   -
+   -		return NR_LOWORDER_PCP_LISTS + movable;
+   -	}
+   -#else
+   -	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
+   -#endif
+   +	VM_BUG_ON(order > PAGE_BLOCK_MAX_ORDER);
+    
+    	return (MIGRATE_PCPTYPES * order) + migratetype;
+    }
+   @@ -645,25 +645,14 @@ static inline int pindex_to_order(unsigned int pindex)
+    {
+    	int order = pindex / MIGRATE_PCPTYPES;
+    
+   -#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+   -	if (pindex >= NR_LOWORDER_PCP_LISTS)
+   -		order = HPAGE_PMD_ORDER;
+   -#else
+   -	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
+   -#endif
+   +	VM_BUG_ON(order > PAGE_BLOCK_MAX_ORDER);
+    
+    	return order;
+    }
+    
+    static inline bool pcp_allowed_order(unsigned int order)
+    {
+   -	if (order <= PAGE_ALLOC_COSTLY_ORDER)
+   -		return true;
+   -#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+   -	if (order == HPAGE_PMD_ORDER)
+   -		return true;
+   -#endif
+   -	return false;
+   +	return order <= pageblock_order;
+    }
+    
+    /*
+   @@ -696,6 +685,91 @@ static inline void set_buddy_order(struct page *page, unsigned int order)
+    	__SetPageBuddy(page);
+    }
+    
+   +/*
+   + * PCP pageblock ownership tracking.
+   + *
+   + * Ownership rules:
+   + * - Whole pageblocks acquired by rmqueue_bulk() Phase 1 are owned, meaning
+   + *   all frees will be routed to that PCP.
+   + * - Draining a whole pageblock back to the zone clears PCP ownership.
+   + * - Draining a partial block (due to PCP thresholds or memory pressure) puts
+   + *   the block on the pcp->owned_blocks list. A later refill will attempt to
+   + *   recover it in Phase 0.
+   + * - Whole pageblocks can assemble on the zone buddy due to PCP bypasses,
+   + *   e.g. during lock contention. __free_one_page() clears stale ownership.
+   + * - Phases 2/3 refill with fragments for pure caching - if there are not
+   + *   enough blocks or pcp->high restrictions. They do not participate
+   + *   in ownership, affinity enforcement, or on-PCP merging.
+   + *
+   + * PagePCPBuddy means "mergeable buddy on home PCP":
+   + * - Set when Phase 0/1 restore or acquire whole pageblocks.
+   + * - Propagated to split remainders in pcp_rmqueue_smallest().
+   + * - Set on freed pages from owned blocks routed to the owner PCP.
+   + * - NOT set for Phase 2/3 fragments or zone-owned frees.
+   + * - The merge pass in free_pcppages_bulk() only processes
+   + *   PagePCPBuddy pages, ensuring it never touches pages on
+   + *   another CPU's PCP list.
+   + *
+   + * We store the owning CPU + 1, so the default value of 0 in those
+   + * arrays means no owner / zone owner (and not CPU 0).
+   + */
+   +
+   +static inline void clear_pcpblock_owner(struct page *page)
+   +{
+   +	unsigned long pfn = page_to_pfn(page);
+   +	struct pageblock_data *pbd = pfn_to_pageblock(page, pfn);
+   +
+   +	pbd->cpu = 0;
+   +	list_del_init(&pbd->cpu_node);
+   +}
+   +
+   +static inline void set_pcpblock_owner(struct page *page, int cpu)
+   +{
+   +	pfn_to_pageblock(page, page_to_pfn(page))->cpu = cpu + 1;
+   +}
+   +
+   +static inline int get_pcpblock_owner(struct page *page)
+   +{
+   +	return pfn_to_pageblock(page, page_to_pfn(page))->cpu - 1;
+   +}
+   +
+   +static inline void set_pcp_order(struct page *page, unsigned int order)
+   +{
+   +	set_page_private(page, order);
+   +}
+   +
+   +static inline unsigned int pcp_buddy_order(struct page *page)
+   +{
+   +	return page_private(page);
+   +}
+   +
+   +static void pcp_enqueue(struct per_cpu_pages *pcp, struct page *page,
+   +			int migratetype, unsigned int order)
+   +{
+   +	set_pcp_order(page, order);
+   +	list_add(&page->pcp_list,
+   +		 &pcp->lists[order_to_pindex(migratetype, order)]);
+   +	pcp->count += 1 << order;
+   +}
+   +
+   +static void pcp_enqueue_tail(struct per_cpu_pages *pcp, struct page *page,
+   +			     int migratetype, unsigned int order)
+   +{
+   +	set_pcp_order(page, order);
+   +	list_add_tail(&page->pcp_list,
+   +		      &pcp->lists[order_to_pindex(migratetype, order)]);
+   +	pcp->count += 1 << order;
+   +}
+   +
+   +static void pcp_dequeue(struct per_cpu_pages *pcp, struct page *page,
+   +			unsigned int order)
+   +{
+   +	list_del(&page->pcp_list);
+   +	__ClearPagePCPBuddy(page);
+   +	set_page_private(page, 0);
+   +	pcp->count -= 1 << order;
+   +}
+   +
+    #ifdef CONFIG_COMPACTION
+    static inline struct capture_control *task_capc(struct zone *zone)
+    {
+   @@ -936,6 +1010,21 @@ static inline void __free_one_page(struct page *page,
+    
+    	account_freepages(zone, 1 << order, migratetype);
+    
+   +	/*
+   +	 * For whole blocks, ownership returns to the zone. There are
+   +	 * no more outstanding frees to route through that CPU's PCP,
+   +	 * and we don't want to confuse any future users of the pages
+   +	 * in this block. E.g. rmqueue_buddy().
+   +	 *
+   +	 * Check here if a whole block came in directly: pre-merged in
+   +	 * the PCP, or PCP contended and bypassed.
+   +	 *
+   +	 * There is another check in the loop below if a block merges
+   +	 * up with pages already on the zone buddy.
+   +	 */
+   +	if (order == pageblock_order)
+   +		clear_pcpblock_owner(page);
+   +
+    	while (order < MAX_PAGE_ORDER) {
+    		int buddy_mt = migratetype;
+    
+   @@ -985,6 +1074,10 @@ static inline void __free_one_page(struct page *page,
+    		page = page + (combined_pfn - pfn);
+    		pfn = combined_pfn;
+    		order++;
+   +
+   +		/* Clear owner also when we merge up. See above */
+   +		if (order == pageblock_order)
+   +			clear_pcpblock_owner(page);
+    	}
+    
+    done_merging:
+   @@ -1420,17 +1513,24 @@ bool free_pages_prepare(struct page *page, unsigned int order)
+    }
+    
+    /*
+   - * Frees a number of pages from the PCP lists
+   - * Assumes all pages on list are in same zone.
+   - * count is the number of pages to free.
+   + * Free PCP pages to zone buddy. First does a bottom-up merge pass
+   + * over PagePCPBuddy entries under pcp->lock only (already held by
+   + * caller). Only pages marked PagePCPBuddy (owned-block pages on
+   + * their home PCP) participate in merging; non-owned pages (Phase
+   + * 2/3 fragments) are skipped and drain individually.
+   + *
+   + * Then drains pages to zone under zone->lock, starting with
+   + * fully-merged pageblocks via round-robin. When those are exhausted,
+   + * falls through to smaller orders. Draining a pageblock-order page
+   + * disowns the block.
+     */
+    static void free_pcppages_bulk(struct zone *zone, int count,
+   -					struct per_cpu_pages *pcp,
+   -					int pindex)
+   +				struct per_cpu_pages *pcp)
+    {
+    	unsigned long flags;
+    	unsigned int order;
+    	struct page *page;
+   +	int mt, pindex;
+    
+    	/*
+    	 * Ensure proper count is passed which otherwise would stuck in the
+   @@ -1438,8 +1538,45 @@ static void free_pcppages_bulk(struct zone *zone, int count,
+    	 */
+    	count = min(pcp->count, count);
+    
+   -	/* Ensure requested pindex is drained first. */
+   -	pindex = pindex - 1;
+   +	/* PCP merge pass */
+   +	for (order = 0; order < pageblock_order; order++) {
+   +		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
+   +			struct list_head *list;
+   +			struct page *page, *tmp;
+   +
+   +			list = &pcp->lists[order_to_pindex(mt, order)];
+   +			list_for_each_entry_safe(page, tmp, list, pcp_list) {
+   +				unsigned long pfn = page_to_pfn(page);
+   +				unsigned long buddy_pfn = __find_buddy_pfn(pfn, order);
+   +				struct page *buddy = page + (buddy_pfn - pfn);
+   +				unsigned long combined_pfn;
+   +				struct page *combined;
+   +
+   +				if (!PagePCPBuddy(page))
+   +					continue;
+   +				if (!PagePCPBuddy(buddy))
+   +					continue;
+   +				if (pcp_buddy_order(buddy) != order)
+   +					continue;
+   +
+   +				/* Don't corrupt the safe iterator! */
+   +				if (buddy == tmp)
+   +					tmp = list_next_entry(tmp, pcp_list);
+   +
+   +				pcp_dequeue(pcp, page, order);
+   +				pcp_dequeue(pcp, buddy, order);
+   +
+   +				combined_pfn = buddy_pfn & pfn;
+   +				combined = page + (combined_pfn - pfn);
+   +
+   +				__SetPagePCPBuddy(combined);
+   +				pcp_enqueue_tail(pcp, combined, mt, order + 1);
+   +			}
+   +		}
+   +	}
+   +
+   +	/* Ensure pageblock orders are drained first. */
+   +	pindex = order_to_pindex(0, pageblock_order) - 1;
+    
+    	spin_lock_irqsave(&zone->lock, flags);
+    
+   @@ -1457,19 +1594,31 @@ static void free_pcppages_bulk(struct zone *zone, int count,
+    		order = pindex_to_order(pindex);
+    		nr_pages = 1 << order;
+    		do {
+   +			fpi_t fpi = FPI_NONE;
+    			unsigned long pfn;
+   -			int mt;
+    
+    			page = list_last_entry(list, struct page, pcp_list);
+    			pfn = page_to_pfn(page);
+    			mt = get_pfnblock_migratetype(page, pfn);
+    
+   -			/* must delete to avoid corrupting pcp list */
+   -			list_del(&page->pcp_list);
+   +			/*
+   +			 * Owned fragment going to zone buddy: queue
+   +			 * block for recovery during the next refill,
+   +			 * and keep it away from other CPUs (tail).
+   +			 */
+   +			if (PagePCPBuddy(page) && order < pageblock_order) {
+   +				struct pageblock_data *pbd;
+   +
+   +				pbd = pfn_to_pageblock(page, pfn);
+   +				if (list_empty(&pbd->cpu_node))
+   +					list_add(&pbd->cpu_node, &pcp->owned_blocks);
+   +				fpi = FPI_TO_TAIL;
+   +			}
+   +
+   +			pcp_dequeue(pcp, page, order);
+    			count -= nr_pages;
+   -			pcp->count -= nr_pages;
+    
+   -			__free_one_page(page, pfn, zone, order, mt, FPI_NONE);
+   +			__free_one_page(page, pfn, zone, order, mt, fpi);
+    			trace_mm_page_pcpu_drain(page, order, mt);
+    		} while (count > 0 && !list_empty(list));
+    	}
+   @@ -1477,6 +1626,45 @@ static void free_pcppages_bulk(struct zone *zone, int count,
+    	spin_unlock_irqrestore(&zone->lock, flags);
+    }
+    
+   +/*
+   + * Search PCP free lists for a page of at least the requested order.
+   + * If found at a higher order, split and place remainders on PCP lists.
+   + * Returns NULL if nothing available on the PCP.
+   + */
+   +static struct page *pcp_rmqueue_smallest(struct per_cpu_pages *pcp,
+   +					 int migratetype, unsigned int order)
+   +{
+   +	unsigned int high;
+   +
+   +	for (high = order; high <= pageblock_order; high++) {
+   +		struct list_head *list;
+   +		unsigned long size;
+   +		struct page *page;
+   +		bool owned;
+   +
+   +		list = &pcp->lists[order_to_pindex(migratetype, high)];
+   +		if (list_empty(list))
+   +			continue;
+   +
+   +		page = list_first_entry(list, struct page, pcp_list);
+   +		/* Save before pcp_dequeue() clears it */
+   +		owned = PagePCPBuddy(page);
+   +		pcp_dequeue(pcp, page, high);
+   +
+   +		size = 1 << high;
+   +		while (high > order) {
+   +			high--;
+   +			size >>= 1;
+   +			if (owned)
+   +				__SetPagePCPBuddy(&page[size]);
+   +			pcp_enqueue(pcp, &page[size], migratetype, high);
+   +		}
+   +
+   +		return page;
+   +	}
+   +	return NULL;
+   +}
+   +
+    /* Split a multi-block free page into its individual pageblocks. */
+    static void split_large_buddy(struct zone *zone, struct page *page,
+    			      unsigned long pfn, int order, fpi_t fpi)
+   @@ -1486,6 +1674,7 @@ static void split_large_buddy(struct zone *zone, struct page *page,
+    	VM_WARN_ON_ONCE(!IS_ALIGNED(pfn, 1 << order));
+    	/* Caller removed page from freelist, buddy info cleared! */
+    	VM_WARN_ON_ONCE(PageBuddy(page));
+   +	VM_WARN_ON_ONCE(PagePCPBuddy(page));
+    
+    	if (order > pageblock_order)
+    		order = pageblock_order;
+   @@ -2481,28 +2670,162 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+    }
+    
+    /*
+   - * Obtain a specified number of elements from the buddy allocator, all under
+   - * a single hold of the lock, for efficiency.  Add them to the supplied list.
+   - * Returns the number of new pages which were placed at *list.
+   + * Obtain a specified number of elements from the buddy allocator, all
+   + * under a single hold of the lock, for efficiency.  Add them to the
+   + * freelist of @pcp.
+   + *
+   + * When @pcp is non-NULL and @count > 1 (normal pageset), uses a four-phase
+   + * approach:
+   + *   Phase 0: Recover previously owned, partially drained blocks.
+   + *   Phase 1: Acquire whole pageblocks, claim ownership, set PagePCPBuddy.
+   + *            These pages are eligible for PCP-level buddy merging.
+   + *   Phase 2: Grab sub-pageblock fragments of the same migratetype.
+   + *   Phase 3: Fall back to __rmqueue() with migratetype fallback.
+   + *   Phase 2/3 pages are cached for batching only -- no ownership claim,
+   + *   no PagePCPBuddy, no PCP-level merging.
+   + *
+   + * When @pcp is NULL or @count <= 1 (boot pageset), acquires individual
+   + * pages of the requested order directly.
+   + *
+   + * Returns %true if at least some pages were acquired.
+     */
+   -static int rmqueue_bulk(struct zone *zone, unsigned int order,
+   -			unsigned long count, struct list_head *list,
+   -			int migratetype, unsigned int alloc_flags)
+   +static bool rmqueue_bulk(struct zone *zone, unsigned int order,
+   +			 unsigned long count,
+   +			 int migratetype, unsigned int alloc_flags,
+   +			 struct per_cpu_pages *pcp)
+    {
+   +	unsigned long pages_needed = count << order;
+    	enum rmqueue_mode rmqm = RMQUEUE_NORMAL;
+   +	struct pageblock_data *pbd, *tmp;
+   +	int cpu = smp_processor_id();
+   +	unsigned long refilled = 0;
+    	unsigned long flags;
+   -	int i;
+   +	int o;
+    
+    	if (unlikely(alloc_flags & ALLOC_TRYLOCK)) {
+    		if (!spin_trylock_irqsave(&zone->lock, flags))
+   -			return 0;
+   +			return false;
+    	} else {
+    		spin_lock_irqsave(&zone->lock, flags);
+    	}
+   -	for (i = 0; i < count; ++i) {
+   +
+   +	if (!pcp || count <= 1)
+   +		goto phase3;
+   +
+   +	/*
+   +	 * Phase 0: Recover fragments from owned blocks.
+   +	 *
+   +	 * The owned_blocks list tracks blocks that have fragments
+   +	 * sitting in zone buddy (put there by drains). Pull matching
+   +	 * fragments back to PCP with PagePCPBuddy so they participate
+   +	 * in merging, instead of claiming fresh blocks and spreading
+   +	 * fragmentation further.
+   +	 *
+   +	 * Only recover blocks matching the requested migratetype.
+   +	 * After recovery, remove the block from the list -- the drain
+   +	 * path re-adds it if new fragments arrive.
+   +	 */
+   +	list_for_each_entry_safe(pbd, tmp, &pcp->owned_blocks, cpu_node) {
+   +		unsigned long base_pfn, pfn;
+   +		int block_mt;
+   +
+   +		base_pfn = pbd->block_pfn;
+   +		block_mt = pbd_migratetype(pbd);
+   +		if (block_mt != migratetype)
+   +			continue;
+   +
+   +		for (pfn = base_pfn; pfn < base_pfn + pageblock_nr_pages;) {
+   +			struct page *page = pfn_to_page(pfn);
+   +
+   +			if (!PageBuddy(page)) {
+   +				pfn++;
+   +				continue;
+   +			}
+   +
+   +			o = buddy_order(page);
+   +			del_page_from_free_list(page, zone, o, block_mt);
+   +			__SetPagePCPBuddy(page);
+   +			pcp_enqueue_tail(pcp, page, block_mt, o);
+   +			refilled += 1 << o;
+   +			pfn += 1 << o;
+   +		}
+   +
+   +		list_del_init(&pbd->cpu_node);
+   +
+   +		if (refilled >= pages_needed)
+   +			goto out;
+   +	}
+   +
+   +	/*
+   +	 * Phase 1: Try whole pageblocks. Fast path for unfragmented
+   +	 * zones. Claim ownership and set PagePCPBuddy so these pages
+   +	 * are eligible for PCP-level merging.
+   +	 *
+   +	 * Only grab blocks that fit within the refill budget. On
+   +	 * small zones, pages_needed can be less than a whole
+   +	 * pageblock; skip to smaller blocks or individual pages to
+   +	 * avoid overshooting the PCP high watermark.
+   +	 */
+   +	while (refilled + pageblock_nr_pages <= pages_needed) {
+   +		struct page *page;
+   +
+   +		page = __rmqueue(zone, pageblock_order,
+   +				 migratetype, alloc_flags, &rmqm);
+   +		if (!page)
+   +			break;
+   +
+   +		set_pcpblock_owner(page, cpu);
+   +		__SetPagePCPBuddy(page);
+   +		pcp_enqueue_tail(pcp, page, migratetype, pageblock_order);
+   +		refilled += 1 << pageblock_order;
+   +	}
+   +	if (refilled >= pages_needed)
+   +		goto out;
+   +
+   +	/*
+   +	 * Phase 2: Zone too fragmented for whole pageblocks.
+   +	 * Sweep zone free lists top-down for same-migratetype
+   +	 * chunks. Avoids cross-type stealing and keeps PCP
+   +	 * functional under fragmentation.
+   +	 *
+   +	 * No ownership claim or PagePCPBuddy - these are
+   +	 * sub-pageblock fragments cached for batching only.
+   +	 *
+   +	 * Stop above the requested order -- at that point,
+   +	 * phase 3's __rmqueue() does the same lookup but with
+   +	 * migratetype fallback.
+   +	 */
+   +	for (o = pageblock_order - 1;
+   +	     o > (int)order && refilled < pages_needed; o--) {
+   +		struct free_area *area = &zone->free_area[o];
+   +		struct page *page;
+   +
+   +		while (refilled + (1 << o) <= pages_needed) {
+   +			page = get_page_from_free_area(area, migratetype);
+   +			if (!page)
+   +				break;
+   +
+   +			del_page_from_free_list(page, zone, o, migratetype);
+   +			pcp_enqueue_tail(pcp, page, migratetype, o);
+   +			refilled += 1 << o;
+   +		}
+   +	}
+   +
+   +	/*
+   +	 * Phase 3: Last resort. Use __rmqueue() which does
+   +	 * migratetype fallback. Cache the pages on PCP to still
+   +	 * amortize future zone lock acquisitions.
+   +	 *
+   +	 * No ownership claim or PagePCPBuddy - these fragments
+   +	 * drain individually to zone buddy.
+   +	 *
+   +	 * Boot pagesets (count <= 1) jump here directly.
+   +	 */
+   +phase3:
+   +	while (refilled < pages_needed) {
+    		struct page *page = __rmqueue(zone, order, migratetype,
+    					      alloc_flags, &rmqm);
+   -		if (unlikely(page == NULL))
+   +		if (!page)
+    			break;
+    
+    		/*
+   @@ -2515,11 +2838,13 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
+    		 * for IO devices that can merge IO requests if the physical
+    		 * pages are ordered properly.
+    		 */
+   -		list_add_tail(&page->pcp_list, list);
+   +		pcp_enqueue_tail(pcp, page, migratetype, order);
+   +		refilled += 1 << order;
+    	}
+   -	spin_unlock_irqrestore(&zone->lock, flags);
+    
+   -	return i;
+   +out:
+   +	spin_unlock_irqrestore(&zone->lock, flags);
+   +	return refilled;
+    }
+    
+    /*
+   @@ -2550,7 +2875,7 @@ bool decay_pcp_high(struct zone *zone, struct per_cpu_pages *pcp)
+    	while (to_drain > 0) {
+    		to_drain_batched = min(to_drain, batch);
+    		pcp_spin_lock_maybe_irqsave(pcp, UP_flags);
+   -		free_pcppages_bulk(zone, to_drain_batched, pcp, 0);
+   +		free_pcppages_bulk(zone, to_drain_batched, pcp);
+    		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+    		todo = true;
+    
+   @@ -2575,7 +2900,7 @@ void drain_zone_pages(struct zone *zone, struct per_cpu_pages *pcp)
+    	to_drain = min(pcp->count, batch);
+    	if (to_drain > 0) {
+    		pcp_spin_lock_maybe_irqsave(pcp, UP_flags);
+   -		free_pcppages_bulk(zone, to_drain, pcp, 0);
+   +		free_pcppages_bulk(zone, to_drain, pcp);
+    		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+    	}
+    }
+   @@ -2597,7 +2922,7 @@ static void drain_pages_zone(unsigned int cpu, struct zone *zone)
+    			int to_drain = min(count,
+    				pcp->batch << CONFIG_PCP_BATCH_SCALE_MAX);
+    
+   -			free_pcppages_bulk(zone, to_drain, pcp, 0);
+   +			free_pcppages_bulk(zone, to_drain, pcp);
+    			count -= to_drain;
+    		}
+    		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+   @@ -2791,21 +3116,15 @@ static int nr_pcp_high(struct per_cpu_pages *pcp, struct zone *zone,
+    }
+    
+    /*
+   - * Tune pcp alloc factor and adjust count & free_count. Free pages to bring the
+   - * pcp's watermarks below high.
+   - *
+   - * May return a freed pcp, if during page freeing the pcp spinlock cannot be
+   - * reacquired. Return true if pcp is locked, false otherwise.
+   + * Free a page to the PCP and flush excess pages if necessary.
+   + * Works for both local and remote PCP - caller handles locking.
+   + * @owned: page is from a PCP-owned block (eligible for merging).
+     */
+   -static bool free_frozen_page_commit(struct zone *zone,
+   +static void free_frozen_page_commit(struct zone *zone,
+    		struct per_cpu_pages *pcp, struct page *page, int migratetype,
+   -		unsigned int order, fpi_t fpi_flags, unsigned long *UP_flags)
+   +		unsigned int order, fpi_t fpi_flags, bool owned)
+    {
+   -	int high, batch;
+   -	int to_free, to_free_batched;
+   -	int pindex;
+   -	int cpu = smp_processor_id();
+   -	int ret = true;
+   +	int high, batch, to_free;
+    	bool free_high = false;
+    
+    	/*
+   @@ -2815,9 +3134,15 @@ static bool free_frozen_page_commit(struct zone *zone,
+    	 */
+    	pcp->alloc_factor >>= 1;
+    	__count_vm_events(PGFREE, 1 << order);
+   -	pindex = order_to_pindex(migratetype, order);
+   -	list_add(&page->pcp_list, &pcp->lists[pindex]);
+   -	pcp->count += 1 << order;
+   +	/*
+   +	 * Only set PagePCPBuddy for pages from owned blocks -- those
+   +	 * are on their home PCP and eligible for buddy merging.
+   +	 * Zone-owned pages are cached on the local PCP for batching
+   +	 * only; the merge pass skips them harmlessly.
+   +	 */
+   +	if (owned)
+   +		__SetPagePCPBuddy(page);
+   +	pcp_enqueue(pcp, page, migratetype, order);
+    
+    	batch = READ_ONCE(pcp->batch);
+    	/*
+   @@ -2843,41 +3168,15 @@ static bool free_frozen_page_commit(struct zone *zone,
+    		 * Do not attempt to take a zone lock. Let pcp->count get
+    		 * over high mark temporarily.
+    		 */
+   -		return true;
+   +		return;
+    	}
+    
+    	high = nr_pcp_high(pcp, zone, batch, free_high);
+    	if (pcp->count < high)
+   -		return true;
+   +		return;
+    
+    	to_free = nr_pcp_free(pcp, batch, high, free_high);
+   -	while (to_free > 0 && pcp->count > 0) {
+   -		to_free_batched = min(to_free, batch);
+   -		free_pcppages_bulk(zone, to_free_batched, pcp, pindex);
+   -		to_free -= to_free_batched;
+   -
+   -		if (to_free == 0 || pcp->count == 0)
+   -			break;
+   -
+   -		pcp_spin_unlock(pcp, *UP_flags);
+   -
+   -		pcp = pcp_spin_trylock(zone->per_cpu_pageset, *UP_flags);
+   -		if (!pcp) {
+   -			ret = false;
+   -			break;
+   -		}
+   -
+   -		/*
+   -		 * Check if this thread has been migrated to a different CPU.
+   -		 * If that is the case, give up and indicate that the pcp is
+   -		 * returned in an unlocked state.
+   -		 */
+   -		if (smp_processor_id() != cpu) {
+   -			pcp_spin_unlock(pcp, *UP_flags);
+   -			ret = false;
+   -			break;
+   -		}
+   -	}
+   +	free_pcppages_bulk(zone, to_free, pcp);
+    
+    	if (test_bit(ZONE_BELOW_HIGH, &zone->flags) &&
+    	    zone_watermark_ok(zone, 0, high_wmark_pages(zone),
+   @@ -2896,7 +3195,6 @@ static bool free_frozen_page_commit(struct zone *zone,
+    		    next_memory_node(pgdat->node_id) < MAX_NUMNODES)
+    			kswapd_clear_hopeless(pgdat, KSWAPD_CLEAR_HOPELESS_PCP);
+    	}
+   -	return ret;
+    }
+    
+    /*
+   @@ -2907,9 +3205,11 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+    {
+    	unsigned long UP_flags;
+    	struct per_cpu_pages *pcp;
+   +	struct pageblock_data *pbd;
+    	struct zone *zone;
+    	unsigned long pfn = page_to_pfn(page);
+    	int migratetype;
+   +	int owner_cpu, cache_cpu;
+    
+    	if (!pcp_allowed_order(order)) {
+    		__free_pages_ok(page, order, fpi_flags);
+   @@ -2927,7 +3227,8 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+    	 * excessively into the page allocator
+    	 */
+    	zone = page_zone(page);
+   -	migratetype = get_pfnblock_migratetype(page, pfn);
+   +	pbd = pfn_to_pageblock(page, pfn);
+   +	migratetype = pbd_migratetype(pbd);
+    	if (unlikely(migratetype >= MIGRATE_PCPTYPES)) {
+    		if (unlikely(is_migrate_isolate(migratetype))) {
+    			free_one_page(zone, page, pfn, order, fpi_flags);
+   @@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+    		add_page_to_zone_llist(zone, page, order);
+    		return;
+    	}
+   -	pcp = pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+   -	if (pcp) {
+   -		if (!free_frozen_page_commit(zone, pcp, page, migratetype,
+   -						order, fpi_flags, &UP_flags))
+   +
+   +	/*
+   +	 * Route page to the owning CPU's PCP for merging, or to
+   +	 * the local PCP for batching (zone-owned pages). Zone-owned
+   +	 * pages are cached without PagePCPBuddy -- the merge pass
+   +	 * skips them, so they're inert on any PCP list and drain
+   +	 * individually to zone buddy.
+   +	 *
+   +	 * Ownership is stable here: it can only change when the
+   +	 * pageblock is complete -- either fully free in zone buddy
+   +	 * (Phase 1 claims) or fully merged on PCP (drain disowns).
+   +	 * Since we hold this page, neither can happen.
+   +	 */
+   +	owner_cpu = pbd->cpu - 1;
+   +	cache_cpu = owner_cpu;
+   +	if (cache_cpu < 0)
+   +		cache_cpu = raw_smp_processor_id();
+   +
+   +	pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   +	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   +		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   +			free_one_page(zone, page, pfn, order, fpi_flags);
+    			return;
+   -		pcp_spin_unlock(pcp, UP_flags);
+   +		}
+    	} else {
+   +		spin_lock_irqsave(&pcp->lock, UP_flags);
+   +	}
+   +
+   +	if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
+   +		spin_unlock_irqrestore(&pcp->lock, UP_flags);
+    		free_one_page(zone, page, pfn, order, fpi_flags);
+   +		return;
+    	}
+   +
+   +	free_frozen_page_commit(zone, pcp, page,
+   +				migratetype, order, fpi_flags,
+   +				cache_cpu == owner_cpu);
+   +
+   +	spin_unlock_irqrestore(&pcp->lock, UP_flags);
+    }
+    
+    void free_frozen_pages(struct page *page, unsigned int order)
+   @@ -2970,6 +3301,7 @@ void free_unref_folios(struct folio_batch *folios)
+    	unsigned long UP_flags;
+    	struct per_cpu_pages *pcp = NULL;
+    	struct zone *locked_zone = NULL;
+   +	int locked_cpu = -1;
+    	int i, j;
+    
+    	/* Prepare folios for freeing */
+   @@ -3001,17 +3333,29 @@ void free_unref_folios(struct folio_batch *folios)
+    		struct zone *zone = folio_zone(folio);
+    		unsigned long pfn = folio_pfn(folio);
+    		unsigned int order = (unsigned long)folio->private;
+   +		struct pageblock_data *pbd;
+    		int migratetype;
+   +		int owner_cpu, cache_cpu;
+    
+    		folio->private = NULL;
+   -		migratetype = get_pfnblock_migratetype(&folio->page, pfn);
+   +		pbd = pfn_to_pageblock(&folio->page, pfn);
+   +		migratetype = pbd_migratetype(pbd);
+   +		owner_cpu = pbd->cpu - 1;
+   +		cache_cpu = owner_cpu;
+   +		if (cache_cpu < 0)
+   +			cache_cpu = raw_smp_processor_id();
+    
+   -		/* Different zone requires a different pcp lock */
+   +		/*
+   +		 * Re-lock needed if zone changed, page is isolate,
+   +		 * or target CPU changed.
+   +		 */
+    		if (zone != locked_zone ||
+   -		    is_migrate_isolate(migratetype)) {
+   +		    is_migrate_isolate(migratetype) ||
+   +		    cache_cpu != locked_cpu) {
+    			if (pcp) {
+   -				pcp_spin_unlock(pcp, UP_flags);
+   +				spin_unlock_irqrestore(&pcp->lock, UP_flags);
+    				locked_zone = NULL;
+   +				locked_cpu = -1;
+    				pcp = NULL;
+    			}
+    
+   @@ -3025,17 +3369,35 @@ void free_unref_folios(struct folio_batch *folios)
+    				continue;
+    			}
+    
+   +			pcp = per_cpu_ptr(zone->per_cpu_pageset,
+   +					  cache_cpu);
+    			/*
+   -			 * trylock is necessary as folios may be getting freed
+   -			 * from IRQ or SoftIRQ context after an IO completion.
+   +			 * Use trylock when not in task context (IRQ,
+   +			 * softirq) to avoid spinning with IRQs
+   +			 * disabled. In task context, spin -- brief
+   +			 * contention on a per-CPU lock beats the
+   +			 * unbatched zone->lock fallback.
+    			 */
+   -			pcp = pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+   -			if (unlikely(!pcp)) {
+   +			if (!in_task()) {
+   +				if (unlikely(!spin_trylock_irqsave(
+   +						&pcp->lock, UP_flags))) {
+   +					pcp = NULL;
+   +					free_one_page(zone, &folio->page, pfn,
+   +						      order, FPI_NONE);
+   +					continue;
+   +				}
+   +			} else {
+   +				spin_lock_irqsave(&pcp->lock, UP_flags);
+   +			}
+   +			if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
+   +				spin_unlock_irqrestore(&pcp->lock, UP_flags);
+   +				pcp = NULL;
+    				free_one_page(zone, &folio->page, pfn,
+    					      order, FPI_NONE);
+    				continue;
+    			}
+    			locked_zone = zone;
+   +			locked_cpu = cache_cpu;
+    		}
+    
+    		/*
+   @@ -3046,15 +3408,13 @@ void free_unref_folios(struct folio_batch *folios)
+    			migratetype = MIGRATE_MOVABLE;
+    
+    		trace_mm_page_free_batched(&folio->page);
+   -		if (!free_frozen_page_commit(zone, pcp, &folio->page,
+   -				migratetype, order, FPI_NONE, &UP_flags)) {
+   -			pcp = NULL;
+   -			locked_zone = NULL;
+   -		}
+   +		free_frozen_page_commit(zone, pcp, &folio->page,
+   +				migratetype, order, FPI_NONE,
+   +				cache_cpu == owner_cpu);
+    	}
+    
+    	if (pcp)
+   -		pcp_spin_unlock(pcp, UP_flags);
+   +		spin_unlock_irqrestore(&pcp->lock, UP_flags);
+    	folio_batch_reinit(folios);
+    }
+    
+   @@ -3277,28 +3637,24 @@ static inline
+    struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
+    			int migratetype,
+    			unsigned int alloc_flags,
+   -			struct per_cpu_pages *pcp,
+   -			struct list_head *list)
+   +			struct per_cpu_pages *pcp)
+    {
+    	struct page *page;
+    
+    	do {
+   -		if (list_empty(list)) {
+   +		/* Try to find/split from existing PCP stock */
+   +		page = pcp_rmqueue_smallest(pcp, migratetype, order);
+   +		if (!page) {
+    			int batch = nr_pcp_alloc(pcp, zone, order);
+   -			int alloced;
+    
+   -			alloced = rmqueue_bulk(zone, order,
+   -					batch, list,
+   -					migratetype, alloc_flags);
+   +			if (!rmqueue_bulk(zone, order, batch, migratetype,
+   +					  alloc_flags, pcp))
+   +				return NULL;
+    
+   -			pcp->count += alloced << order;
+   -			if (unlikely(list_empty(list)))
+   +			page = pcp_rmqueue_smallest(pcp, migratetype, order);
+   +			if (unlikely(!page))
+    				return NULL;
+    		}
+   -
+   -		page = list_first_entry(list, struct page, pcp_list);
+   -		list_del(&page->pcp_list);
+   -		pcp->count -= 1 << order;
+    	} while (check_new_pages(page, order));
+    
+    	return page;
+   @@ -3310,7 +3666,6 @@ static struct page *rmqueue_pcplist(struct zone *preferred_zone,
+    			int migratetype, unsigned int alloc_flags)
+    {
+    	struct per_cpu_pages *pcp;
+   -	struct list_head *list;
+    	struct page *page;
+    	unsigned long UP_flags;
+    
+   @@ -3325,8 +3680,7 @@ static struct page *rmqueue_pcplist(struct zone *preferred_zone,
+    	 * frees.
+    	 */
+    	pcp->free_count >>= 1;
+   -	list = &pcp->lists[order_to_pindex(migratetype, order)];
+   -	page = __rmqueue_pcplist(zone, order, migratetype, alloc_flags, pcp, list);
+   +	page = __rmqueue_pcplist(zone, order, migratetype, alloc_flags, pcp);
+    	pcp_spin_unlock(pcp, UP_flags);
+    	if (page) {
+    		__count_zid_vm_events(PGALLOC, page_zonenum(page), 1 << order);
+   @@ -5012,7 +5366,6 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+    	struct zone *zone;
+    	struct zoneref *z;
+    	struct per_cpu_pages *pcp;
+   -	struct list_head *pcp_list;
+    	struct alloc_context ac;
+    	gfp_t alloc_gfp;
+    	unsigned int alloc_flags = ALLOC_WMARK_LOW;
+   @@ -5107,7 +5460,6 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+    		goto failed;
+    
+    	/* Attempt the batch allocation */
+   -	pcp_list = &pcp->lists[order_to_pindex(ac.migratetype, 0)];
+    	while (nr_populated < nr_pages) {
+    
+    		/* Skip existing pages */
+   @@ -5116,8 +5468,7 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+    			continue;
+    		}
+    
+   -		page = __rmqueue_pcplist(zone, 0, ac.migratetype, alloc_flags,
+   -								pcp, pcp_list);
+   +		page = __rmqueue_pcplist(zone, 0, ac.migratetype, alloc_flags, pcp);
+    		if (unlikely(!page)) {
+    			/* Try and allocate at least one page */
+    			if (!nr_account) {
+   @@ -5992,6 +6343,7 @@ static void per_cpu_pages_init(struct per_cpu_pages *pcp, struct per_cpu_zonesta
+    	spin_lock_init(&pcp->lock);
+    	for (pindex = 0; pindex < NR_PCP_LISTS; pindex++)
+    		INIT_LIST_HEAD(&pcp->lists[pindex]);
+   +	INIT_LIST_HEAD(&pcp->owned_blocks);
+    
+    	/*
+    	 * Set batch and high values safe for a boot pageset. A true percpu
+   @@ -6227,7 +6579,45 @@ static int page_alloc_cpu_dead(unsigned int cpu)
+    
+    	lru_add_drain_cpu(cpu);
+    	mlock_drain_remote(cpu);
+   -	drain_pages(cpu);
+   +
+   +	/*
+   +	 * Mark the dead CPU's PCPs so concurrent frees don't
+   +	 * enqueue pages on them after the drain. Set the flag
+   +	 * under pcp->lock to serialize with trylock in the free
+   +	 * path. Stale ownership entries in pageblock_data are
+   +	 * harmless: frees check PCPF_CPU_DEAD and fall back to zone,
+   +	 * and rmqueue_bulk will reclaim the blocks for live CPUs.
+   +	 */
+   +	for_each_populated_zone(zone) {
+   +		unsigned long flags, zflags;
+   +		struct per_cpu_pages *pcp;
+   +
+   +		pcp = per_cpu_ptr(zone->per_cpu_pageset, cpu);
+   +
+   +		pcp_spin_lock_maybe_irqsave(pcp, flags);
+   +		pcp->flags |= PCPF_CPU_DEAD;
+   +		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
+   +
+   +		drain_pages_zone(cpu, zone);
+   +
+   +		/*
+   +		 * Drain released all pages. Reinitialize the
+   +		 * owned-blocks list -- any remaining entries are
+   +		 * stale (fragments that merged in zone buddy and
+   +		 * cleared ownership, but weren't removed from
+   +		 * the list because __free_one_page doesn't hold
+   +		 * pcp->lock).
+   +		 *
+   +		 * Hold zone lock to prevent racing with other
+   +		 * CPUs doing list_del_init on stale entries
+   +		 * from this list during their Phase 1.
+   +		 */
+   +		pcp_spin_lock_maybe_irqsave(pcp, flags);
+   +		spin_lock_irqsave(&zone->lock, zflags);
+   +		INIT_LIST_HEAD(&pcp->owned_blocks);
+   +		spin_unlock_irqrestore(&zone->lock, zflags);
+   +		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
+   +	}
+    
+    	/*
+    	 * Spill the event counters of the dead processor
+   @@ -6256,8 +6646,17 @@ static int page_alloc_cpu_online(unsigned int cpu)
+    {
+    	struct zone *zone;
+    
+   -	for_each_populated_zone(zone)
+   +	for_each_populated_zone(zone) {
+   +		struct per_cpu_pages *pcp;
+   +		unsigned long flags;
+   +
+   +		pcp = per_cpu_ptr(zone->per_cpu_pageset, cpu);
+   +		pcp_spin_lock_maybe_irqsave(pcp, flags);
+   +		pcp->flags &= ~PCPF_CPU_DEAD;
+   +		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
+   +
+    		zone_pcp_update(zone, 1);
+   +	}
+    	return 0;
+    }
+    
+   -- 
+   2.53.0
+   
+   --- End Message ---
+
+6. Fri, 03 Apr 2026 21:42:08 -0400 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Rik van Riel <riel@surriel.com>
+   Message-ID: <984aee1a7af2ea4b576a0114a367402537d3deca.camel@surriel.com>
+   In-Reply-To: <20260403194526.477775-3-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett"	 <Liam.Howlett@oracle.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   --=-G84DnAen4wjH2efzQkyl
+   Content-Type: text/plain; charset="UTF-8"
+   Content-Transfer-Encoding: quoted-printable
+   
+   On Fri, 2026-04-03 at 15:40 -0400, Johannes Weiner wrote:
+   >=20
+   > @@ -755,6 +752,9 @@ struct per_cpu_pages {
+   > =C2=A0#endif
+   > =C2=A0 short free_count; /* consecutive free count */
+   > =C2=A0
+   > + /* Pageblocks owned by this CPU, for fragment recovery */
+   > + struct list_head owned_blocks;
+   > +
+   > =C2=A0 /* Lists of pages, one per migrate type stored on the pcp-lists */
+   > =C2=A0 struct list_head lists[NR_PCP_LISTS];
+   > =C2=A0} ____cacheline_aligned_in_smp;
+   >=20
+   
+   > + /*
+   > + * Phase 0: Recover fragments from owned blocks.
+   > + *
+   > + * The owned_blocks list tracks blocks that have fragments
+   > + * sitting in zone buddy (put there by drains). Pull matching
+   > + * fragments back to PCP with PagePCPBuddy so they participate
+   > + * in merging, instead of claiming fresh blocks and spreading
+   > + * fragmentation further.
+   > + *
+   > + * Only recover blocks matching the requested migratetype.
+   > + * After recovery, remove the block from the list -- the drain
+   > + * path re-adds it if new fragments arrive.
+   > + */
+   > + list_for_each_entry_safe(pbd, tmp, &pcp->owned_blocks, cpu_node) {
+   > + unsigned long base_pfn, pfn;
+   > + int block_mt;
+   > +
+   > + base_pfn =3D pbd->block_pfn;
+   > + block_mt =3D pbd_migratetype(pbd);
+   > + if (block_mt !=3D migratetype)
+   > + continue;
+   
+   GIven that you just skip over blocks of the wrong migratetype,
+   I wonder if it makes sense to have a different list head for each
+   migratetype in the per_cpu_pages struct.
+   
+   Not that I should be saying anything that would slow down
+   the merging of these patches, since making the buddy allocator
+   more of a slow path is pretty much a prerequisite for the 1GB
+   allocation stuff I'm working on :)
+   
+   
+   --=20
+   All Rights Reversed.
+   
+   --=-G84DnAen4wjH2efzQkyl
+   Content-Type: text/html; charset="utf-8"
+   Content-Transfer-Encoding: quoted-printable
+   
+   <html><head><style>pre,code,address {
+     margin: 0px;
+   }
+   h1,h2,h3,h4,h5,h6 {
+     margin-top: 0.2em;
+     margin-bottom: 0.2em;
+   }
+   ol,ul {
+     margin-top: 0em;
+     margin-bottom: 0em;
+   }
+   blockquote {
+     margin-top: 0em;
+     margin-bottom: 0em;
+   }
+   </style></head><body><div>On Fri, 2026-04-03 at 15:40 -0400, Johannes Weine=
+   r wrote:</div><blockquote type=3D"cite" style=3D"margin:0 0 0 .8ex; border-=
+   left:2px #729fcf solid;padding-left:1ex"><div><br></div><div>@@ -755,6 +752=
+   ,9 @@ struct per_cpu_pages {</div><div>&nbsp;#endif</div><div>&nbsp;	short =
+   free_count;	/* consecutive free count */</div><div>&nbsp;</div><div>+	/* Pa=
+   geblocks owned by this CPU, for fragment recovery */</div><div>+	struct lis=
+   t_head owned_blocks;</div><div>+</div><div>&nbsp;	/* Lists of pages, one pe=
+   r migrate type stored on the pcp-lists */</div><div>&nbsp;	struct list_head=
+    lists[NR_PCP_LISTS];</div><div>&nbsp;} ____cacheline_aligned_in_smp;</div>=
+   <div><br></div></blockquote><div><br></div><blockquote type=3D"cite" style=
+   =3D"margin:0 0 0 .8ex; border-left:2px #729fcf solid;padding-left:1ex"><div=
+   >+	/*</div><div>+	 * Phase 0: Recover fragments from owned blocks.</div><di=
+   v>+	 *</div><div>+	 * The owned_blocks list tracks blocks that have fragmen=
+   ts</div><div>+	 * sitting in zone buddy (put there by drains). Pull matchin=
+   g</div><div>+	 * fragments back to PCP with PagePCPBuddy so they participat=
+   e</div><div>+	 * in merging, instead of claiming fresh blocks and spreading=
+   </div><div>+	 * fragmentation further.</div><div>+	 *</div><div>+	 * Only r=
+   ecover blocks matching the requested migratetype.</div><div>+	 * After reco=
+   very, remove the block from the list -- the drain</div><div>+	 * path re-ad=
+   ds it if new fragments arrive.</div><div>+	 */</div><div>+	list_for_each_en=
+   try_safe(pbd, tmp, &amp;pcp-&gt;owned_blocks, cpu_node) {</div><div>+		unsi=
+   gned long base_pfn, pfn;</div><div>+		int block_mt;</div><div>+</div><div>+=
+   		base_pfn =3D pbd-&gt;block_pfn;</div><div>+		block_mt =3D pbd_migratetype=
+   (pbd);</div><div>+		if (block_mt !=3D migratetype)</div><div>+			continue;<=
+   /div></blockquote><div><br></div><div>GIven that you just skip over blocks =
+   of the wrong migratetype,</div><div>I wonder if it makes sense to have a di=
+   fferent list head for each</div><div>migratetype in the per_cpu_pages struc=
+   t.</div><div><br></div><div>Not that I should be saying anything that would=
+    slow down</div><div>the merging of these patches, since making the buddy a=
+   llocator</div><div>more of a slow path is pretty much a prerequisite for th=
+   e 1GB</div><div>allocation stuff I'm working on :)</div><div><br></div><div=
+   ><br></div><div><span><pre>-- <br></pre><pre>All Rights Reversed.
+   </pre></span></div></body></html>
+   
+   --=-G84DnAen4wjH2efzQkyl--
+   --- End Message ---
+
+7. Mon, 6 Apr 2026 12:12:53 -0400 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <adPbhU4Yt_i6PkW0@cmpxchg.org>
+   In-Reply-To: <984aee1a7af2ea4b576a0114a367402537d3deca.camel@surriel.com>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org> <984aee1a7af2ea4b576a0114a367402537d3deca.camel@surriel.com>
+   Recipients: Rik van Riel <riel@surriel.com>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On Fri, Apr 03, 2026 at 09:42:08PM -0400, Rik van Riel wrote:
+   > On Fri, 2026-04-03 at 15:40 -0400, Johannes Weiner wrote:
+   > > 
+   > > @@ -755,6 +752,9 @@ struct per_cpu_pages {
+   > > �#endif
+   > > � short free_count; /* consecutive free count */
+   > > �
+   > > + /* Pageblocks owned by this CPU, for fragment recovery */
+   > > + struct list_head owned_blocks;
+   > > +
+   > > � /* Lists of pages, one per migrate type stored on the pcp-lists */
+   > > � struct list_head lists[NR_PCP_LISTS];
+   > > �} ____cacheline_aligned_in_smp;
+   > > 
+   > 
+   > > + /*
+   > > + * Phase 0: Recover fragments from owned blocks.
+   > > + *
+   > > + * The owned_blocks list tracks blocks that have fragments
+   > > + * sitting in zone buddy (put there by drains). Pull matching
+   > > + * fragments back to PCP with PagePCPBuddy so they participate
+   > > + * in merging, instead of claiming fresh blocks and spreading
+   > > + * fragmentation further.
+   > > + *
+   > > + * Only recover blocks matching the requested migratetype.
+   > > + * After recovery, remove the block from the list -- the drain
+   > > + * path re-adds it if new fragments arrive.
+   > > + */
+   > > + list_for_each_entry_safe(pbd, tmp, &pcp->owned_blocks, cpu_node) {
+   > > + unsigned long base_pfn, pfn;
+   > > + int block_mt;
+   > > +
+   > > + base_pfn = pbd->block_pfn;
+   > > + block_mt = pbd_migratetype(pbd);
+   > > + if (block_mt != migratetype)
+   > > + continue;
+   > 
+   > GIven that you just skip over blocks of the wrong migratetype,
+   > I wonder if it makes sense to have a different list head for each
+   > migratetype in the per_cpu_pages struct.
+   
+   The list is fairly small in practice (pcp->high /
+   average_free_pages_per_block). I haven't run into any issues with it
+   so far (although like I said, my tests have been limited).
+   
+   That said, I also don't think it would be an issue to do that split if
+   necessary. Additional list heads are 16 bytes per cpu per zone.
+   
+   Let me keep an eye on this during larger scale tests.
+   --- End Message ---
+
+8. Fri, 10 Apr 2026 11:48:21 +0200 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: "Vlastimil Babka (SUSE)" <vbabka@kernel.org>
+   Message-ID: <45f3a5ba-9f61-4ee7-bc9a-af50057c0865@kernel.org>
+   In-Reply-To: <20260403194526.477775-3-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On 4/3/26 21:40, Johannes Weiner wrote:
+   > On large machines, zone->lock is a scaling bottleneck for page
+   > allocation. Two common patterns drive contention:
+   > 
+   > 1. Affinity violations: pages are allocated on one CPU but freed on
+   > another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+   > zone buddy, and the allocating CPU refills from zone buddy -- both
+   > under zone->lock, defeating PCP batching entirely.
+   > 
+   > 2. Concurrent exits: processes tearing down large address spaces
+   > simultaneously overwhelm per-CPU PCP capacity, serializing on
+   > zone->lock for overflow.
+   > 
+   > Solution
+   > 
+   > Extend the PCP to operate on whole pageblocks with ownership tracking.
+   
+   Hi Johannes,
+   
+   interesting ideas, as usual from you :) I'll try to point out some things
+   that immediately came to mind, although it's not a thorough review.
+   
+   > Each CPU claims pageblocks from the zone buddy and splits them
+   > locally. Pages are tagged with their owning CPU, so frees route back
+   > to the owner's PCP regardless of which CPU frees. This eliminates
+   > affinity violations: the owner CPU's PCP absorbs both allocations and
+   > frees for its blocks without touching zone->lock.
+   
+   Details differ a lot of course (i.e. slab has no buddy merging) but I can
+   see some parallel with SLUB's cpu slabs and these "cpu owned pageblocks".
+   However SLUB moved into the direction of today's pcplists with replacing
+   that with sheaves, and this is moving in the opposite direction :)
+   
+   > It also shortens zone->lock hold time during drain and refill
+   > cycles. Whole blocks are acquired under zone->lock and then split
+   > outside of it. Affinity routing to the owning PCP on free enables
+   > buddy merging outside the zone->lock as well; a bottom-up merge pass
+   > runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+   > 
+   > PCP refill uses a four-phase approach:
+   > 
+   > Phase 0: recover owned fragments previously drained to zone buddy.
+   
+   Note this is done using pfn scanning under zone lock. Is there a risk of
+   defeating the short lock hold time goal?
+   
+   > Phase 1: claim whole pageblocks from zone buddy.
+   > Phase 2: grab sub-pageblock chunks without migratetype stealing.
+   > Phase 3: traditional __rmqueue() with migratetype fallback.
+   > 
+   > Phase 0/1 pages are owned and marked PagePCPBuddy, making them
+   > eligible for PCP-level merging. Phase 2/3 pages are cached on PCP for
+   > batching only -- no ownership, no merging.
+   
+   > However, Phase 2 still
+   > benefits from chunky zone transactions: it pulls higher-order entries
+   > from zone free lists under zone->lock and splits them on the PCP
+   > outside of it, rather than acquiring zone->lock per page.
+   
+   I think this particular benefit could be possible to do even today without
+   the other changes. Should we try it first?
+   
+   > When PCP batch sizes are small (small machines with few CPUs) or the
+   > zone is fragmented and no whole pageblocks are available, refill falls
+   > through to Phase 2/3 naturally. The allocator degrades gracefully to
+   > the original page-at-a-time behavior.
+   > 
+   > When owned blocks accumulate long-lived allocations (e.g. a mix of
+   > anonymous and file cache pages), partial block drains send the free
+   > fragments to zone buddy and remember the block, so Phase 0 can recover
+   > them on the next refill. This allows the allocator to pack new
+   > allocations next to existing ones in already-committed blocks rather
+   > than consuming fresh pageblocks, keeping fragmentation contained.
+   
+   So this reads like there could be multiple owned blocks (is there any
+   limit?) with only a bunch of free pages each, increasing my concern about
+   pfn scanning under zone lock.
+   
+   > Data structures:
+   > 
+   > - per_cpu_pages: +owned_blocks list head, +PCPF_CPU_DEAD flag to gate
+   >   enqueuing on offline CPUs.
+   > - pageblock_data: +cpu (owner), +block_pfn, +cpu_node (recovery list
+   >   linkage). 32 bytes per pageblock, ~16KB per GB with 2MB pageblocks.
+   > - PagePCPBuddy page type marks pages eligible for PCP-level merging.
+   > 
+   > [riel@surriel.com: fix ownership clearing on direct block frees]
+   > Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+   
+   
+   >  /*
+   > @@ -2907,9 +3205,11 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   >  {
+   >  	unsigned long UP_flags;
+   >  	struct per_cpu_pages *pcp;
+   > +	struct pageblock_data *pbd;
+   >  	struct zone *zone;
+   >  	unsigned long pfn = page_to_pfn(page);
+   >  	int migratetype;
+   > +	int owner_cpu, cache_cpu;
+   >  
+   >  	if (!pcp_allowed_order(order)) {
+   >  		__free_pages_ok(page, order, fpi_flags);
+   > @@ -2927,7 +3227,8 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   >  	 * excessively into the page allocator
+   >  	 */
+   >  	zone = page_zone(page);
+   > -	migratetype = get_pfnblock_migratetype(page, pfn);
+   > +	pbd = pfn_to_pageblock(page, pfn);
+   > +	migratetype = pbd_migratetype(pbd);
+   >  	if (unlikely(migratetype >= MIGRATE_PCPTYPES)) {
+   >  		if (unlikely(is_migrate_isolate(migratetype))) {
+   >  			free_one_page(zone, page, pfn, order, fpi_flags);
+   > @@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   >  		add_page_to_zone_llist(zone, page, order);
+   >  		return;
+   >  	}
+   > -	pcp = pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+   > -	if (pcp) {
+   > -		if (!free_frozen_page_commit(zone, pcp, page, migratetype,
+   > -						order, fpi_flags, &UP_flags))
+   > +
+   > +	/*
+   > +	 * Route page to the owning CPU's PCP for merging, or to
+   > +	 * the local PCP for batching (zone-owned pages). Zone-owned
+   > +	 * pages are cached without PagePCPBuddy -- the merge pass
+   > +	 * skips them, so they're inert on any PCP list and drain
+   > +	 * individually to zone buddy.
+   > +	 *
+   > +	 * Ownership is stable here: it can only change when the
+   > +	 * pageblock is complete -- either fully free in zone buddy
+   > +	 * (Phase 1 claims) or fully merged on PCP (drain disowns).
+   > +	 * Since we hold this page, neither can happen.
+   > +	 */
+   > +	owner_cpu = pbd->cpu - 1;
+   > +	cache_cpu = owner_cpu;
+   > +	if (cache_cpu < 0)
+   > +		cache_cpu = raw_smp_processor_id();
+   > +
+   > +	pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   > +	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   > +		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   > +			free_one_page(zone, page, pfn, order, fpi_flags);
+   >  			return;
+   > -		pcp_spin_unlock(pcp, UP_flags);
+   > +		}
+   >  	} else {
+   > +		spin_lock_irqsave(&pcp->lock, UP_flags);
+   
+   Hm was it necessary to replace the pcp trylock scheme with
+   spin_lock_irqsave() here?
+   
+   > +	}
+   > +
+   > +	if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
+   > +		spin_unlock_irqrestore(&pcp->lock, UP_flags);
+   >  		free_one_page(zone, page, pfn, order, fpi_flags);
+   > +		return;
+   >  	}
+   > +
+   > +	free_frozen_page_commit(zone, pcp, page,
+   > +				migratetype, order, fpi_flags,
+   > +				cache_cpu == owner_cpu);
+   > +
+   > +	spin_unlock_irqrestore(&pcp->lock, UP_flags);
+   >  }
+   >  
+   >  void free_frozen_pages(struct page *page, unsigned int order)
+   --- End Message ---
+
+9. Fri, 10 Apr 2026 15:12:20 -0400 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <adlLlARgYNL_T5hq@cmpxchg.org>
+   In-Reply-To: <45f3a5ba-9f61-4ee7-bc9a-af50057c0865@kernel.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org> <45f3a5ba-9f61-4ee7-bc9a-af50057c0865@kernel.org>
+   Recipients: "Vlastimil Babka (SUSE)" <vbabka@kernel.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   Hey Vlastimil,
+   
+   On Fri, Apr 10, 2026 at 11:48:21AM +0200, Vlastimil Babka (SUSE) wrote:
+   > On 4/3/26 21:40, Johannes Weiner wrote:
+   > > On large machines, zone->lock is a scaling bottleneck for page
+   > > allocation. Two common patterns drive contention:
+   > > 
+   > > 1. Affinity violations: pages are allocated on one CPU but freed on
+   > > another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+   > > zone buddy, and the allocating CPU refills from zone buddy -- both
+   > > under zone->lock, defeating PCP batching entirely.
+   > > 
+   > > 2. Concurrent exits: processes tearing down large address spaces
+   > > simultaneously overwhelm per-CPU PCP capacity, serializing on
+   > > zone->lock for overflow.
+   > > 
+   > > Solution
+   > > 
+   > > Extend the PCP to operate on whole pageblocks with ownership tracking.
+   > 
+   > Hi Johannes,
+   > 
+   > interesting ideas, as usual from you :) I'll try to point out some things
+   > that immediately came to mind, although it's not a thorough review.
+   
+   Thanks for taking a look!
+   
+   > > Each CPU claims pageblocks from the zone buddy and splits them
+   > > locally. Pages are tagged with their owning CPU, so frees route back
+   > > to the owner's PCP regardless of which CPU frees. This eliminates
+   > > affinity violations: the owner CPU's PCP absorbs both allocations and
+   > > frees for its blocks without touching zone->lock.
+   > 
+   > Details differ a lot of course (i.e. slab has no buddy merging) but I can
+   > see some parallel with SLUB's cpu slabs and these "cpu owned pageblocks".
+   > However SLUB moved into the direction of today's pcplists with replacing
+   > that with sheaves, and this is moving in the opposite direction :)
+   
+   Let me think about this more. I've not attempted a deeper comparison
+   with slub, but rather followed the data on painpoints in the current
+   buddy / pcp allocator dynamics.
+   
+   > > It also shortens zone->lock hold time during drain and refill
+   > > cycles. Whole blocks are acquired under zone->lock and then split
+   > > outside of it. Affinity routing to the owning PCP on free enables
+   > > buddy merging outside the zone->lock as well; a bottom-up merge pass
+   > > runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+   > > 
+   > > PCP refill uses a four-phase approach:
+   > > 
+   > > Phase 0: recover owned fragments previously drained to zone buddy.
+   > 
+   > Note this is done using pfn scanning under zone lock. Is there a risk of
+   > defeating the short lock hold time goal?
+   
+   This is part of a larger question, let me take a stab below.
+   
+   > > Phase 1: claim whole pageblocks from zone buddy.
+   > > Phase 2: grab sub-pageblock chunks without migratetype stealing.
+   > > Phase 3: traditional __rmqueue() with migratetype fallback.
+   > > 
+   > > Phase 0/1 pages are owned and marked PagePCPBuddy, making them
+   > > eligible for PCP-level merging. Phase 2/3 pages are cached on PCP for
+   > > batching only -- no ownership, no merging.
+   > 
+   > > However, Phase 2 still
+   > > benefits from chunky zone transactions: it pulls higher-order entries
+   > > from zone free lists under zone->lock and splits them on the PCP
+   > > outside of it, rather than acquiring zone->lock per page.
+   > 
+   > I think this particular benefit could be possible to do even today without
+   > the other changes. Should we try it first?
+   
+   I'll experiment with that in isolation. I would expect it to help in
+   the allocation paths.
+   
+   That said, the worst congestion we've seen were all triggered by the
+   freeing paths. Faults and allocations tend to be more spread out over
+   time. It's the frees that happen in CPU-bound avalanches of order-0.
+   
+   > > When PCP batch sizes are small (small machines with few CPUs) or the
+   > > zone is fragmented and no whole pageblocks are available, refill falls
+   > > through to Phase 2/3 naturally. The allocator degrades gracefully to
+   > > the original page-at-a-time behavior.
+   > > 
+   > > When owned blocks accumulate long-lived allocations (e.g. a mix of
+   > > anonymous and file cache pages), partial block drains send the free
+   > > fragments to zone buddy and remember the block, so Phase 0 can recover
+   > > them on the next refill. This allows the allocator to pack new
+   > > allocations next to existing ones in already-committed blocks rather
+   > > than consuming fresh pageblocks, keeping fragmentation contained.
+   > 
+   > So this reads like there could be multiple owned blocks (is there any
+   > limit?) with only a bunch of free pages each, increasing my concern about
+   > pfn scanning under zone lock.
+   
+   Yes, it's a concern right now, and needs more work.
+   
+   The list is built from PCP fragments on drain, and fully consumed on
+   refill (migratetype mismatch aside, need to fix). That caps the list
+   at pcp->high_max - pcp->batch blocks in the worst case (when there is
+   only one free page in each block).
+   
+   Those last free pages can get stolen by another CPU before the next
+   refill, resulting in a PFN walk worst-case of (pcp->high_max -
+   pcp->batch) * pageblock_nr_pages.
+   
+   Some ideas I need to try out:
+   
+   - First I think we can bound the zone->lock hold period easily by
+     cycling the lock after each block.
+   
+   - We could maintain a free counter in pageblock_data to terminate the
+     scan early if no buddies remain.
+   
+   - We might be able to hard limit the PFN scans to 2x or 4x
+     pages_needed, then fall through to grabbing individual pages. We
+     shouldn't get new blocks while there are unrecovered partial blocks,
+     or it would defeat the point of recovery (runaway consumption of new
+     blocks pinned by a couple of long-lived allocations). The dynamics
+     this would add are a bit harder to reason about.
+   
+   > > @@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   > >  		add_page_to_zone_llist(zone, page, order);
+   > >  		return;
+   > >  	}
+   > > -	pcp = pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+   > > -	if (pcp) {
+   > > -		if (!free_frozen_page_commit(zone, pcp, page, migratetype,
+   > > -						order, fpi_flags, &UP_flags))
+   > > +
+   > > +	/*
+   > > +	 * Route page to the owning CPU's PCP for merging, or to
+   > > +	 * the local PCP for batching (zone-owned pages). Zone-owned
+   > > +	 * pages are cached without PagePCPBuddy -- the merge pass
+   > > +	 * skips them, so they're inert on any PCP list and drain
+   > > +	 * individually to zone buddy.
+   > > +	 *
+   > > +	 * Ownership is stable here: it can only change when the
+   > > +	 * pageblock is complete -- either fully free in zone buddy
+   > > +	 * (Phase 1 claims) or fully merged on PCP (drain disowns).
+   > > +	 * Since we hold this page, neither can happen.
+   > > +	 */
+   > > +	owner_cpu = pbd->cpu - 1;
+   > > +	cache_cpu = owner_cpu;
+   > > +	if (cache_cpu < 0)
+   > > +		cache_cpu = raw_smp_processor_id();
+   > > +
+   > > +	pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   > > +	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   > > +		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   > > +			free_one_page(zone, page, pfn, order, fpi_flags);
+   > >  			return;
+   > > -		pcp_spin_unlock(pcp, UP_flags);
+   > > +		}
+   > >  	} else {
+   > > +		spin_lock_irqsave(&pcp->lock, UP_flags);
+   > 
+   > Hm was it necessary to replace the pcp trylock scheme with
+   > spin_lock_irqsave() here?
+   
+   It's beneficial.
+   
+   Before, this would only be contended with preemption; the trylock was
+   needed to avoid a deadlock.
+   
+   After, we can have contention when freeing to a remote PCP that's
+   busy. But giving the page back to that owning PCP is still the best
+   destination for it. A trylock with a zone buddy fallback means a
+   zone->lock cycle now AND for a single page AND increases the odds of a
+   zone->locked refill later (since that page leaves the PCP economy).
+   
+   What *might* work is an llist on that PCP, leaving it to the next
+   successful PCP holder to drain. But that means more work under the
+   pcp->lock on the allocation and drain side, so it could be a wash.
+   --- End Message ---
+
+10. Fri, 18 Sep 2026 10:22:22 +0800 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Yafang Shao <laoar.shao@gmail.com>
+   Message-ID: <20260918022222.22955-1-laoar.shao@gmail.com>
+   In-Reply-To: <20260403194526.477775-3-hannes@cmpxchg.org>
+   References: <20260403194526.477775-3-hannes@cmpxchg.org>
+   Recipients: hannes@cmpxchg.org, Liam.Howlett@oracle.com, david@kernel.org, linux-kernel@vger.kernel.org, linux-mm@kvack.org, ljs@kernel.org, riel@surriel.com, vbabka@suse.cz, ziy@nvidia.com
+
+   --- Message Body ---
+   On Fri,  3 Apr 2026 at 15:40 PM Johannes Weiner <hannes@cmpxchg.org> wrote:
+   
+   [...]
+   
+   > @@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   [...]
+   > +	pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   > +	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   > +		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   > +			free_one_page(zone, page, pfn, order, fpi_flags);
+   >  			return;
+   > -		pcp_spin_unlock(pcp, UP_flags);
+   > +		}
+   >  	} else {
+   > +		spin_lock_irqsave(&pcp->lock, UP_flags);
+   > +	}
+   
+   [...]
+   
+   > @@ -3025,17 +3369,35 @@ void free_unref_folios(struct folio_batch *folios)
+   [...]
+   > +			if (!in_task()) {
+   > +				if (unlikely(!spin_trylock_irqsave(
+   > +						&pcp->lock, UP_flags))) {
+   > +					pcp = NULL;
+   > +					free_one_page(zone, &folio->page, pfn,
+   > +						      order, FPI_NONE);
+   > +					continue;
+   > +				}
+   > +			} else {
+   > +				spin_lock_irqsave(&pcp->lock, UP_flags);
+   > +			}
+   
+   Hello Johannes,
+   
+   Thank you for the great work on this series -- I hope it is still being
+   actively worked on.
+   
+   We are suffering from heavy zone->lock contention on our production
+   servers as well, so I backported this series to our internal 6.18.y
+   kernel. However, since deploying it to a few dozen production servers
+   running workloads with heavy memory and I/O pressure, we have been
+   hitting hard lockups at a rate of roughly one every day or two. The
+   hard lockups look as follows:
+   
+   [149519.005207] watchdog: CPU22: Watchdog detected hard LOCKUP on cpu 22
+   [149519.005211] Modules linked in: af_packet_diag netlink_diag squashfs loop zram xt_owner xt_DSCP cls_bpf sch_ingress xt_CT nft_compat bpf_preload mptcp_diag raw_diag unix_diag binfmt_misc udp_diag tcp_diag inet_diag nf_tables xt_conntrack nf_nat nf_conntrack_netlink nfnetlink nf_conntrack nf_defrag_ipv6 nf_defrag_ipv4 af_packet bonding overlay ipmi_ssif amd_atl intel_rapl_msr intel_rapl_common amd64_edac kvm_amd dax_hmem cxl_acpi cxl_port mlx5_ib cxl_pmem kvm acpi_ipmi ib_uverbs irqbypass vfat ipmi_si cxl_core i2c_piix4 ipmi_devintf fat rapl einj acpi_cpufreq ib_core pcspkr i2c_smbus xfs ipmi_msghandler k10temp i2c_designware_platform i2c_designware_core input_leds sch_fq_codel drm fuse backlight ext4 crc16 mbcache jbd2 polyval_clmulni ghash_clmulni_intel mlx5_core mlxfw tls nvme psample ptp nvme_core ccp pps_core sd_mod sg ahci libahci libata aesni_intel
+   [149519.005260] CPU: 22 UID: 10305 PID: 3050692 Comm: java Kdump: loaded Not tainted 6.18.44-3 #3.infra PREEMPT(voluntary) 
+   [149519.005263] Hardware name: ZTE R5350 G5/MB53A05A, BIOS 24.25.02.02 04/30/2025
+   [149519.005264] RIP: 0010:queued_spin_lock_slowpath+0x299/0x2d0
+   [149519.005270] Code: 83 e0 03 83 e9 01 48 c1 e0 04 48 63 c9 48 05 80 48 61 9f 48 03 04 cd c0 5c 6b 9e 48 89 10 8b 42 08 85 c0 75 09 f3 90 8b 42 08 <85> c0 74 f7 48 8b 0a 48 85 c9 0f 84 6a ff ff ff 0f 0d 09 e9 62 ff
+   [149519.005271] RSP: 0018:ff7d3f62682ef678 EFLAGS: 00000046
+   [149519.005272] RAX: 0000000000000000 RBX: ff483cf409daf880 RCX: 00000000000000bc
+   [149519.005273] RDX: ff483cf409daf880 RSI: 0000000002f40100 RDI: ff483cf40ad75540
+   [149519.005273] RBP: ff7d3f62682ef698 R08: 0000000000000055 R09: 0000000000000000
+   [149519.005274] R10: ffb3caab519aee00 R11: 0000000000000001 R12: ff483cf40ad75540
+   [149519.005274] R13: 00000000005c0000 R14: 00000000005c0000 R15: 000000000000000e
+   [149519.005275] FS:  0000000000000000(0000) GS:ff483cf46a79b000(0000) knlGS:0000000000000000
+   [149519.005276] CS:  0010 DS: 0000 ES: 0000 CR0: 0000000080050033
+   [149519.005276] CR2: 00007fd14532b000 CR3: 000000061d798798 CR4: 0000000000771ef0
+   [149519.005277] PKRU: 55555554
+   [149519.005277] Call Trace:
+   [149519.005278]  <TASK>
+   [149519.005282]  _raw_spin_lock_irqsave+0x51/0x60
+   [149519.005284]  free_unref_folios+0x60c/0xaa0
+   [149519.005289]  folios_put_refs+0x182/0x210
+   [149519.005292]  free_pages_and_swap_cache+0xc7/0x170
+   [149519.005294]  ? __entry_text_start+0xf/0x30
+   [149519.005297]  __tlb_batch_free_encoded_pages+0x47/0xb0
+   [149519.005300]  tlb_flush_mmu+0x4f/0x140
+   [149519.005301]  zap_pte_range+0x300/0x490
+   [149519.005303]  zap_pmd_range.isra.0+0xc4/0x220
+   [149519.005305]  unmap_page_range+0x270/0x3d0
+   [149519.005306]  unmap_single_vma.constprop.0+0x7d/0xc0
+   [149519.005309]  unmap_vmas+0x92/0x160
+   [149519.005311]  exit_mmap+0xf2/0x400
+   [149519.005313]  ? mutex_lock+0x13/0x50
+   [149519.005315]  __mmput+0x52/0x120
+   [149519.005318]  mmput+0x30/0x40
+   [149519.005320]  exit_mm+0xe7/0x150
+   [149519.005321]  do_exit+0x1c7/0x490
+   [149519.005322]  do_group_exit+0x34/0x90
+   [149519.005324]  get_signal+0x919/0x960
+   [149519.005326]  arch_do_signal_or_restart+0x29/0x100
+   [149519.005327]  ? __x64_sys_futex+0x77/0x1e0
+   [149519.005330]  exit_to_user_mode_loop+0xa0/0x120
+   [149519.005333]  do_syscall_64+0x1ea/0xe10
+   [149519.005335]  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+   [149519.005336] RIP: 0033:0x7f9ed929c39a
+   [149519.005342] Code: Unable to access opcode bytes at 0x7f9ed929c370.
+   [149519.005343] RSP: 002b:00007f9e8d2fe300 EFLAGS: 00000246 ORIG_RAX: 00000000000000ca
+   [149519.005343] RAX: fffffffffffffe00 RBX: 0000000000000000 RCX: 00007f9ed929c39a
+   [149519.005344] RDX: 0000000000000000 RSI: 0000000000000189 RDI: 00007f9ed6074b3c
+   [149519.005344] RBP: 0000000000000000 R08: 0000000000000000 R09: 00000000ffffffff
+   [149519.005345] R10: 0000000000000000 R11: 0000000000000246 R12: 0000000000000000
+   [149519.005345] R13: 00007f9ed6074b3c R14: 0000000000000001 R15: 0000000000000000
+   [149519.005347]  </TASK>
+   [149519.005348] Kernel panic - not syncing: Hard LOCKUP
+   [149519.005349] CPU: 22 UID: 10305 PID: 3050692 Comm: java Kdump: loaded Not tainted 6.18.44-3 #3.infra PREEMPT(voluntary) 
+   [149519.005350] Hardware name: ZTE R5350 G5/MB53A05A, BIOS 24.25.02.02 04/30/2025
+   [149519.005350] Call Trace:
+   [149519.005351]  <NMI>
+   [149519.005351]  dump_stack_lvl+0x26/0xb0
+   [149519.005353]  dump_stack+0x10/0x20
+   [149519.005354]  vpanic+0x34d/0x3a0
+   [149519.005355]  panic+0x57/0x60
+   [149519.005357]  nmi_panic+0x2b/0x60
+   [149519.005358]  watchdog_hardlockup_check+0x1b4/0x200
+   [149519.005360]  watchdog_overflow_callback+0x7c/0x90
+   [149519.005362]  __perf_event_overflow+0x11c/0x3b0
+   [149519.005365]  perf_event_overflow+0x19/0x20
+   [149519.005366]  amd_pmu_v2_handle_irq+0x1f5/0x3e0
+   [149519.005369]  ? flush_tlb_one_kernel+0xe/0x30
+   [149519.005371]  ? set_pte_vaddr_p4d+0x4f/0x60
+   [149519.005373]  ? set_pte_vaddr+0x7b/0xb0
+   [149519.005373]  ? native_set_fixmap+0x59/0x90
+   [149519.005375]  ? ghes_copy_tofrom_phys+0x75/0x120
+   [149519.005378]  ? __ghes_peek_estatus.isra.0+0x4e/0xc0
+   [149519.005380]  ? ghes_in_nmi_queue_one_entry.constprop.0+0x3c/0x2a0
+   [149519.005382]  perf_event_nmi_handler+0x2d/0x50
+   [149519.005384]  nmi_handle.part.0+0x5a/0x160
+   [149519.005386]  default_do_nmi+0x11c/0x160
+   [149519.005387]  exc_nmi+0x10b/0x1a0
+   [149519.005388]  end_repeat_nmi+0xf/0x53
+   [149519.005389] RIP: 0010:queued_spin_lock_slowpath+0x299/0x2d0
+   [149519.005391] Code: 83 e0 03 83 e9 01 48 c1 e0 04 48 63 c9 48 05 80 48 61 9f 48 03 04 cd c0 5c 6b 9e 48 89 10 8b 42 08 85 c0 75 09 f3 90 8b 42 08 <85> c0 74 f7 48 8b 0a 48 85 c9 0f 84 6a ff ff ff 0f 0d 09 e9 62 ff
+   [149519.005391] RSP: 0018:ff7d3f62682ef678 EFLAGS: 00000046
+   [149519.005392] RAX: 0000000000000000 RBX: ff483cf409daf880 RCX: 00000000000000bc
+   [149519.005392] RDX: ff483cf409daf880 RSI: 0000000002f40100 RDI: ff483cf40ad75540
+   [149519.005393] RBP: ff7d3f62682ef698 R08: 0000000000000055 R09: 0000000000000000
+   [149519.005393] R10: ffb3caab519aee00 R11: 0000000000000001 R12: ff483cf40ad75540
+   [149519.005394] R13: 00000000005c0000 R14: 00000000005c0000 R15: 000000000000000e
+   [149519.005395]  ? queued_spin_lock_slowpath+0x299/0x2d0
+   [149519.005396]  ? queued_spin_lock_slowpath+0x299/0x2d0
+   [149519.005398]  </NMI>
+   [149519.005398]  <TASK>
+   [149519.005398]  _raw_spin_lock_irqsave+0x51/0x60
+   [149519.005400]  free_unref_folios+0x60c/0xaa0
+   [149519.005402]  folios_put_refs+0x182/0x210
+   [149519.005404]  free_pages_and_swap_cache+0xc7/0x170
+   [149519.005405]  ? __entry_text_start+0xf/0x30
+   [149519.005407]  __tlb_batch_free_encoded_pages+0x47/0xb0
+   [149519.005409]  tlb_flush_mmu+0x4f/0x140
+   [149519.005410]  zap_pte_range+0x300/0x490
+   [149519.005412]  zap_pmd_range.isra.0+0xc4/0x220
+   [149519.005413]  unmap_page_range+0x270/0x3d0
+   [149519.005414]  unmap_single_vma.constprop.0+0x7d/0xc0
+   [149519.005415]  unmap_vmas+0x92/0x160
+   [149519.005417]  exit_mmap+0xf2/0x400
+   [149519.005419]  ? mutex_lock+0x13/0x50
+   [149519.005421]  __mmput+0x52/0x120
+   [149519.005422]  mmput+0x30/0x40
+   [149519.005424]  exit_mm+0xe7/0x150
+   [149519.005425]  do_exit+0x1c7/0x490
+   [149519.005426]  do_group_exit+0x34/0x90
+   [149519.005427]  get_signal+0x919/0x960
+   [149519.005428]  arch_do_signal_or_restart+0x29/0x100
+   [149519.005429]  ? __x64_sys_futex+0x77/0x1e0
+   [149519.005430]  exit_to_user_mode_loop+0xa0/0x120
+   [149519.005432]  do_syscall_64+0x1ea/0xe10
+   [149519.005433]  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+   [149519.005434] RIP: 0033:0x7f9ed929c39a
+   [149519.005435] Code: Unable to access opcode bytes at 0x7f9ed929c370.
+   [149519.005435] RSP: 002b:00007f9e8d2fe300 EFLAGS: 00000246 ORIG_RAX: 00000000000000ca
+   [149519.005436] RAX: fffffffffffffe00 RBX: 0000000000000000 RCX: 00007f9ed929c39a
+   [149519.005436] RDX: 0000000000000000 RSI: 0000000000000189 RDI: 00007f9ed6074b3c
+   [149519.005436] RBP: 0000000000000000 R08: 0000000000000000 R09: 00000000ffffffff
+   [149519.005437] R10: 0000000000000000 R11: 0000000000000246 R12: 0000000000000000
+   [149519.005437] R13: 00007f9ed6074b3c R14: 0000000000000001 R15: 0000000000000000
+   [149519.005438]  </TASK>
+   
+   This hard lockup can be fixed by the following changes on top of your
+   series:
+   
+   diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+   index 9b52478c911a..74d80dcff6c4 100644
+   --- a/mm/page_alloc.c
+   +++ b/mm/page_alloc.c
+   @@ -3266,13 +3266,9 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+                   cache_cpu = raw_smp_processor_id();
+   
+           pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   -       if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   -               if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   -                       free_one_page(zone, page, pfn, order, fpi_flags);
+   -                       return;
+   -               }
+   -       } else {
+   -               spin_lock_irqsave(&pcp->lock, UP_flags);
+   +       if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   +               free_one_page(zone, page, pfn, order, fpi_flags);
+   +               return;
+           }
+   
+           if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
+   @@ -3378,16 +3374,12 @@ void free_unref_folios(struct folio_batch *folios)
+                            * contention on a per-CPU lock beats the
+                            * unbatched zone->lock fallback.
+                            */
+   -                       if (!in_task()) {
+   -                               if (unlikely(!spin_trylock_irqsave(
+   -                                               &pcp->lock, UP_flags))) {
+   -                                       pcp = NULL;
+   -                                       free_one_page(zone, &folio->page, pfn,
+   -                                                       order, FPI_NONE);
+   -                                       continue;
+   -                               }
+   -                       } else {
+   -                               spin_lock_irqsave(&pcp->lock, UP_flags);
+   +                       if (unlikely(!spin_trylock_irqsave(
+   +                                       &pcp->lock, UP_flags))) {
+   +                               pcp = NULL;
+   +                               free_one_page(zone, &folio->page, pfn,
+   +                                               order, FPI_NONE);
+   +                               continue;
+                           }
+                           if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
+                                   spin_unlock_irqrestore(&pcp->lock, UP_flags);
+   
+   With these changes applied, the affected servers have been running
+   lockup-free for more than two weeks so far.
+   
+   If you have any updates on this series, we would be happy to
+   test them on our production servers and report back.
+   
+   
+   Thanks
+   --- End Message ---
+
+11. Mon, 21 Sep 2026 16:03:09 -0400 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <arGNfQQAVRZpEoPl@cmpxchg.org>
+   In-Reply-To: <20260918022222.22955-1-laoar.shao@gmail.com>
+   References: <20260403194526.477775-3-hannes@cmpxchg.org> <20260918022222.22955-1-laoar.shao@gmail.com>
+   Recipients: Yafang Shao <laoar.shao@gmail.com>, Liam.Howlett@oracle.com, david@kernel.org, linux-kernel@vger.kernel.org, linux-mm@kvack.org, ljs@kernel.org, riel@surriel.com, vbabka@suse.cz, ziy@nvidia.com
+
+   --- Message Body ---
+   Hello Yafang,
+   
+   On Fri, Sep 18, 2026 at 10:22:22AM +0800, Yafang Shao wrote:
+   > On Fri,  3 Apr 2026 at 15:40 PM Johannes Weiner <hannes@cmpxchg.org> wrote:
+   > 
+   > [...]
+   > 
+   > > @@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+   > [...]
+   > > +	pcp = per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
+   > > +	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
+   > > +		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
+   > > +			free_one_page(zone, page, pfn, order, fpi_flags);
+   > >  			return;
+   > > -		pcp_spin_unlock(pcp, UP_flags);
+   > > +		}
+   > >  	} else {
+   > > +		spin_lock_irqsave(&pcp->lock, UP_flags);
+   > > +	}
+   > 
+   > [...]
+   > 
+   > > @@ -3025,17 +3369,35 @@ void free_unref_folios(struct folio_batch *folios)
+   > [...]
+   > > +			if (!in_task()) {
+   > > +				if (unlikely(!spin_trylock_irqsave(
+   > > +						&pcp->lock, UP_flags))) {
+   > > +					pcp = NULL;
+   > > +					free_one_page(zone, &folio->page, pfn,
+   > > +						      order, FPI_NONE);
+   > > +					continue;
+   > > +				}
+   > > +			} else {
+   > > +				spin_lock_irqsave(&pcp->lock, UP_flags);
+   > > +			}
+   > 
+   > Hello Johannes,
+   > 
+   > Thank you for the great work on this series -- I hope it is still being
+   > actively worked on.
+   
+   Thanks for the kind words.
+   
+   I am still actively working on it. Since the last iteration I have
+   addressed a few things:
+   
+   1. The locking bug you are seeing. Rik had also run into this during
+   stress testing. The fallback to the zone buddy on PCP contention
+   brought back some of the original zone->lock contention. So instead
+   I'm using the zone llist introduced for lockless allocations.
+   
+   2. The PFN search for block recovery that Vlastimil pointed out. I've
+   tried various solutions (counters, bitmaps) but the thing that worked
+   best was having the zone buddy itself maintain free pages of owned
+   blocks on a per-block loaner list (in addition to the regular zone
+   freelists). This eliminates the sparse search altogether. Recovery is
+   then: pcp->owned_blocks -> pbd->buddy_loans -> page. Every page
+   visited gets recovered. For the loaner list_head, I'm reusing
+   mapping/index space that's unused in a freed page.
+   
+   3. Removed the unowned buddy splitting on the PCP. Vlastimil had
+   actually asked to try that separately, as an incremental step, since
+   it's self contained. I tried this but realized that part was actually
+   bad altogether. It violates the rmqueue_smallest policy and causes
+   runaway fragmentation - just like the new block claiming did before I
+   added the block recovery step beforehand.
+   
+   So now refilling is just block recovery -> new blocks -> unowned
+   singles of the requested order.
+   
+   Incidentally, this also eliminated the CMA problem that Frank pointed
+   out, since the other refill paths respect ALLOC_CMA.
+   
+   4. I realized I'm also violating the smallest-first policy in how I
+   was mixing owned and unowned chunks on the same freelists. For
+   example, an order-3 refill from singles sits next to order-3 fragments
+   from owned blocks. Only owned fragments, which route back to and
+   reassemble on that PCP, must be split. Unowned singles must be
+   consumed at their native order to preserve smallest-first policy.
+   
+   pcp_rmqueue_smallest() could check the PagePCPBuddy() flag to tell
+   which ones can be split, but that introduces another sparse search
+   problem, where we might walk higher order lists in the hope to find a
+   splittable owned buddy.
+   
+   To avoid this, I retained the legacy/unowned pcp freelists (up to
+   costly order and THP), and added a second set of buddy freelists up to
+   pageblock order to the PCP. This way the rule can be maintained with
+   O(1) list checks instead of O(pcp size) scans.
+   
+   5. The on-demand merging at drain time proved problematic. Draining
+   isn't exhaustive, so it can attempt to merge the same unmergeable
+   fragments repeatedly. I moved merging into the pcp free path instead,
+   so every page is tried for merging exactly once, which seems to
+   perform a lot better in performance testing.
+   
+   Overall, it's gotten a bit bigger than I had hoped for. But it also
+   looks much more robust. And the additions described above seem well
+   offset by performance improvements in tests so far, even on smaller
+   machines.
+   
+   I'm still testing and polishing right now, and hoping to send a new
+   version soon.
+   
+   > We are suffering from heavy zone->lock contention on our production
+   > servers as well, so I backported this series to our internal 6.18.y
+   > kernel. However, since deploying it to a few dozen production servers
+   > running workloads with heavy memory and I/O pressure, we have been
+   > hitting hard lockups at a rate of roughly one every day or two. The
+   > hard lockups look as follows:
+   
+   [...]
+   
+   > With these changes applied, the affected servers have been running
+   > lockup-free for more than two weeks so far.
+   
+   I'm assuming you saw an improvement of zone->lock contention. Would
+   you be able to share some numbers or observations?
+   
+   Thanks again!
+   
+   --- End Message ---
+
+12. Tue, 22 Sep 2026 16:32:23 +0800 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Yafang Shao <laoar.shao@gmail.com>
+   Message-ID: <CALOAHbAQm-Ev25DvL=SUM24mjUQojq20mqpFC_hBwepaurCz1A@mail.gmail.com>
+   In-Reply-To: <arGNfQQAVRZpEoPl@cmpxchg.org>
+   References: <20260403194526.477775-3-hannes@cmpxchg.org> <20260918022222.22955-1-laoar.shao@gmail.com> <arGNfQQAVRZpEoPl@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, Liam.Howlett@oracle.com, david@kernel.org, linux-kernel@vger.kernel.org, linux-mm@kvack.org, ljs@kernel.org, riel@surriel.com, vbabka@suse.cz, ziy@nvidia.com
+
+   --- Message Body ---
+   On Tue, Sep 22, 2026 at 4:03=E2=80=AFAM Johannes Weiner <hannes@cmpxchg.org=
+   > wrote:
+   >
+   > Hello Yafang,
+   >
+   > On Fri, Sep 18, 2026 at 10:22:22AM +0800, Yafang Shao wrote:
+   
+   [...]
+   
+   > >
+   > > Hello Johannes,
+   > >
+   > > Thank you for the great work on this series -- I hope it is still being
+   > > actively worked on.
+   >
+   > Thanks for the kind words.
+   >
+   > I am still actively working on it. Since the last iteration I have
+   > addressed a few things:
+   >
+   > 1. The locking bug you are seeing. Rik had also run into this during
+   > stress testing. The fallback to the zone buddy on PCP contention
+   > brought back some of the original zone->lock contention.
+   
+   Right, I noticed that the zone::lock contention increased slightly
+   after I applied the livepatch above.
+   
+   > So instead
+   > I'm using the zone llist introduced for lockless allocations.
+   
+   That is good news!
+   
+   >
+   > 2. The PFN search for block recovery that Vlastimil pointed out. I've
+   > tried various solutions (counters, bitmaps) but the thing that worked
+   > best was having the zone buddy itself maintain free pages of owned
+   > blocks on a per-block loaner list (in addition to the regular zone
+   > freelists). This eliminates the sparse search altogether. Recovery is
+   > then: pcp->owned_blocks -> pbd->buddy_loans -> page. Every page
+   > visited gets recovered. For the loaner list_head, I'm reusing
+   > mapping/index space that's unused in a freed page.
+   >
+   > 3. Removed the unowned buddy splitting on the PCP. Vlastimil had
+   > actually asked to try that separately, as an incremental step, since
+   > it's self contained. I tried this but realized that part was actually
+   > bad altogether. It violates the rmqueue_smallest policy and causes
+   > runaway fragmentation - just like the new block claiming did before I
+   > added the block recovery step beforehand.
+   >
+   > So now refilling is just block recovery -> new blocks -> unowned
+   > singles of the requested order.
+   >
+   > Incidentally, this also eliminated the CMA problem that Frank pointed
+   > out, since the other refill paths respect ALLOC_CMA.
+   >
+   > 4. I realized I'm also violating the smallest-first policy in how I
+   > was mixing owned and unowned chunks on the same freelists. For
+   > example, an order-3 refill from singles sits next to order-3 fragments
+   > from owned blocks. Only owned fragments, which route back to and
+   > reassemble on that PCP, must be split. Unowned singles must be
+   > consumed at their native order to preserve smallest-first policy.
+   >
+   > pcp_rmqueue_smallest() could check the PagePCPBuddy() flag to tell
+   > which ones can be split, but that introduces another sparse search
+   > problem, where we might walk higher order lists in the hope to find a
+   > splittable owned buddy.
+   >
+   > To avoid this, I retained the legacy/unowned pcp freelists (up to
+   > costly order and THP), and added a second set of buddy freelists up to
+   > pageblock order to the PCP. This way the rule can be maintained with
+   > O(1) list checks instead of O(pcp size) scans.
+   >
+   > 5. The on-demand merging at drain time proved problematic. Draining
+   > isn't exhaustive, so it can attempt to merge the same unmergeable
+   > fragments repeatedly. I moved merging into the pcp free path instead,
+   > so every page is tried for merging exactly once, which seems to
+   > perform a lot better in performance testing.
+   >
+   > Overall, it's gotten a bit bigger than I had hoped for. But it also
+   > looks much more robust. And the additions described above seem well
+   > offset by performance improvements in tests so far, even on smaller
+   > machines.
+   
+   It will take me some time to fully understand your work, but thank you
+   so much for your great effort in resolving this long-standing
+   zone::lock contention issue.
+   
+   >
+   > I'm still testing and polishing right now, and hoping to send a new
+   > version soon.
+   
+   Great
+   
+   >
+   > > We are suffering from heavy zone->lock contention on our production
+   > > servers as well, so I backported this series to our internal 6.18.y
+   > > kernel. However, since deploying it to a few dozen production servers
+   > > running workloads with heavy memory and I/O pressure, we have been
+   > > hitting hard lockups at a rate of roughly one every day or two. The
+   > > hard lockups look as follows:
+   >
+   > [...]
+   >
+   > > With these changes applied, the affected servers have been running
+   > > lockup-free for more than two weeks so far.
+   >
+   > I'm assuming you saw an improvement of zone->lock contention. Would
+   > you be able to share some numbers or observations?
+   
+   The result is great.  Below are the observations from our real
+   production workloads.
+   
+   On our Kubernetes servers, many different applications (Pods) are
+   deployed on a single host, and redis is very latency-sensitive.
+   Whenever other Pods exit simultaneously, or any Pod allocates or frees
+   a large amount of memory, redis easily hits latency spikes, and its
+   P99 can quickly reach a level the application can't tolerate.
+   
+   This issue is clearly reflected by the TCPTimeouts metric in
+   /proc/net/netstat, since the network receive path also needs to hold
+   the zone::lock. Before your improvement, Redis's TCPTimeouts could
+   reach tens or even hundreds whenever other Pods exited simultaneously
+   or allocated/freed large amounts of memory. With your improvement
+   applied, TCPTimeouts has stayed below 10 and Redis's P99 has remained
+   acceptable. After I deployed the hotfix to work around the hard lockup
+   issue, TCPTimeouts rose slightly, but it is still far lower than
+   before your improvement.
+   
+   --=20
+   Regards
+   Yafang
+   --- End Message ---
+
+13. Mon, 6 Apr 2026 10:31:02 -0700 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Frank van der Linden <fvdl@google.com>
+   Message-ID: <CAPTztWYXT0jHKfMqmUJR7Cu1vU8YPXLkkVY2dPpiEtRQEvdY5A@mail.gmail.com>
+   In-Reply-To: <20260403194526.477775-3-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On Fri, Apr 3, 2026 at 12:45=E2=80=AFPM Johannes Weiner <hannes@cmpxchg.org=
+   > wrote:
+   >
+   > On large machines, zone->lock is a scaling bottleneck for page
+   > allocation. Two common patterns drive contention:
+   >
+   > 1. Affinity violations: pages are allocated on one CPU but freed on
+   > another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+   > zone buddy, and the allocating CPU refills from zone buddy -- both
+   > under zone->lock, defeating PCP batching entirely.
+   >
+   > 2. Concurrent exits: processes tearing down large address spaces
+   > simultaneously overwhelm per-CPU PCP capacity, serializing on
+   > zone->lock for overflow.
+   >
+   > Solution
+   >
+   > Extend the PCP to operate on whole pageblocks with ownership tracking.
+   >
+   > Each CPU claims pageblocks from the zone buddy and splits them
+   > locally. Pages are tagged with their owning CPU, so frees route back
+   > to the owner's PCP regardless of which CPU frees. This eliminates
+   > affinity violations: the owner CPU's PCP absorbs both allocations and
+   > frees for its blocks without touching zone->lock.
+   >
+   > It also shortens zone->lock hold time during drain and refill
+   > cycles. Whole blocks are acquired under zone->lock and then split
+   > outside of it. Affinity routing to the owning PCP on free enables
+   > buddy merging outside the zone->lock as well; a bottom-up merge pass
+   > runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+   >
+   > PCP refill uses a four-phase approach:
+   >
+   > Phase 0: recover owned fragments previously drained to zone buddy.
+   > Phase 1: claim whole pageblocks from zone buddy.
+   > Phase 2: grab sub-pageblock chunks without migratetype stealing.
+   > Phase 3: traditional __rmqueue() with migratetype fallback.
+   >
+   
+   Since the migrate type passed to rmqueue_bulk, where these changes
+   are, is the PCP migratetype, this will prefer MIGRATE_MOVABLE more
+   than before in the presence of MIGRATE_CMA pageblocks, right?
+   
+   Currently, the CMA fallback is done when > 50% of free zone memory is
+   MIGRATE_CMA. For a PCP list, this isn't strictly true of course, since
+   grabbing a page of the PCP list doesn't do this check, and MIGRATE_CMA
+   doesn't have its own PCP list. But since rmqueue_bulk does do it, I'm
+   guessing the fallback still mostly adheres to that 50%.
+   
+   With this change to rmqueue_bulk, it feels like it would prefer
+   MIGRATE_MOVABLE more, since that is the mt passed to it (never
+   MIGRATE_CMA), and the fallback is only done if the final phase is
+   needed.
+   
+   Have you tested this with a zone that has a large amount of CMA in it
+   and checked the percentages?
+   
+   - Frank
+   --- End Message ---
+
+14. Mon, 6 Apr 2026 17:58:51 -0400 - Re: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <adQsm0NX_46ai6tk@cmpxchg.org>
+   In-Reply-To: <CAPTztWYXT0jHKfMqmUJR7Cu1vU8YPXLkkVY2dPpiEtRQEvdY5A@mail.gmail.com>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <20260403194526.477775-3-hannes@cmpxchg.org> <CAPTztWYXT0jHKfMqmUJR7Cu1vU8YPXLkkVY2dPpiEtRQEvdY5A@mail.gmail.com>
+   Recipients: Frank van der Linden <fvdl@google.com>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On Mon, Apr 06, 2026 at 10:31:02AM -0700, Frank van der Linden wrote:
+   > On Fri, Apr 3, 2026 at 12:45 PM Johannes Weiner <hannes@cmpxchg.org> wrote:
+   > >
+   > > On large machines, zone->lock is a scaling bottleneck for page
+   > > allocation. Two common patterns drive contention:
+   > >
+   > > 1. Affinity violations: pages are allocated on one CPU but freed on
+   > > another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+   > > zone buddy, and the allocating CPU refills from zone buddy -- both
+   > > under zone->lock, defeating PCP batching entirely.
+   > >
+   > > 2. Concurrent exits: processes tearing down large address spaces
+   > > simultaneously overwhelm per-CPU PCP capacity, serializing on
+   > > zone->lock for overflow.
+   > >
+   > > Solution
+   > >
+   > > Extend the PCP to operate on whole pageblocks with ownership tracking.
+   > >
+   > > Each CPU claims pageblocks from the zone buddy and splits them
+   > > locally. Pages are tagged with their owning CPU, so frees route back
+   > > to the owner's PCP regardless of which CPU frees. This eliminates
+   > > affinity violations: the owner CPU's PCP absorbs both allocations and
+   > > frees for its blocks without touching zone->lock.
+   > >
+   > > It also shortens zone->lock hold time during drain and refill
+   > > cycles. Whole blocks are acquired under zone->lock and then split
+   > > outside of it. Affinity routing to the owning PCP on free enables
+   > > buddy merging outside the zone->lock as well; a bottom-up merge pass
+   > > runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+   > >
+   > > PCP refill uses a four-phase approach:
+   > >
+   > > Phase 0: recover owned fragments previously drained to zone buddy.
+   > > Phase 1: claim whole pageblocks from zone buddy.
+   > > Phase 2: grab sub-pageblock chunks without migratetype stealing.
+   > > Phase 3: traditional __rmqueue() with migratetype fallback.
+   > >
+   > 
+   > Since the migrate type passed to rmqueue_bulk, where these changes
+   > are, is the PCP migratetype, this will prefer MIGRATE_MOVABLE more
+   > than before in the presence of MIGRATE_CMA pageblocks, right?
+   > 
+   > Currently, the CMA fallback is done when > 50% of free zone memory is
+   > MIGRATE_CMA. For a PCP list, this isn't strictly true of course, since
+   > grabbing a page of the PCP list doesn't do this check, and MIGRATE_CMA
+   > doesn't have its own PCP list. But since rmqueue_bulk does do it, I'm
+   > guessing the fallback still mostly adheres to that 50%.
+   > 
+   > With this change to rmqueue_bulk, it feels like it would prefer
+   > MIGRATE_MOVABLE more, since that is the mt passed to it (never
+   > MIGRATE_CMA), and the fallback is only done if the final phase is
+   > needed.
+   > 
+   > Have you tested this with a zone that has a large amount of CMA in it
+   > and checked the percentages?
+   
+   Good catch. Yes, I think there are problems here wrt CMA:
+   
+   Phase 0 does not recover CMA blocks when movable is requested. That
+   looks buggy. It should restore both block types.
+   
+   Phase 1 grabbing whole new blocks actually does use __rmqueue(), so it
+   gets the CMA fallback.
+   
+   Phase 2 scans freelists based on requested type. This looks buggy as
+   well. It should use the logic from the to of __rmqueue() to decide
+   whether to grab CMA chunks instead.
+   
+   Phase 3 is the regular __rmqueue() path again, which honors it.
+   
+   It doesn't look hard to fix, but I'll be sure to test that.
+   --- End Message ---
+
+15. Fri, 03 Apr 2026 22:27:36 -0400 - Re: [RFC 0/2] mm: page_alloc: pcp buddy allocator
+   From: Zi Yan <ziy@nvidia.com>
+   Message-ID: <1C961B84-522F-43AB-ADCB-014B3A4ACD21@nvidia.com>
+   In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On 3 Apr 2026, at 15:40, Johannes Weiner wrote:
+   
+   > Hi,
+   >
+   > this is an RFC for making the page allocator scale better with higher
+   > thread counts and larger memory quantities.
+   >
+   > In Meta production, we're seeing increasing zone->lock contention that
+   > was traced back to a few different paths. A prominent one is the
+   > userspace allocator, jemalloc. Allocations happen from page faults on
+   > all CPUs running the workload. Frees are cached for reuse, but the
+   > caches are periodically purged back to the kernel from a handful of
+   > purger threads. This breaks affinity between allocations and frees:
+   > Both sides use their own PCPs - one side depletes them, the other one
+   > overfills them. Both sides routinely hit the zone->locked slowpath.
+   >
+   > My understanding is that tcmalloc has a similar architecture.
+   >
+   > Another contributor to contention is process exits, where large
+   > numbers of pages are freed at once. The current PCP can only reduce
+   > lock time when pages are reused. Reuse is unlikely because it's an
+   > avalanche of free pages on a CPU busy walking page tables. Every time
+   > the PCP overflows, the drain acquires the zone->lock and frees pages
+   > one by one, trying to merge buddies together.
+   
+   IIUC, zone->lock held time is mostly spent on free page merging.
+   Have you tried to let PCP do the free page merging before holding
+   zone->lock and returning free pages to buddy? That is a much smaller
+   change than what you proposed. This method might not work if
+   physically contiguous free pages are allocated by separate CPUs,
+   so that PCP merging cannot be done. But this might be rare?
+   
+   >
+   > The idea proposed here is this: instead of single pages, make the PCP
+   > grab entire pageblocks, split them outside the zone->lock. That CPU
+   > then takes ownership of the block, and all frees route back to that
+   > PCP instead of the freeing CPU's local one.
+   
+   This is basically distributed buddy allocators, right? Instead of
+   relying on a single zone->lock, PCP locks are used. The worst case
+   it can face is that physically contiguous free pages are allocated
+   across all CPUs, so that all CPUs are competing a single PCP lock.
+   It seems that you have not hit this. So I wonder if what I proposed
+   above might work as a simpler approach. Let me know if I miss anything.
+   
+   I wonder how this distributed buddy allocators would work if anyone
+   wants to allocate >pageblock free pages, like alloc_contig_range().
+   Multiple PCP locks need to be taken one by one. Maybe it is better
+   than taking and dropping zone->lock repeatedly. Have you benchmarked
+   alloc_contig_range(), like hugetlb allocation?
+   
+   >
+   > This has several benefits:
+   >
+   > 1. It's right away coarser/fewer allocations transactions under the
+   >    zone->lock.
+   >
+   > 1a. Even if no full free blocks are available (memory pressure or
+   >     small zone), with splitting available at the PCP level means the
+   >     PCP can still grab chunks larger than the requested order from the
+   >     zone->lock freelists, and dole them out on its own time.
+   >
+   > 2. The pages free back to where the allocations happen, increasing the
+   >    odds of reuse and reducing the chances of zone->lock slowpaths.
+   >
+   > 3. The page buddies come back into one place, allowing upfront merging
+   >    under the local pcp->lock. This makes coarser/fewer freeing
+   >    transactions under the zone->lock.
+   
+   I wonder if we could go more radical by moving buddy allocator out of
+   zone->lock completely to PCP lock. If one PCP runs out of free pages,
+   it can steal another PCP's whole pageblock. I probably should do some
+   literature investigation on this. Some research must have been done
+   on this.
+   
+   >
+   > The big concern is fragmentation. Movable allocations tend to be a mix
+   > of short-lived anon and long-lived file cache pages. By the time the
+   > PCP needs to drain due to thresholds or pressure, the blocks might not
+   > be fully re-assembled yet. To prevent gobbling up and fragmenting ever
+   > more blocks, partial blocks are remembered on drain and their pages
+   > queued last on the zone freelist. When a PCP refills, it first tries
+   > to recover any such fragment blocks.
+   >
+   > On small or pressured machines, the PCP degrades to its previous
+   > behavior. If a whole block doesn't fit the pcp->high limit, or a whole
+   > block isn't available, the refill grabs smaller chunks that aren't
+   > marked for ownership. The free side will use the local PCP as before.
+   >
+   > I still need to run broader benchmarks, but I've been consistently
+   > seeing a 3-4% reduction in %sys time for simple kernel builds on my
+   > 32-way, 32G RAM test machine.
+   >
+   > A synthetic test on the same machine that allocates on many CPUs and
+   > frees on just a few sees a consistent 1% increase in throughput.
+   >
+   > I would expect those numbers to increase with higher concurrency and
+   > larger memory volumes, but verifying that is TBD.
+   >
+   > Sending an RFC to get an early gauge on direction.
+   
+   Thank you for sending this out. :)
+   
+   >
+   > Based on 0257f64bdac7fdca30fa3cae0df8b9ecbec7733a.
+   >
+   >  include/linux/mmzone.h     |  38 ++-
+   >  include/linux/page-flags.h |   9 +
+   >  mm/debug.c                 |   1 +
+   >  mm/internal.h              |  17 +
+   >  mm/mm_init.c               |  25 +-
+   >  mm/page_alloc.c            | 784 +++++++++++++++++++++++++++++++------------
+   >  mm/sparse.c                |   3 +-
+   >  7 files changed, 622 insertions(+), 255 deletions(-)
+   
+   
+   --
+   Best Regards,
+   Yan, Zi
+   --- End Message ---
+
+16. Mon, 6 Apr 2026 11:24:21 -0400 - Re: [RFC 0/2] mm: page_alloc: pcp buddy allocator
+   From: Johannes Weiner <hannes@cmpxchg.org>
+   Message-ID: <adPQJfmbpYr3-uzX@cmpxchg.org>
+   In-Reply-To: <1C961B84-522F-43AB-ADCB-014B3A4ACD21@nvidia.com>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <1C961B84-522F-43AB-ADCB-014B3A4ACD21@nvidia.com>
+   Recipients: Zi Yan <ziy@nvidia.com>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On Fri, Apr 03, 2026 at 10:27:36PM -0400, Zi Yan wrote:
+   > On 3 Apr 2026, at 15:40, Johannes Weiner wrote:
+   > > this is an RFC for making the page allocator scale better with higher
+   > > thread counts and larger memory quantities.
+   > >
+   > > In Meta production, we're seeing increasing zone->lock contention that
+   > > was traced back to a few different paths. A prominent one is the
+   > > userspace allocator, jemalloc. Allocations happen from page faults on
+   > > all CPUs running the workload. Frees are cached for reuse, but the
+   > > caches are periodically purged back to the kernel from a handful of
+   > > purger threads. This breaks affinity between allocations and frees:
+   > > Both sides use their own PCPs - one side depletes them, the other one
+   > > overfills them. Both sides routinely hit the zone->locked slowpath.
+   > >
+   > > My understanding is that tcmalloc has a similar architecture.
+   > >
+   > > Another contributor to contention is process exits, where large
+   > > numbers of pages are freed at once. The current PCP can only reduce
+   > > lock time when pages are reused. Reuse is unlikely because it's an
+   > > avalanche of free pages on a CPU busy walking page tables. Every time
+   > > the PCP overflows, the drain acquires the zone->lock and frees pages
+   > > one by one, trying to merge buddies together.
+   > 
+   > IIUC, zone->lock held time is mostly spent on free page merging.
+   > Have you tried to let PCP do the free page merging before holding
+   > zone->lock and returning free pages to buddy? That is a much smaller
+   > change than what you proposed. This method might not work if
+   > physically contiguous free pages are allocated by separate CPUs,
+   > so that PCP merging cannot be done. But this might be rare?
+   
+   On my 32G system, pcp->high_min for zone Normal is 988. That's one
+   block and a half. The rmqueue_smallest policy means the next CPU will
+   prefer the remainder of that partial block. So if there is
+   concurrency, every other block is shared. Not exactly uncommon. The
+   effect lessens the larger the machine is, of course.
+   
+   But let's assume it's not an issue. How do you know you can safely
+   merge with a buddy pfn? You need to establish that it's on that same
+   PCP's list. Short of *scanning* the list, it seems something like
+   PagePCPBuddy() and page->pcp_cpu is inevitably needed. But of course a
+   per-page cpu field is tough to come by.
+   
+   So the block ownership is more natural, and then you might as well use
+   that for affinity routing to increase the odds of merges.
+   
+   IOW, I'm having a hard time seeing what could be taken away and still
+   have it work.
+   
+   > > The idea proposed here is this: instead of single pages, make the PCP
+   > > grab entire pageblocks, split them outside the zone->lock. That CPU
+   > > then takes ownership of the block, and all frees route back to that
+   > > PCP instead of the freeing CPU's local one.
+   > 
+   > This is basically distributed buddy allocators, right? Instead of
+   > relying on a single zone->lock, PCP locks are used. The worst case
+   > it can face is that physically contiguous free pages are allocated
+   > across all CPUs, so that all CPUs are competing a single PCP lock.
+   
+   The worst case is one CPU allocating for everybody else in the system,
+   so that all freers route to that PCP.
+   
+   I've played with microbenchmarks to provoke this, but it looks mostly
+   neutral over baseline, at least at the scale of this machine.
+   
+   In this scenario, baseline will have the affinity mismatch problem:
+   the allocating CPU routinely hits zone->lock to refill, and the
+   freeing CPUs routinely hit zone->lock to drain and merge.
+   
+   In the new scheme, they would hit the pcp->lock instead of the
+   zone->lock. So not necessarily an improvement in lock breaking. BUT
+   because freers refill the allocator's cache, merging is deferred;
+   that's a net reduction of work performed under the contended lock.
+   
+   > It seems that you have not hit this. So I wonder if what I proposed
+   > above might work as a simpler approach. Let me know if I miss anything.
+   > 
+   > I wonder how this distributed buddy allocators would work if anyone
+   > wants to allocate >pageblock free pages, like alloc_contig_range().
+   > Multiple PCP locks need to be taken one by one. Maybe it is better
+   > than taking and dropping zone->lock repeatedly. Have you benchmarked
+   > alloc_contig_range(), like hugetlb allocation?
+   
+   I didn't change that aspect.
+   
+   The PCPs are still the same size, and PCP pages are still skipped by
+   the isolation code.
+   
+   IOW it's not a purely distributed buddy allocator. It's still just a
+   per-cpu cache of limited size. The only thing I'm doing is provide a
+   mechanism for splitting and pre-merging at the cache level, and
+   setting up affinity/routing rules to increase the chances of
+   success. But the impact on alloc_contig should be the same.
+   
+   > > This has several benefits:
+   > >
+   > > 1. It's right away coarser/fewer allocations transactions under the
+   > >    zone->lock.
+   > >
+   > > 1a. Even if no full free blocks are available (memory pressure or
+   > >     small zone), with splitting available at the PCP level means the
+   > >     PCP can still grab chunks larger than the requested order from the
+   > >     zone->lock freelists, and dole them out on its own time.
+   > >
+   > > 2. The pages free back to where the allocations happen, increasing the
+   > >    odds of reuse and reducing the chances of zone->lock slowpaths.
+   > >
+   > > 3. The page buddies come back into one place, allowing upfront merging
+   > >    under the local pcp->lock. This makes coarser/fewer freeing
+   > >    transactions under the zone->lock.
+   > 
+   > I wonder if we could go more radical by moving buddy allocator out of
+   > zone->lock completely to PCP lock. If one PCP runs out of free pages,
+   > it can steal another PCP's whole pageblock. I probably should do some
+   > literature investigation on this. Some research must have been done
+   > on this.
+   
+   This is an interesting idea. Make the zone buddy a pure block economy
+   and remove all buddy code from it. Slowpath allocs and frees would
+   always be in whole blocks.
+   
+   You'd have to come up with a natural stealing order. If one CPU needs
+   something it doesn't have, which CPUs, and which order, do you look at
+   for stealing.
+   
+   I think you'd still have to route back frees to the nominal owner of
+   the block, or stealing could scatter pages all over the place and we'd
+   never be able to merge them back up.
+   
+   I think you'd also need to pull accounting (NR_FREE_PAGES) to the
+   per-cpu level, and inform compaction/isolation to deal with these
+   pages, since the majority default is now distributed.
+   
+   But the scenario where one CPU needs what another one has is an
+   interesting one. I didn't invent anything new for this for now, but
+   rather rely on how we have been handling this through the zone
+   freelists. But I do think it's a little silly: right now, if a CPU
+   needs something another CPU might have, we ask EVERY CPU in the system
+   to drain their cache into the shared pool - simultaneously - running
+   the full buddy merge algorithm on everything that comes in. The CPU
+   grabs a small handful of these pages, most likely having to split
+   again. All other CPUs are now cache cold on the next request.
+   --- End Message ---
+
+17. Mon, 06 Apr 2026 22:42:50 -0400 - Re: [RFC 0/2] mm: page_alloc: pcp buddy allocator
+   From: Zi Yan <ziy@nvidia.com>
+   Message-ID: <E057A972-42B4-4EA5-B46E-3663FB676A9C@nvidia.com>
+   In-Reply-To: <adPQJfmbpYr3-uzX@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org> <1C961B84-522F-43AB-ADCB-014B3A4ACD21@nvidia.com> <adPQJfmbpYr3-uzX@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   On 6 Apr 2026, at 11:24, Johannes Weiner wrote:
+   
+   > On Fri, Apr 03, 2026 at 10:27:36PM -0400, Zi Yan wrote:
+   >> On 3 Apr 2026, at 15:40, Johannes Weiner wrote:
+   >>> this is an RFC for making the page allocator scale better with higher
+   >>> thread counts and larger memory quantities.
+   >>>
+   >>> In Meta production, we're seeing increasing zone->lock contention that
+   >>> was traced back to a few different paths. A prominent one is the
+   >>> userspace allocator, jemalloc. Allocations happen from page faults on
+   >>> all CPUs running the workload. Frees are cached for reuse, but the
+   >>> caches are periodically purged back to the kernel from a handful of
+   >>> purger threads. This breaks affinity between allocations and frees:
+   >>> Both sides use their own PCPs - one side depletes them, the other one
+   >>> overfills them. Both sides routinely hit the zone->locked slowpath.
+   >>>
+   >>> My understanding is that tcmalloc has a similar architecture.
+   >>>
+   >>> Another contributor to contention is process exits, where large
+   >>> numbers of pages are freed at once. The current PCP can only reduce
+   >>> lock time when pages are reused. Reuse is unlikely because it's an
+   >>> avalanche of free pages on a CPU busy walking page tables. Every time
+   >>> the PCP overflows, the drain acquires the zone->lock and frees pages
+   >>> one by one, trying to merge buddies together.
+   >>
+   >> IIUC, zone->lock held time is mostly spent on free page merging.
+   >> Have you tried to let PCP do the free page merging before holding
+   >> zone->lock and returning free pages to buddy? That is a much smaller
+   >> change than what you proposed. This method might not work if
+   >> physically contiguous free pages are allocated by separate CPUs,
+   >> so that PCP merging cannot be done. But this might be rare?
+   >
+   > On my 32G system, pcp->high_min for zone Normal is 988. That's one
+   > block and a half. The rmqueue_smallest policy means the next CPU will
+   > prefer the remainder of that partial block. So if there is
+   > concurrency, every other block is shared. Not exactly uncommon. The
+   > effect lessens the larger the machine is, of course.
+   >
+   > But let's assume it's not an issue. How do you know you can safely
+   > merge with a buddy pfn? You need to establish that it's on that same
+   > PCP's list. Short of *scanning* the list, it seems something like
+   > PagePCPBuddy() and page->pcp_cpu is inevitably needed. But of course a
+   > per-page cpu field is tough to come by.
+   >
+   > So the block ownership is more natural, and then you might as well use
+   > that for affinity routing to increase the odds of merges.
+   >
+   > IOW, I'm having a hard time seeing what could be taken away and still
+   > have it work.
+   
+   You are right. I was assuming that pages that can be merged are freed
+   via the same CPU. That rarely happens.
+   
+   >
+   >>> The idea proposed here is this: instead of single pages, make the PCP
+   >>> grab entire pageblocks, split them outside the zone->lock. That CPU
+   >>> then takes ownership of the block, and all frees route back to that
+   >>> PCP instead of the freeing CPU's local one.
+   >>
+   >> This is basically distributed buddy allocators, right? Instead of
+   >> relying on a single zone->lock, PCP locks are used. The worst case
+   >> it can face is that physically contiguous free pages are allocated
+   >> across all CPUs, so that all CPUs are competing a single PCP lock.
+   >
+   > The worst case is one CPU allocating for everybody else in the system,
+   > so that all freers route to that PCP.
+   >
+   > I've played with microbenchmarks to provoke this, but it looks mostly
+   > neutral over baseline, at least at the scale of this machine.
+   >
+   > In this scenario, baseline will have the affinity mismatch problem:
+   > the allocating CPU routinely hits zone->lock to refill, and the
+   > freeing CPUs routinely hit zone->lock to drain and merge.
+   >
+   > In the new scheme, they would hit the pcp->lock instead of the
+   > zone->lock. So not necessarily an improvement in lock breaking. BUT
+   > because freers refill the allocator's cache, merging is deferred;
+   > that's a net reduction of work performed under the contended lock.
+   
+   This makes sense to me.
+   
+   >
+   >> It seems that you have not hit this. So I wonder if what I proposed
+   >> above might work as a simpler approach. Let me know if I miss anything.
+   >>
+   >> I wonder how this distributed buddy allocators would work if anyone
+   >> wants to allocate >pageblock free pages, like alloc_contig_range().
+   >> Multiple PCP locks need to be taken one by one. Maybe it is better
+   >> than taking and dropping zone->lock repeatedly. Have you benchmarked
+   >> alloc_contig_range(), like hugetlb allocation?
+   >
+   > I didn't change that aspect.
+   >
+   > The PCPs are still the same size, and PCP pages are still skipped by
+   > the isolation code.
+   >
+   > IOW it's not a purely distributed buddy allocator. It's still just a
+   > per-cpu cache of limited size. The only thing I'm doing is provide a
+   > mechanism for splitting and pre-merging at the cache level, and
+   > setting up affinity/routing rules to increase the chances of
+   > success. But the impact on alloc_contig should be the same.
+   
+   Got it. Thanks for the explanation.
+   
+   >
+   >>> This has several benefits:
+   >>>
+   >>> 1. It's right away coarser/fewer allocations transactions under the
+   >>>    zone->lock.
+   >>>
+   >>> 1a. Even if no full free blocks are available (memory pressure or
+   >>>     small zone), with splitting available at the PCP level means the
+   >>>     PCP can still grab chunks larger than the requested order from the
+   >>>     zone->lock freelists, and dole them out on its own time.
+   >>>
+   >>> 2. The pages free back to where the allocations happen, increasing the
+   >>>    odds of reuse and reducing the chances of zone->lock slowpaths.
+   >>>
+   >>> 3. The page buddies come back into one place, allowing upfront merging
+   >>>    under the local pcp->lock. This makes coarser/fewer freeing
+   >>>    transactions under the zone->lock.
+   >>
+   >> I wonder if we could go more radical by moving buddy allocator out of
+   >> zone->lock completely to PCP lock. If one PCP runs out of free pages,
+   >> it can steal another PCP's whole pageblock. I probably should do some
+   >> literature investigation on this. Some research must have been done
+   >> on this.
+   >
+   > This is an interesting idea. Make the zone buddy a pure block economy
+   > and remove all buddy code from it. Slowpath allocs and frees would
+   > always be in whole blocks.
+   >
+   > You'd have to come up with a natural stealing order. If one CPU needs
+   > something it doesn't have, which CPUs, and which order, do you look at
+   > for stealing.
+   
+   One naive idea is to make zone buddy keep track of PCP free lists
+   for stealing.
+   
+   >
+   > I think you'd still have to route back frees to the nominal owner of
+   > the block, or stealing could scatter pages all over the place and we'd
+   > never be able to merge them back up.
+   
+   Basically, we want to keep free pages to be merged as much as possible.
+   Something like free page compaction across all PCPs.
+   
+   >
+   > I think you'd also need to pull accounting (NR_FREE_PAGES) to the
+   > per-cpu level, and inform compaction/isolation to deal with these
+   > pages, since the majority default is now distributed.
+   >
+   > But the scenario where one CPU needs what another one has is an
+   > interesting one. I didn't invent anything new for this for now, but
+   > rather rely on how we have been handling this through the zone
+   > freelists. But I do think it's a little silly: right now, if a CPU
+   > needs something another CPU might have, we ask EVERY CPU in the system
+   > to drain their cache into the shared pool - simultaneously - running
+   > the full buddy merge algorithm on everything that comes in. The CPU
+   > grabs a small handful of these pages, most likely having to split
+   > again. All other CPUs are now cache cold on the next request.
+   
+   Yes, a better way might be that when a CPU wants something, it should be
+   able to ask the other CPUs to drain the minimal amount of free pages.
+   But I do not have a good idea on how to do that yet.
+   
+   It sounds to me that your current approach is a good first step towards
+   distributed buddy allocator. I will check the code and think about it
+   more and ask questions later.
+   
+   Thank you for the explanation.
+   
+   Best Regards,
+   Yan, Zi
+   --- End Message ---
+
+18. Mon, 21 Sep 2026 12:37:16 +0530 - Re: [RFC 0/2] mm: page_alloc: pcp buddy allocator
+   From: Dev Jain <dev.jain@arm.com>
+   Message-ID: <62b4c932-4717-4366-906b-21aceae0c24b@arm.com>
+   In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+   References: <20260403194526.477775-1-hannes@cmpxchg.org>
+   Recipients: Johannes Weiner <hannes@cmpxchg.org>, linux-mm@kvack.org, Vlastimil Babka <vbabka@suse.cz>, Zi Yan <ziy@nvidia.com>, David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <Liam.Howlett@oracle.com>, Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+
+   --- Message Body ---
+   
+   
+   On 04/04/26 1:10 am, Johannes Weiner wrote:
+   > Hi,
+   > 
+   > this is an RFC for making the page allocator scale better with higher
+   > thread counts and larger memory quantities.
+   > 
+   > In Meta production, we're seeing increasing zone->lock contention that
+   > was traced back to a few different paths. A prominent one is the
+   > userspace allocator, jemalloc. Allocations happen from page faults on
+   > all CPUs running the workload. Frees are cached for reuse, but the
+   > caches are periodically purged back to the kernel from a handful of
+   > purger threads. This breaks affinity between allocations and frees:
+   > Both sides use their own PCPs - one side depletes them, the other one
+   > overfills them. Both sides routinely hit the zone->locked slowpath.
+   > 
+   > My understanding is that tcmalloc has a similar architecture.
+   > 
+   > Another contributor to contention is process exits, where large
+   > numbers of pages are freed at once. The current PCP can only reduce
+   > lock time when pages are reused. Reuse is unlikely because it's an
+   > avalanche of free pages on a CPU busy walking page tables. Every time
+   > the PCP overflows, the drain acquires the zone->lock and frees pages
+   > one by one, trying to merge buddies together.
+   > 
+   > The idea proposed here is this: instead of single pages, make the PCP
+   > grab entire pageblocks, split them outside the zone->lock. That CPU
+   > then takes ownership of the block, and all frees route back to that
+   > PCP instead of the freeing CPU's local one.
+   > 
+   > This has several benefits:
+   > 
+   > 1. It's right away coarser/fewer allocations transactions under the
+   >    zone->lock.
+   > 
+   > 1a. Even if no full free blocks are available (memory pressure or
+   >     small zone), with splitting available at the PCP level means the
+   >     PCP can still grab chunks larger than the requested order from the
+   >     zone->lock freelists, and dole them out on its own time.
+   > 
+   > 2. The pages free back to where the allocations happen, increasing the
+   >    odds of reuse and reducing the chances of zone->lock slowpaths.
+   > 
+   > 3. The page buddies come back into one place, allowing upfront merging
+   >    under the local pcp->lock. This makes coarser/fewer freeing
+   >    transactions under the zone->lock.
+   > 
+   > The big concern is fragmentation. Movable allocations tend to be a mix
+   > of short-lived anon and long-lived file cache pages. By the time the
+   > PCP needs to drain due to thresholds or pressure, the blocks might not
+   > be fully re-assembled yet. To prevent gobbling up and fragmenting ever
+   > more blocks, partial blocks are remembered on drain and their pages
+   > queued last on the zone freelist. When a PCP refills, it first tries
+   > to recover any such fragment blocks.
+   
+   Hi Johannes,
+   
+   I have been working on anti-fragmentation algorithms in the buddy. After
+   thinking a lot I converged onto a "per-cpu, per-pageblock" buddy allocator
+   of sorts. Overall I think we can kill two birds with one stone -
+   performance and external fragmentation.
+   
+   I will list my ideations here (perhaps something clicks to anyone) in no
+   particular order, and then show how I eventually reach a design similar to yours:
+   
+   Suppose we are trying for order-2 allocs. An order-0 alloc request comes
+   on a cpu, the pcpu list is empty, the zone freelist for order-0 is empty.
+   We end up breaking an order-1 or higher block, even when other cpus may
+   have order-0 free pages.
+   
+   I figured that just by disabling pcp lists, we can delay triggering
+   compaction (got 2% more order-2 THP allocations without triggering
+   compaction/reclaim) by not hiding order-0 free pages from order-0 alloc requests.
+   So, a "PCP stealing" algorithm may be needed.
+   
+   
+   I then thought of a "sorting" algorithm on the freelists: either sort
+   by PFN (causing allocations to cluster on the lower half of memory space)
+   or by fragmentation score (per pageblock). Any such sorting algorithm
+   requires two things:
+   
+   1. When to trigger the algorithm - can't be wasting time doing sorting on
+   every alloc and free
+   
+   2. What portion of the list to sort: sorting should not push a block
+   recently freed to the back of the list because it is cache hot, so let us take
+   a major portion of the list from the tail and sort it
+   
+   3. The sorting algorithm should be cheap: bucket sort by sqrt(RAM) number of
+   buckets or some other number if sorting by PFN, or bucket sort by frag score,
+   buckets being [0, 511]).
+   
+   All of this helps, but the more fundamental problem is that for a block of contiguous
+   memory, their lifetimes are *not* tied together.
+   
+   Consider VMA1 of Process P1 and VMA2 of Process P2, being the only allocators
+   (by the process faulting in) and contending on the zone lock. Usually a process
+   will start faulting into the VMA contiguously. So, if we have four pages:
+   
+   0 0 0 0
+   
+   and both processes are faulting in, then the configuration most probably would
+   look like
+   
+   1 2 1 2
+   
+   meaning that VMA1 will have pages 0 and 2, VMA2 will have pages 1 and 3, because
+   dropping the zone lock will cause the other one to enter, and so on. Had this not
+   been the case, we could have got "1 1 2 2" which is clearly better.
+   
+   (Although we have pcp lists which consume from zone lists in batches, the
+   logic above quickly starts holding true because the lifetime of each order
+   list on the pcp is not tied together, so eventually the pcp is filled with
+   non contiguous memory).
+   
+   I then researched around and found that reclaim is one of the biggest factors
+   of fragmentation, but again the fundamental problem is lifetime. I found out
+   an attempt to do reclaim in blocks:
+   
+   https://lore.kernel.org/all/exportbomb.1164300519@pinky/
+   
+   which got reverted: active and inactive pages are clustered together.
+   
+   
+   So then I thought, how do I tie the lifetime together? Probably have a
+   task_struct steal a block of memory? That sounds like something very
+   complex to get right. Instead, I can use a CPU being an analogue to
+   the process.
+   
+   So now the zone just becomes a provider of blocks.
+   A process when faulting in, assuming doesn't get bounced around cpus
+   like anything, can now get allocations physically close to each other.
+   
+   The crux is that doing allocations from a global state like the zone
+   means that just as you drop the lock you let the other guy enter, which
+   breaks contiguity. Having contiguity per cpu means the same process can
+   use it up.
+   
+   I would assume implementing a pure per-cpu based allocator could get you
+   blazing fast performance, with all of the above extfrag benefits,
+   at the cost of figuring out an algorithm for cpus to steal from other cpus.
+   
+   I assume some bitmask tricks could work wherein each cpu advertises free
+   blocks to the other.
+   
+   I think there are existing cpu-stealing concepts in scheduler etc which
+   we can borrow, and perhaps I should also take a look at slab once again
+   for per-cpu ideas (although they had a radical sheaves change which I am
+   not familiar with).
+   
+   I will play around with your patchset and see if I can improve it!
+   
+   
+   > 
+   > On small or pressured machines, the PCP degrades to its previous
+   > behavior. If a whole block doesn't fit the pcp->high limit, or a whole
+   > block isn't available, the refill grabs smaller chunks that aren't
+   > marked for ownership. The free side will use the local PCP as before.
+   > 
+   > I still need to run broader benchmarks, but I've been consistently
+   > seeing a 3-4% reduction in %sys time for simple kernel builds on my
+   > 32-way, 32G RAM test machine.
+   > 
+   > A synthetic test on the same machine that allocates on many CPUs and
+   > frees on just a few sees a consistent 1% increase in throughput.
+   > 
+   > I would expect those numbers to increase with higher concurrency and
+   > larger memory volumes, but verifying that is TBD.
+   > 
+   > Sending an RFC to get an early gauge on direction.
+   > 
+   > Based on 0257f64bdac7fdca30fa3cae0df8b9ecbec7733a.
+   > 
+   >  include/linux/mmzone.h     |  38 ++-
+   >  include/linux/page-flags.h |   9 +
+   >  mm/debug.c                 |   1 +
+   >  mm/internal.h              |  17 +
+   >  mm/mm_init.c               |  25 +-
+   >  mm/page_alloc.c            | 784 +++++++++++++++++++++++++++++++------------
+   >  mm/sparse.c                |   3 +-
+   >  7 files changed, 622 insertions(+), 255 deletions(-)
+   
+   --- End Message ---
+

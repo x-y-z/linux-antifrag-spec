@@ -1,0 +1,397 @@
+/-
+# Spec 1 — Linux v7.3 anti-fragmentation (mm/page_alloc.c, mm/compaction.c)
+
+An operational model of the page allocator's *anti-fragmentation* behaviour:
+grouping by mobility, fallback with block claiming vs. single-page stealing,
+`ALLOC_NOFRAGMENT`/`defrag_mode`, HIGHATOMIC reserves, per-cpu lists, buddy
+merging across pageblock boundaries, and compaction's migration as an abstract
+move.  Every rule is annotated with the kernel function it abstracts.
+
+Modelling decisions (all are *over-approximations*: anything the kernel can do
+is a `Step`; the model may allow a few more orderings than the kernel, so every
+safety property proved about `Step` holds for the kernel):
+
+* Which page of a free list is taken is nondeterministic (the kernel takes the
+  list head; the lists are not ordered in a way that matters here).
+* `__rmqueue_claim` scans orders from `MAX_PAGE_ORDER` downwards and stops at
+  the first success; we allow any order that would succeed.
+* Watermark boosting, kswapd wake-ups, zone boundaries, CMA and MIGRATE_ISOLATE
+  are omitted.  `page_group_by_mobility_disabled` is `false`.
+* Compaction is the single step `migrate`: move one movable frame to a free
+  frame in a block that `suitable_migration_target` accepts.
+-/
+import MMSpecs.Basic
+
+namespace MMSpecs
+namespace Linux
+
+open Zone
+
+variable {g : Geometry}
+
+/-! ## Allocation flags and policy predicates -/
+
+/-- The allocation flags that influence placement. -/
+structure AllocFlags where
+  /-- `ALLOC_NOFRAGMENT`: set for every request when `vm.defrag_mode=1`
+  (`alloc_flags_nofragment`), or when spreading from ZONE_NORMAL to DMA32. -/
+  nofragment : Bool
+  /-- `ALLOC_HIGHATOMIC`: a high-order atomic request. -/
+  highatomic : Bool
+  /-- `ALLOC_OOM | ALLOC_NON_BLOCK`: may dip into the HIGHATOMIC reserve. -/
+  mayUseReserve : Bool
+  deriving Repr
+
+/-- `vm.defrag_mode=1` as a flag profile: every allocation carries
+`ALLOC_NOFRAGMENT`, and (not modelled here) the slowpath keeps it, promoting
+compaction of non-movable requests to `pageblock_order`. -/
+def AllocFlags.defragMode : AllocFlags := ⟨true, false, false⟩
+/-- Default profile on a UMA machine without DMA32 spreading. -/
+def AllocFlags.default : AllocFlags := ⟨false, false, false⟩
+
+/-- `should_try_claim_block(order, start_mt)`:
+```
+if (order >= pageblock_order) return true;
+if (order >= pageblock_order / 2) return true;
+if (start_mt == MIGRATE_RECLAIMABLE || start_mt == MIGRATE_UNMOVABLE) return true;
+if (page_group_by_mobility_disabled) return true;
+return false;
+``` -/
+def shouldTryClaim (g : Geometry) (order : Nat) (mt : MT) : Bool :=
+  decide (g.pageblockOrder ≤ order) || decide (g.pageblockOrder / 2 ≤ order)
+    || (mt == .reclaimable) || (mt == .unmovable)
+
+/-- `min_order` of `__rmqueue_claim`: under `ALLOC_NOFRAGMENT` a sub-block
+request may only claim *whole* blocks. -/
+def claimMinOrder (g : Geometry) (order : Nat) (fl : AllocFlags) : Nat :=
+  if order < g.pageblockOrder ∧ fl.nofragment then g.pageblockOrder else order
+
+/-- `find_suitable_fallback`: the first entry of `fallbacks[mt]` whose free list
+at order `c` is non-empty. -/
+def firstFallback (z : Zone g) (c : Nat) (mt : MT) : Option MT :=
+  mt.fallbacks.find? (fun mt' => (z.freeList c mt').card != 0)
+
+/-- `alike_pages` of `try_to_claim_block`. -/
+def alikePages (g : Geometry) (mt blockMt : MT) (freePages movablePages : Nat) : Nat :=
+  if mt = .movable then movablePages
+  else if blockMt = .movable then g.blockPages - (freePages + movablePages)
+  else 0
+
+/-- The whole-block claim threshold of `try_to_claim_block`:
+`free_pages + alike_pages >= (1 << (pageblock_order-1))`. -/
+def claimThresholdMet (g : Geometry) (mt blockMt : MT) (freePages movablePages : Nat) : Prop :=
+  g.halfBlock ≤ freePages + alikePages g mt blockMt freePages movablePages
+
+/-! ## State transformers -/
+
+/-- `change_pageblock_range(page, order, mt)`: relabel every block covered by
+the order-`o` buddy at `p` (only meaningful for `o ≥ pageblockOrder`). -/
+def setLabelRange (z : Zone g) (p o : Nat) (mt : MT) : Zone g :=
+  { z with label := fun b =>
+      if g.blockOf p ≤ b ∧ b < g.blockOf p + 2 ^ o / g.blockPages then mt else z.label b }
+
+/-- `set_pageblock_migratetype`. -/
+def setLabel (z : Zone g) (b : Nat) (mt : MT) : Zone g :=
+  { z with label := Function.update z.label b mt }
+
+/-- `__move_freepages_block`: relink every free head of block `b` onto list `mt`. -/
+def moveBlockFree (z : Zone g) (b : Nat) (mt : MT) : Zone g :=
+  { z with freeMT := fun p =>
+      if g.blockOf p = b ∧ (z.page p).isFree = true then mt else z.freeMT p }
+
+/-- `move_freepages_block` followed by `set_pageblock_migratetype`: the kernel's
+unit of block conversion (claim, HIGHATOMIC reserve/unreserve). -/
+def relabelBlock (z : Zone g) (b : Nat) (mt : MT) : Zone g :=
+  setLabel (moveBlockFree z b mt) b mt
+
+/-- Hand frames `[p, p + 2^o)` to an allocation of type `mt`. -/
+def allocate (z : Zone g) (p o : Nat) (mt : MT) : Zone g :=
+  { z with page := fun q => if p ≤ q ∧ q < p + 2 ^ o then .used mt else z.page q }
+
+/-- `expand(zone, page, low = o, high = c, migratetype = listMt)`: split the
+order-`c` buddy at `p` down to order `o`, re-adding the upper halves as free
+heads of orders `c-1, …, o` on list `listMt`.  `[p, p + 2^o)` is left to the
+caller (`allocate`). -/
+def expand (z : Zone g) (p c o : Nat) (listMt : MT) : Zone g :=
+  { z with
+    page := fun q =>
+      match (List.range' o (c - o)).find? (fun k => q == p + 2 ^ k) with
+      | some k => .free k
+      | none => z.page q
+    freeMT := fun q =>
+      if (List.range' o (c - o)).any (fun k => q == p + 2 ^ k) then listMt else z.freeMT q }
+
+/-- Put a free buddy of order `o` at `p` on list `mt` (end of `__free_one_page`). -/
+def place (z : Zone g) (p o : Nat) (mt : MT) : Zone g :=
+  { z with
+    page := fun q => if q = p then .free o else if p < q ∧ q < p + 2 ^ o then .tail else z.page q
+    freeMT := Function.update z.freeMT p mt }
+
+/-- `__find_buddy_pfn`: the buddy of the order-`o` buddy at `p`. -/
+def buddyOf (p o : Nat) : Nat := p ^^^ 2 ^ o
+
+/-- `__free_one_page(page, pfn, zone, order, migratetype)`: merge upwards while
+the buddy is free, with the cross-block rules
+```
+if (order >= pageblock_order) {
+    buddy_mt = get_pfnblock_migratetype(buddy);
+    if (migratetype != buddy_mt &&
+        (!migratetype_is_mergeable(migratetype) || !migratetype_is_mergeable(buddy_mt)))
+        goto done_merging;
+}
+... if (buddy_mt != migratetype) change_pageblock_range(buddy, order, migratetype);
+```
+then place the merged buddy on list `mt`. -/
+def freeOne (z : Zone g) : Nat → Nat → MT → Zone g
+  | p, o, mt =>
+    if h : o < g.maxOrder then
+      let b := buddyOf p o
+      let cross := g.pageblockOrder ≤ o
+      let buddyMt := if cross then z.label (g.blockOf b) else mt
+      if cross ∧ mt ≠ buddyMt ∧ (mt.mergeable = false ∨ buddyMt.mergeable = false) then
+        place z p o mt
+      else if z.page b = .free o ∧ b + 2 ^ o ≤ g.nrPages then
+        let z1 := if buddyMt ≠ mt then setLabelRange z b o mt else z
+        freeOne z1 (min p b) (o + 1) mt
+      else place z p o mt
+    else place z p o mt
+termination_by _ o _ => g.maxOrder - o
+
+/-! ## Events and the step relation -/
+
+/-- Observable events. -/
+inductive Event
+  /-- frames `[p, p+2^o)` handed out for content type `mt` -/
+  | alloc (p o : Nat) (mt : MT)
+  | free (p o : Nat)
+  | pcpPut (p o : Nat)
+  | pcpDrain (p o : Nat)
+  | migrate (src dst : Nat)
+  | reserveHA (b : Nat)
+  | unreserveHA (b : Nat) (mt : MT)
+  deriving Repr
+
+/-- `__rmqueue_smallest` succeeded for `mt` at order `c`: no smaller order had a
+free buddy of type `mt`. -/
+def smallestAt (z : Zone g) (o c : Nat) (mt : MT) (p : Nat) : Prop :=
+  o ≤ c ∧ p ∈ z.freeList c mt ∧ ∀ c', o ≤ c' → c' < c → z.freeList c' mt = ∅
+
+/-- `__rmqueue_smallest` failed for `mt`. -/
+def noFreeOfType (z : Zone g) (o : Nat) (mt : MT) : Prop :=
+  ∀ c, o ≤ c → z.freeList c mt = ∅
+
+/-- `pcp_allowed_order`: orders ≤ `PAGE_ALLOC_COSTLY_ORDER` (3) plus the THP
+order; we only need "≤ 3 or = pageblockOrder". -/
+def pcpAllowedOrder (g : Geometry) (o : Nat) : Prop := o ≤ 3 ∨ o = g.pageblockOrder
+
+/-- The migratetype list a freed page is parked on
+(`__free_frozen_pages`: HIGHATOMIC pages go to the MOVABLE pcp list). -/
+def pcpListType (mt : MT) : MT := if mt.isPcp then mt else .movable
+
+/-- One step of the v7.3 allocator under flags `fl`. -/
+inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
+  /-- `__rmqueue_smallest(zone, order, migratetype)` + `page_del_and_expand`. -/
+  | smallest {z : Zone g} {o c : Nat} {mt : MT} {p : Nat} :
+      smallestAt z o c mt p →
+      Step fl z (.alloc p o mt) (allocate (expand z p c o mt) p o mt)
+  /-- `rmqueue_buddy` for `ALLOC_HIGHATOMIC` requests: the reserve is tried
+  first (`__rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC)`); likewise for
+  `ALLOC_OOM|ALLOC_NON_BLOCK` requests after everything else failed. -/
+  | fromReserve {z : Zone g} {o c : Nat} {mt : MT} {p : Nat} :
+      (fl.highatomic = true ∨ fl.mayUseReserve = true) →
+      smallestAt z o c .highatomic p →
+      Step fl z (.alloc p o mt) (allocate (expand z p c o .highatomic) p o mt)
+  /-- `__rmqueue_claim` → `try_to_claim_block`, case `current_order >=
+  pageblock_order`: take ownership of all covered blocks, then expand on the
+  requester's list. -/
+  | claimBig {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} :
+      noFreeOfType z o mt →
+      claimMinOrder g o fl ≤ c → c ≤ g.maxOrder → g.pageblockOrder ≤ c →
+      shouldTryClaim g c mt = true →
+      firstFallback z c mt = some mt' → p ∈ z.freeList c mt' →
+      Step fl z (.alloc p o mt) (allocate (expand (setLabelRange z p c mt) p c o mt) p o mt)
+  /-- `try_to_claim_block`, case `current_order < pageblock_order`, threshold
+  met: convert the whole block (`__move_freepages_block` +
+  `set_pageblock_migratetype`), then `__rmqueue_smallest(zone, order, start_type)`
+  — which may return a page from *any* block of type `mt`. -/
+  | claimBlock {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} {c' p' : Nat} :
+      noFreeOfType z o mt →
+      claimMinOrder g o fl ≤ c → c < g.pageblockOrder →
+      shouldTryClaim g c mt = true →
+      firstFallback z c mt = some mt' → p ∈ z.freeList c mt' →
+      claimThresholdMet g mt (z.label (g.blockOf p))
+        (z.freePagesIn (g.blockOf p)) (z.movablePagesIn (g.blockOf p)) →
+      smallestAt (relabelBlock z (g.blockOf p) mt) o c' mt p' →
+      Step fl z (.alloc p' o mt)
+        (allocate (expand (relabelBlock z (g.blockOf p) mt) p' c' o mt) p' o mt)
+  /-- `__rmqueue_steal`: take one buddy from the first fallback list without
+  converting the block; the split remainder stays on the *block's* list.  Only
+  reachable without `ALLOC_NOFRAGMENT`, after claiming failed (claim failure is
+  not required here — over-approximation). -/
+  | steal {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} :
+      fl.nofragment = false →
+      noFreeOfType z o mt →
+      o ≤ c → firstFallback z c mt = some mt' → p ∈ z.freeList c mt' →
+      (∀ c', o ≤ c' → c' < c → firstFallback z c' mt = none) →
+      Step fl z (.alloc p o mt) (allocate (expand z p c o mt') p o mt)
+  /-- `free_one_page` (direct free to the buddy allocator) with
+  `migratetype = get_pfnblock_migratetype(page)`. -/
+  | freeDirect {z : Zone g} {p o : Nat} :
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
+      Step fl z (.free p o) (freeOne z p o (z.label (g.blockOf p)))
+  /-- `free_frozen_page_commit`: park a freed buddy on the pcp list derived from
+  the block label at free time. -/
+  | pcpPut {z : Zone g} {p o : Nat} :
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o →
+      Step fl z (.pcpPut p o)
+        { z with pcp := (p, o, pcpListType (z.label (g.blockOf p))) :: z.pcp }
+  /-- `rmqueue_bulk`: refill the pcp list of the *request's* type with buddies
+  obtained by `__rmqueue` (smallest / claim / steal).  Stolen pages therefore
+  sit on a list whose type differs from their block's label. -/
+  | pcpBulk {z z' : Zone g} {p o : Nat} {mt : MT} :
+      Step fl z (.alloc p o mt) z' → pcpAllowedOrder g o →
+      Step fl z (.pcpPut p o) { z' with pcp := (p, o, mt) :: z'.pcp }
+  /-- `free_pcppages_bulk`: drain to the buddy allocator, re-reading the block
+  label (`get_pfnblock_migratetype`) at drain time. -/
+  | pcpDrain {z : Zone g} {p o : Nat} {lmt : MT} :
+      (p, o, lmt) ∈ z.pcp →
+      Step fl z (.pcpDrain p o)
+        (freeOne { z with pcp := z.pcp.erase (p, o, lmt) } p o (z.label (g.blockOf p)))
+  /-- `__rmqueue_pcplist`: serve a request of type `lmt` from the pcp list
+  `lmt`, whatever the block label is *now*. -/
+  | pcpAlloc {z : Zone g} {p o : Nat} {lmt : MT} :
+      (p, o, lmt) ∈ z.pcp →
+      Step fl z (.alloc p o lmt) (allocate { z with pcp := z.pcp.erase (p, o, lmt) } p o lmt)
+  /-- Compaction / migration: move one movable frame `a` into a free order-0
+  frame `d` whose block `suitable_migration_target` accepts (label MOVABLE),
+  then free `a` with its block's migratetype. -/
+  | migrate {z : Zone g} {a d : Nat} :
+      (z.page a).isMovableContent = true → z.page d = .free 0 →
+      z.label (g.blockOf d) = .movable →
+      Step fl z (.migrate a d) (freeOne (allocate z d 0 .movable) a 0 (z.label (g.blockOf a)))
+  /-- `reserve_highatomic_pageblock` (sub-block case): convert a mergeable block
+  to HIGHATOMIC. -/
+  | reserveHA {z : Zone g} {b : Nat} :
+      (z.label b).mergeable = true → b < g.nrBlocks →
+      Step fl z (.reserveHA b) (relabelBlock z b .highatomic)
+  /-- `unreserve_highatomic_pageblock`: give a reserved block to the failing
+  request's type. -/
+  | unreserveHA {z : Zone g} {b : Nat} {mt : MT} :
+      z.label b = .highatomic → mt.isPcp = true →
+      Step fl z (.unreserveHA b mt) (relabelBlock z b mt)
+
+/-- Reflexive-transitive closure: reachable states. -/
+inductive Steps (fl : AllocFlags) : Zone g → Zone g → Prop
+  | refl (z : Zone g) : Steps fl z z
+  | tail {z z' z'' : Zone g} {e : Event} : Steps fl z z' → Step fl z' e z'' → Steps fl z z''
+
+/-! ## Properties
+
+The theorems below are the specification of what v7.3 *guarantees* and what it
+does *not*.  Proofs that are still open are marked `sorry` with a TODO; they
+are tracked in `findings/`.
+-/
+
+section Properties
+
+/-- `claimThresholdMet` for a non-movable request on a movable block bounds the
+movable content left behind: at most half a block will ever need to be
+evacuated from a block the allocator chose to convert.  (Pure arithmetic from
+`free + movable ≤ blockPages`.) -/
+theorem claim_leaves_at_most_half_movable (mt : MT) (hmt : mt ≠ .movable)
+    (freePages movablePages : Nat) (hle : freePages + movablePages ≤ g.blockPages)
+    (h : claimThresholdMet g mt .movable freePages movablePages) :
+    movablePages ≤ g.halfBlock := by
+  unfold claimThresholdMet alikePages at h
+  have h2 := g.two_halfBlock
+  simp [hmt] at h
+  omega
+
+/-- `allocate` never *creates* pinned content for a movable request. -/
+theorem allocate_movable_pinned (z : Zone g) (p o : Nat) (q : Nat) :
+    ((allocate z p o .movable).page q).isPinned = true → (z.page q).isPinned = true := by
+  unfold allocate; simp only
+  split_ifs with h
+  · simp [PageState.isPinned, MT.isMovable]
+  · exact id
+
+/-- `expand` only turns frames into free heads, never into pinned content. -/
+theorem expand_pinned (z : Zone g) (p c o : Nat) (mt : MT) (q : Nat) :
+    ((expand z p c o mt).page q).isPinned = true → (z.page q).isPinned = true := by
+  unfold expand; simp only
+  split
+  · simp [PageState.isPinned]
+  · exact id
+
+/-- Relabelling blocks or relinking lists does not touch frame content. -/
+@[simp] theorem setLabelRange_page (z : Zone g) p o mt : (setLabelRange z p o mt).page = z.page := rfl
+@[simp] theorem setLabel_page (z : Zone g) b mt : (setLabel z b mt).page = z.page := rfl
+@[simp] theorem moveBlockFree_page (z : Zone g) b mt : (moveBlockFree z b mt).page = z.page := rfl
+@[simp] theorem relabelBlock_page (z : Zone g) b mt : (relabelBlock z b mt).page = z.page := by
+  simp [relabelBlock, setLabel, moveBlockFree]
+
+/-- **Movable allocations never pin memory**: an `alloc` step of type MOVABLE
+(through any path) does not increase the pinned count of any block, hence does
+not reduce the number of THP-capable blocks.  This is the asymmetry the whole
+grouping-by-mobility design rests on. -/
+theorem movable_alloc_preserves_thpCapable {fl : AllocFlags} {z z' : Zone g} {p o : Nat}
+    (hs : Step fl z (.alloc p o .movable) z') (b : Nat) :
+    z'.pinnedPagesIn b ≤ z.pinnedPagesIn b := by
+  -- every alloc constructor ends in `allocate _ p o .movable` applied to a zone
+  -- whose frame content is `expand`/relabel of `z`
+  have key : ∀ q, (z'.page q).isPinned = true → (z.page q).isPinned = true := by
+    intro q hq
+    cases hs with
+    | smallest _ => exact expand_pinned _ _ _ _ _ _ (allocate_movable_pinned _ _ _ _ hq)
+    | fromReserve _ _ => exact expand_pinned _ _ _ _ _ _ (allocate_movable_pinned _ _ _ _ hq)
+    | claimBig _ _ _ _ _ _ _ =>
+      have := expand_pinned _ _ _ _ _ _ (allocate_movable_pinned _ _ _ _ hq)
+      simpa using this
+    | claimBlock _ _ _ _ _ _ _ _ =>
+      have := expand_pinned _ _ _ _ _ _ (allocate_movable_pinned _ _ _ _ hq)
+      simpa using this
+    | steal _ _ _ _ _ _ => exact expand_pinned _ _ _ _ _ _ (allocate_movable_pinned _ _ _ _ hq)
+    | pcpAlloc _ => exact allocate_movable_pinned _ _ _ _ hq
+  unfold pinnedPagesIn
+  apply Finset.card_le_card
+  intro q hq
+  simp only [Finset.mem_filter] at hq ⊢
+  exact ⟨hq.1, key q hq.2⟩
+
+/-- **Label discipline under `ALLOC_NOFRAGMENT`** (defrag_mode): a non-movable
+request served through the buddy paths (not the pcp cache) lands in blocks
+labelled with its own type — the allocator refuses to steal single pages, and
+claiming relabels before handing out.  Requires freelist hygiene of the start
+state.  TODO(proof): needs the hygiene-of-relabelBlock and alignment lemmas. -/
+theorem nofragment_alloc_label {fl : AllocFlags} (hnf : fl.nofragment = true)
+    {z z' : Zone g} {p o : Nat} {mt : MT} (hmt : mt ≠ .movable)
+    (hwf : WF z) (hh : Hygiene z)
+    (hs : Step fl z (.alloc p o mt) z')
+    (hnotpcp : ∀ lmt, (p, o, lmt) ∉ z.pcp) :
+    ∀ q, p ≤ q → q < p + 2 ^ o → z'.label (g.blockOf q) = mt ∨ z'.label (g.blockOf q) = .highatomic := by
+  sorry
+
+/-- **Freelist hygiene is an invariant of v7.3** (the content of the 6.10 series).
+TODO(proof): case analysis over `Step`; the delicate cases are `freeOne` with
+`change_pageblock_range` and `claimBlock`. -/
+theorem hygiene_invariant {fl : AllocFlags} {z z' : Zone g} {e : Event}
+    (hwf : WF z) (hh : Hygiene z) (hs : Step fl z e z') : Hygiene z' := by
+  sorry
+
+/-- **Stealing pollutes**: without `ALLOC_NOFRAGMENT` there is a reachable,
+well-formed, hygienic state in which a single order-0 unmovable request turns a
+THP-capable movable block into a polluted one.  (Witness: a two-block zone
+whose unmovable block is full and whose movable block is entirely free.)
+TODO(proof): construct the witness and discharge `Step.steal`. -/
+theorem steal_can_pollute :
+    ∃ (g : Geometry) (z z' : Zone g) (p : Nat),
+      WF z ∧ Hygiene z ∧ z.nrPolluted = 0 ∧
+      Step AllocFlags.default z (.alloc p 0 .unmovable) z' ∧ 0 < z'.nrPolluted := by
+  sorry
+
+end Properties
+
+end Linux
+end MMSpecs

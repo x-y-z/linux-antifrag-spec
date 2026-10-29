@@ -1,0 +1,1833 @@
+From nobody Thu Oct 29 01:32:07 2026
+Received: from mail-qv1-f51.google.com (mail-qv1-f51.google.com
+ [209.85.219.51])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256 (128/128 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 53F0233B95A
+	for <linux-kernel@vger.kernel.org>; Fri,  3 Apr 2026 19:45:39 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org;
+ arc=none smtp.client-ip=209.85.219.51
+ARC-Seal: i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1775245542; cv=none;
+ b=USqiUTeXfIGIGjaRgUdIoeswfKxqdurtDDIPEYTVgmTTj/hKOflHay9kCoqtAmbSrFT6wBH9Rxb8zuYjnOG1UrvSFoGi3XWvJVflXFb1tjX/b9LmUCXj+ZIiTu7uT+mHIBp5jmCPevmOaFLXbbNWzbwJCdMRVxLoIUjnyLETjoo=
+ARC-Message-Signature: i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1775245542; c=relaxed/simple;
+	bh=dCk8E59Wmx61KOcwnRFvkISa4NIyf8exXuze3QH9GuM=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version;
+ b=tJTZeDF+ON8RAEKOSoVe0APPPlSRH9V52O38lcPMcZzXshQ326HK3QdWBuLTAlIDhEM4Y92vSpcIy2jJPVYHkGZBrjOeIPai4e4O5DfvQ+aA1xrc2N0/YmxmjPzM17w4eCJYljt67h7mZtn0uwn1ZGL4fq15UEdeMGHVBsy9zsw=
+ARC-Authentication-Results: i=1; smtp.subspace.kernel.org;
+ dmarc=pass (p=none dis=none) header.from=cmpxchg.org;
+ spf=pass smtp.mailfrom=cmpxchg.org;
+ dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org
+ header.b=LJr/aIDE; arc=none smtp.client-ip=209.85.219.51
+Authentication-Results: smtp.subspace.kernel.org;
+ dmarc=pass (p=none dis=none) header.from=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+ spf=pass smtp.mailfrom=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org
+ header.b="LJr/aIDE"
+Received: by mail-qv1-f51.google.com with SMTP id
+ 6a1803df08f44-8a15ebb3abbso32334176d6.1
+        for <linux-kernel@vger.kernel.org>;
+ Fri, 03 Apr 2026 12:45:39 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=cmpxchg.org; s=google; t=1775245539; x=1775850339;
+ darn=vger.kernel.org;
+        h=content-transfer-encoding:mime-version:references:in-reply-to
+         :message-id:date:subject:cc:to:from:from:to:cc:subject:date
+         :message-id:reply-to;
+        bh=NZDKS+2UEWGGUQvutFTKKX7aGJWc4H9jBwlNlNV8t0Y=;
+        b=LJr/aIDEP8QJbRaIeVUKQ5OQpzLwZIhPEa1ljPELFN4AAHqHox61dRVQzL2MW9q51K
+         wPeQoHZ7n70zmwcfNw5XGwGxZzP6q7CUO09z59NmaUahxKUgP/tcPOItwccyIvxfislb
+         o8sRTTGS87F0q12OsFoW0KhEBcxvHWZOe1fsSQVJ9/X6nrpji6UBCIZMnBT5bKbagxQ8
+         xuuLxnTS3U4yN/OA00Ey/Ryugr61IzameFs5iPkEW5vTqTF5jpNTBtvKkKuYktCXLLG1
+         HsBPMG/Mp/SSAOsV2HpeVgtEl7nrEOoZYmacA9Zg7ee9nvv5LSdUf/XqW3Lk9GNWbR8y
+         5l2w==
+X-Google-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=1e100.net; s=20251104; t=1775245539; x=1775850339;
+        h=content-transfer-encoding:mime-version:references:in-reply-to
+         :message-id:date:subject:cc:to:from:x-gm-gg:x-gm-message-state:from
+         :to:cc:subject:date:message-id:reply-to;
+        bh=NZDKS+2UEWGGUQvutFTKKX7aGJWc4H9jBwlNlNV8t0Y=;
+        b=JplLhrn9BNAGC3SC8XWzNBz7FCevnz4YCxw8fsBlonRqCrjWxFueH78uJlO+0MjIy+
+         utrgRzzmmqh/gOcg8M4MLekw5HohZkwchocdR66tshrTAJnGfxOtw3nCxf1I5iFPjyxd
+         1gCpBIf4H0ZA66SW1vzCgumZyCtRkzvMnnCdzeNDh1uNFbb69O7EPHKOWTCSMRu12/gD
+         dgDiOUD/TAS/o9Qmo/1mdIBMoAhY3WPYAXXjXpdf7EeCFoQRBFlQ5YFRh8uGVV+naVza
+         /eKQpK8y+DhdbHysOtF5VcsjWZ5aT6cfviKCZkOojVMV5hApHvJFitLfEhhhyEdsWWNk
+         wNuA==
+X-Forwarded-Encrypted: i=1;
+ AJvYcCUxReZ0aB9flFM47W4XLBZvcLwQq12gxZ+XVghIwD2wN7GQnBRoB7KHUhE6OVSRp0gb/EvLQPlLPIMkodE=@vger.kernel.org
+X-Gm-Message-State: AOJu0YxGS9Zss+9h9DqieiWalxJuXQuyE6txxhA0QMq65Ek5iVI1nK/i
+	xJSmctjrh/5xKRXnP96PWe1Z5DuUlXkpPZLc4hQvsu+bi8Y56sZQLQMSV7hlRS87B9Y=
+X-Gm-Gg: AeBDievF3wzPm+9eVNEHIjN2lnmjRkKwTyO7JMaKSdQp8Q8+wf5MDHFgxXZEQOFBwtp
+	/H76ol1yuppLUq0UDftR6U+ePHkNZ8rf0Y1H9XIdkPC0beGszvQcTN95sUFDgNpucc26LmEUrMI
+	jthFIn1w1aYA+cb/t2+F4xRiSWGivpoGwQAdyUIJyaWHzCIohuYHoSI/1GsT5dmGquP3NS0Hq3C
+	FFSX0N06GBB02Y3phr2XojxD1XyR4Iurrrb2o9x3VY2eLZWAD2LjIsijS6tuZj4rAiL9DxXnhre
+	PKwKoqJ7M3yzZLdX1sOWKVAz/UjM+12AjVb3fVEsjWe/90JA3K0cttsyfO6aTKNmnhMZnViM68D
+	yA7PDniAezrkZOc2L351ZDdwO2uHhkt6UmROlfy8Qz8BdDvn8qMzHOEXOgbkOmNVq4rKDQE9Ice
+	boatPLY8yUJEHEoUOupTO6kQ==
+X-Received: by 2002:a05:6214:1947:b0:8a7:14f5:4552 with SMTP id
+ 6a1803df08f44-8a714f5470cmr65276626d6.30.1775245538932;
+        Fri, 03 Apr 2026 12:45:38 -0700 (PDT)
+Received: from localhost ([2603:7000:c00:3a00:365a:60ff:fe62:ff29])
+        by smtp.gmail.com with ESMTPSA id
+ 6a1803df08f44-8a597acf5dbsm53958766d6.49.2026.04.03.12.45.37
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Fri, 03 Apr 2026 12:45:37 -0700 (PDT)
+From: Johannes Weiner <hannes@cmpxchg.org>
+To: linux-mm@kvack.org
+Cc: Vlastimil Babka <vbabka@suse.cz>,
+	Zi Yan <ziy@nvidia.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <Liam.Howlett@oracle.com>,
+	Rik van Riel <riel@surriel.com>,
+	linux-kernel@vger.kernel.org,
+	Johannes Weiner <jweiner@meta.com>
+Subject: [RFC 1/2] mm: page_alloc: replace pageblock_flags bitmap with struct
+ pageblock_data
+Date: Fri,  3 Apr 2026 15:40:34 -0400
+Message-ID: <20260403194526.477775-2-hannes@cmpxchg.org>
+X-Mailer: git-send-email 2.53.0
+In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+References: <20260403194526.477775-1-hannes@cmpxchg.org>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: quoted-printable
+Content-Type: text/plain; charset="utf-8"
+
+From: Johannes Weiner <jweiner@meta.com>
+
+Replace the packed pageblock_flags bitmap with a per-pageblock struct
+containing its own flags word. This changes the storage from
+NR_PAGEBLOCK_BITS bits per pageblock packed into shared unsigned longs,
+to a dedicated unsigned long per pageblock.
+
+The free path looks up migratetype (from pageblock flags) immediately
+followed by looking up pageblock ownership. Colocating them in a struct
+means this hot path touches one cache line instead of two.
+
+The per-pageblock struct also eliminates all the bit-packing indexing
+(pfn_to_bitidx, word selection, intra-word shifts), simplifying the
+accessor code.
+
+Memory overhead: 8 bytes per pageblock (one unsigned long). With 2MB
+pageblocks on x86_64, that's 4KB per GB -- up from ~0.5-1 bytes per
+pageblock with the packed bitmap, but still negligible in absolute terms.
+
+No functional change.
+
+Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+Reviewed-by: Rik van Riel <riel@surriel.com>
+---
+ include/linux/mmzone.h | 15 ++++----
+ mm/internal.h          | 17 +++++++++
+ mm/mm_init.c           | 25 ++++++-------
+ mm/page_alloc.c        | 81 ++++++------------------------------------
+ mm/sparse.c            |  3 +-
+ 5 files changed, 48 insertions(+), 93 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 3e51190a55e4..2f202bda5ec6 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -916,7 +916,7 @@ struct zone {
+ 	 * Flags for a pageblock_nr_pages block. See pageblock-flags.h.
+ 	 * In SPARSEMEM, this map is stored in struct mem_section
+ 	 */
+-	unsigned long		*pageblock_flags;
++	struct pageblock_data	*pageblock_data;
+ #endif /* CONFIG_SPARSEMEM */
+=20
+ 	/* zone_start_pfn =3D=3D zone_start_paddr >> PAGE_SHIFT */
+@@ -1866,9 +1866,6 @@ static inline bool movable_only_nodes(nodemask_t *nod=
+es)
+ #define PAGES_PER_SECTION       (1UL << PFN_SECTION_SHIFT)
+ #define PAGE_SECTION_MASK	(~(PAGES_PER_SECTION-1))
+=20
+-#define SECTION_BLOCKFLAGS_BITS \
+-	((1UL << (PFN_SECTION_SHIFT - pageblock_order)) * NR_PAGEBLOCK_BITS)
+-
+ #if (MAX_PAGE_ORDER + PAGE_SHIFT) > SECTION_SIZE_BITS
+ #error Allocator MAX_PAGE_ORDER exceeds SECTION_SIZE
+ #endif
+@@ -1901,13 +1898,17 @@ static inline unsigned long section_nr_to_pfn(unsig=
+ned long sec)
+ #define SUBSECTION_ALIGN_UP(pfn) ALIGN((pfn), PAGES_PER_SUBSECTION)
+ #define SUBSECTION_ALIGN_DOWN(pfn) ((pfn) & PAGE_SUBSECTION_MASK)
+=20
++struct pageblock_data {
++	unsigned long flags;
++};
++
+ struct mem_section_usage {
+ 	struct rcu_head rcu;
+ #ifdef CONFIG_SPARSEMEM_VMEMMAP
+ 	DECLARE_BITMAP(subsection_map, SUBSECTIONS_PER_SECTION);
+ #endif
+ 	/* See declaration of similar field in struct zone */
+-	unsigned long pageblock_flags[0];
++	struct pageblock_data pageblock_data[];
+ };
+=20
+ void subsection_map_init(unsigned long pfn, unsigned long nr_pages);
+@@ -1960,9 +1961,9 @@ extern struct mem_section **mem_section;
+ extern struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT];
+ #endif
+=20
+-static inline unsigned long *section_to_usemap(struct mem_section *ms)
++static inline struct pageblock_data *section_to_usemap(struct mem_section =
+*ms)
+ {
+-	return ms->usage->pageblock_flags;
++	return ms->usage->pageblock_data;
+ }
+=20
+ static inline struct mem_section *__nr_to_section(unsigned long nr)
+diff --git a/mm/internal.h b/mm/internal.h
+index cb0af847d7d9..bb0e0b8a4495 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -787,6 +787,23 @@ static inline struct page *find_buddy_page_pfn(struct =
+page *page,
+ 	return NULL;
+ }
+=20
++static inline struct pageblock_data *pfn_to_pageblock(const struct page *p=
+age,
++						      unsigned long pfn)
++{
++#ifdef CONFIG_SPARSEMEM
++	struct mem_section *ms =3D __pfn_to_section(pfn);
++	unsigned long idx =3D (pfn & (PAGES_PER_SECTION - 1)) >> pageblock_order;
++
++	return &section_to_usemap(ms)[idx];
++#else
++	struct zone *zone =3D page_zone(page);
++	unsigned long idx;
++
++	idx =3D (pfn - pageblock_start_pfn(zone->zone_start_pfn)) >> pageblock_or=
+der;
++	return &zone->pageblock_data[idx];
++#endif
++}
++
+ extern struct page *__pageblock_pfn_to_page(unsigned long start_pfn,
+ 				unsigned long end_pfn, struct zone *zone);
+=20
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index df34797691bd..f3751fe6e5c3 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1467,36 +1467,31 @@ void __meminit init_currently_empty_zone(struct zon=
+e *zone,
+=20
+ #ifndef CONFIG_SPARSEMEM
+ /*
+- * Calculate the size of the zone->pageblock_flags rounded to an unsigned =
+long
+- * Start by making sure zonesize is a multiple of pageblock_order by round=
+ing
+- * up. Then use 1 NR_PAGEBLOCK_BITS worth of bits per pageblock, finally
+- * round what is now in bits to nearest long in bits, then return it in
+- * bytes.
++ * Calculate the size of the zone->pageblock_data array.
++ * Round up the zone size to a pageblock boundary to get the
++ * number of pageblocks, then multiply by the struct size.
+  */
+ static unsigned long __init usemap_size(unsigned long zone_start_pfn, unsi=
+gned long zonesize)
+ {
+-	unsigned long usemapsize;
++	unsigned long nr_pageblocks;
+=20
+ 	zonesize +=3D zone_start_pfn & (pageblock_nr_pages-1);
+-	usemapsize =3D round_up(zonesize, pageblock_nr_pages);
+-	usemapsize =3D usemapsize >> pageblock_order;
+-	usemapsize *=3D NR_PAGEBLOCK_BITS;
+-	usemapsize =3D round_up(usemapsize, BITS_PER_LONG);
++	nr_pageblocks =3D round_up(zonesize, pageblock_nr_pages) >> pageblock_ord=
+er;
+=20
+-	return usemapsize / BITS_PER_BYTE;
++	return nr_pageblocks * sizeof(struct pageblock_data);
+ }
+=20
+ static void __ref setup_usemap(struct zone *zone)
+ {
+ 	unsigned long usemapsize =3D usemap_size(zone->zone_start_pfn,
+ 					       zone->spanned_pages);
+-	zone->pageblock_flags =3D NULL;
++	zone->pageblock_data =3D NULL;
+ 	if (usemapsize) {
+-		zone->pageblock_flags =3D
++		zone->pageblock_data =3D
+ 			memblock_alloc_node(usemapsize, SMP_CACHE_BYTES,
+ 					    zone_to_nid(zone));
+-		if (!zone->pageblock_flags)
+-			panic("Failed to allocate %ld bytes for zone %s pageblock flags on node=
+ %d\n",
++		if (!zone->pageblock_data)
++			panic("Failed to allocate %ld bytes for zone %s pageblock data on node =
+%d\n",
+ 			      usemapsize, zone->name, zone_to_nid(zone));
+ 	}
+ }
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 2d4b6f1a554e..900a9da2cbeb 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -359,52 +359,18 @@ static inline bool _deferred_grow_zone(struct zone *z=
+one, unsigned int order)
+ }
+ #endif /* CONFIG_DEFERRED_STRUCT_PAGE_INIT */
+=20
+-/* Return a pointer to the bitmap storing bits affecting a block of pages =
+*/
+-static inline unsigned long *get_pageblock_bitmap(const struct page *page,
+-							unsigned long pfn)
+-{
+-#ifdef CONFIG_SPARSEMEM
+-	return section_to_usemap(__pfn_to_section(pfn));
+-#else
+-	return page_zone(page)->pageblock_flags;
+-#endif /* CONFIG_SPARSEMEM */
+-}
+-
+-static inline int pfn_to_bitidx(const struct page *page, unsigned long pfn)
+-{
+-#ifdef CONFIG_SPARSEMEM
+-	pfn &=3D (PAGES_PER_SECTION-1);
+-#else
+-	pfn =3D pfn - pageblock_start_pfn(page_zone(page)->zone_start_pfn);
+-#endif /* CONFIG_SPARSEMEM */
+-	return (pfn >> pageblock_order) * NR_PAGEBLOCK_BITS;
+-}
+-
+ static __always_inline bool is_standalone_pb_bit(enum pageblock_bits pb_bi=
+t)
+ {
+ 	return pb_bit >=3D PB_compact_skip && pb_bit < __NR_PAGEBLOCK_BITS;
+ }
+=20
+-static __always_inline void
+-get_pfnblock_bitmap_bitidx(const struct page *page, unsigned long pfn,
+-			   unsigned long **bitmap_word, unsigned long *bitidx)
++static __always_inline unsigned long *
++get_pfnblock_flags_word(const struct page *page, unsigned long pfn)
+ {
+-	unsigned long *bitmap;
+-	unsigned long word_bitidx;
+-
+-#ifdef CONFIG_MEMORY_ISOLATION
+-	BUILD_BUG_ON(NR_PAGEBLOCK_BITS !=3D 8);
+-#else
+-	BUILD_BUG_ON(NR_PAGEBLOCK_BITS !=3D 4);
+-#endif
+ 	BUILD_BUG_ON(__MIGRATE_TYPE_END > MIGRATETYPE_MASK);
+ 	VM_BUG_ON_PAGE(!zone_spans_pfn(page_zone(page), pfn), page);
+=20
+-	bitmap =3D get_pageblock_bitmap(page, pfn);
+-	*bitidx =3D pfn_to_bitidx(page, pfn);
+-	word_bitidx =3D *bitidx / BITS_PER_LONG;
+-	*bitidx &=3D (BITS_PER_LONG - 1);
+-	*bitmap_word =3D &bitmap[word_bitidx];
++	return &pfn_to_pageblock(page, pfn)->flags;
+ }
+=20
+=20
+@@ -421,18 +387,14 @@ static unsigned long __get_pfnblock_flags_mask(const =
+struct page *page,
+ 					       unsigned long pfn,
+ 					       unsigned long mask)
+ {
+-	unsigned long *bitmap_word;
+-	unsigned long bitidx;
+-	unsigned long word;
++	unsigned long *flags_word =3D get_pfnblock_flags_word(page, pfn);
+=20
+-	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+ 	/*
+ 	 * This races, without locks, with set_pfnblock_migratetype(). Ensure
+ 	 * a consistent read of the memory array, so that results, even though
+ 	 * racy, are not corrupted.
+ 	 */
+-	word =3D READ_ONCE(*bitmap_word);
+-	return (word >> bitidx) & mask;
++	return READ_ONCE(*flags_word) & mask;
+ }
+=20
+ /**
+@@ -446,15 +408,10 @@ static unsigned long __get_pfnblock_flags_mask(const =
+struct page *page,
+ bool get_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 		      enum pageblock_bits pb_bit)
+ {
+-	unsigned long *bitmap_word;
+-	unsigned long bitidx;
+-
+ 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+ 		return false;
+=20
+-	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+-
+-	return test_bit(bitidx + pb_bit, bitmap_word);
++	return test_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+ }
+=20
+ /**
+@@ -493,18 +450,12 @@ get_pfnblock_migratetype(const struct page *page, uns=
+igned long pfn)
+ static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
+ 				      unsigned long flags, unsigned long mask)
+ {
+-	unsigned long *bitmap_word;
+-	unsigned long bitidx;
++	unsigned long *flags_word =3D get_pfnblock_flags_word(page, pfn);
+ 	unsigned long word;
+=20
+-	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+-
+-	mask <<=3D bitidx;
+-	flags <<=3D bitidx;
+-
+-	word =3D READ_ONCE(*bitmap_word);
++	word =3D READ_ONCE(*flags_word);
+ 	do {
+-	} while (!try_cmpxchg(bitmap_word, &word, (word & ~mask) | flags));
++	} while (!try_cmpxchg(flags_word, &word, (word & ~mask) | flags));
+ }
+=20
+ /**
+@@ -516,15 +467,10 @@ static void __set_pfnblock_flags_mask(struct page *pa=
+ge, unsigned long pfn,
+ void set_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 		      enum pageblock_bits pb_bit)
+ {
+-	unsigned long *bitmap_word;
+-	unsigned long bitidx;
+-
+ 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+ 		return;
+=20
+-	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+-
+-	set_bit(bitidx + pb_bit, bitmap_word);
++	set_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+ }
+=20
+ /**
+@@ -536,15 +482,10 @@ void set_pfnblock_bit(const struct page *page, unsign=
+ed long pfn,
+ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 			enum pageblock_bits pb_bit)
+ {
+-	unsigned long *bitmap_word;
+-	unsigned long bitidx;
+-
+ 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
+ 		return;
+=20
+-	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
+-
+-	clear_bit(bitidx + pb_bit, bitmap_word);
++	clear_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+ }
+=20
+ /**
+diff --git a/mm/sparse.c b/mm/sparse.c
+index b5b2b6f7041b..c9473b9a5c24 100644
+--- a/mm/sparse.c
++++ b/mm/sparse.c
+@@ -298,7 +298,8 @@ static void __meminit sparse_init_one_section(struct me=
+m_section *ms,
+=20
+ static unsigned long usemap_size(void)
+ {
+-	return BITS_TO_LONGS(SECTION_BLOCKFLAGS_BITS) * sizeof(unsigned long);
++	return (1UL << (PFN_SECTION_SHIFT - pageblock_order)) *
++		sizeof(struct pageblock_data);
+ }
+=20
+ size_t mem_section_usage_size(void)
+--=20
+2.53.0
+From nobody Thu Oct 29 01:32:07 2026
+Received: from mail-qv1-f49.google.com (mail-qv1-f49.google.com
+ [209.85.219.49])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256 (128/128 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id D87183D6CB7
+	for <linux-kernel@vger.kernel.org>; Fri,  3 Apr 2026 19:45:42 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org;
+ arc=none smtp.client-ip=209.85.219.49
+ARC-Seal: i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1775245545; cv=none;
+ b=ZxXsyoj/IOOsdb/R5Jx94gwaxjtjhpq+QyLFBU5ToXLWrux1LlOM1vkVhL/d9BWiBqed4KjBmNh+o9Sviqrud2P+9nr4kawSumezgubGaJqxgc0t2hl7//r5Yh6hFZjg+o0tPeHy9a/VTslkUjqGelkfZvBML0fR+FkkrtayaG4=
+ARC-Message-Signature: i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1775245545; c=relaxed/simple;
+	bh=8vX/YYJuFAF2++wxRaIRddFwsMqXv6MmA/cIhI2I2Tg=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version;
+ b=i/iXJmr6DAI9trGvRu8la4jKzElyLPk7gi+PwGJWVtoSS3ukgOSmIxqtlHEpj+JkV1f2nQtqmkKP/dYw0f1id8UlqymzX2UJN6s4fZI03Q1ngPp5YEutsi9QX170YiZ4PCMGWoFKJ+A+vUsr7lZMpXSpzWYqYZAYwySq3Y05d0M=
+ARC-Authentication-Results: i=1; smtp.subspace.kernel.org;
+ dmarc=pass (p=none dis=none) header.from=cmpxchg.org;
+ spf=pass smtp.mailfrom=cmpxchg.org;
+ dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org
+ header.b=bWIY2J3R; arc=none smtp.client-ip=209.85.219.49
+Authentication-Results: smtp.subspace.kernel.org;
+ dmarc=pass (p=none dis=none) header.from=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+ spf=pass smtp.mailfrom=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org
+ header.b="bWIY2J3R"
+Received: by mail-qv1-f49.google.com with SMTP id
+ 6a1803df08f44-8a049a767c3so35629046d6.1
+        for <linux-kernel@vger.kernel.org>;
+ Fri, 03 Apr 2026 12:45:42 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=cmpxchg.org; s=google; t=1775245542; x=1775850342;
+ darn=vger.kernel.org;
+        h=content-transfer-encoding:mime-version:references:in-reply-to
+         :message-id:date:subject:cc:to:from:from:to:cc:subject:date
+         :message-id:reply-to;
+        bh=LtQoHBn+MiKSXVoLjMWTls60JlYpWZFNFlyo8KKfb58=;
+        b=bWIY2J3RrrRqxVNkfpMNSuFyHdaDbXUC7Xe1rIzHAN4KdcvmLH5pZr39O8vlig6VfF
+         DU8h+86Qb6+nEnenxGSypvBZpUOVvozwexTDn9I/aoglzU2a5gbFHlse7HtZom2W3S1e
+         1PIOc0l56uNFUYIedEj2uCmv6s/4edD5p6F0IhqzUDX+/FcWMGofKvqIDDu0CVDMv99h
+         vMhWCLYOcZRs/lFyVcE56P7ck9Dg1QtMgXTCicN3+PT/8gSQuhBga+e7+uR+Ah5Qnyif
+         wkjD2LG5fBhu6BXQsSXUhxUxR5AV8E127zvsbZJ0LTkxbmvdTB6nxFgcFoj5/rf0dD0l
+         jZzw==
+X-Google-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=1e100.net; s=20251104; t=1775245542; x=1775850342;
+        h=content-transfer-encoding:mime-version:references:in-reply-to
+         :message-id:date:subject:cc:to:from:x-gm-gg:x-gm-message-state:from
+         :to:cc:subject:date:message-id:reply-to;
+        bh=LtQoHBn+MiKSXVoLjMWTls60JlYpWZFNFlyo8KKfb58=;
+        b=rwih09SQEZCw6hYredhZUzFir32+nZgMg2PbXDyUyi0SIcY0xWz1J6e4pUqurfSmbv
+         8xn2LYClXtolZuw/SQFh1ZGFmKaaQKb9V4XN2lWK9KmAjzTLj25v0VgSD+Jw94c3S280
+         AW8vNoeXfmItSyl6dEjR3OAcqBX7D1h+iNW2lhym0dq5HzFNlNuZTOQet4xwyOKADVnI
+         zlx+75x3RR3ug45zk2jUB3A2+JiF8xpK4Q9Du4VjazoixXB1aBJce55VlAmOWCCw4Ddf
+         efKEvnkQ85BBEUrCa/+w3ktvbL6QsSjB007gNGHNZV8OLfnHbywDu3pwo4r3aLqj3Wgu
+         ibyQ==
+X-Forwarded-Encrypted: i=1;
+ AJvYcCVsSTnjokLLR0sY298COI0FgWYxEQeY50eV1nHlIS/g+LBgjxZAIf5WKFg4a+Ci5839PJVc6C9zteZSJ0U=@vger.kernel.org
+X-Gm-Message-State: AOJu0YycRPhUqbGixef5QwxvHgLiTXoPGiT22LY4rbWph/+OoZjEg7t0
+	8Eu5LP+RmiLU3s9hHcaP3ShXjecbBkq6UEnZ4ihWAlBFfbeaOzOHy6BOR50/KG2xmLk=
+X-Gm-Gg: AeBDievUqqn22sMANGqAzTwAuCbNo8zKe4UBAOAZEFr/Hm0rMiPgKndFJpHC7r4ktmv
+	c8mBcfMeOEpQXSrFk7mkHeQvcRNH+c2lkrW27RqgqpsKYI6VT28AryxUIG/hCHtRlROruhOd9cU
+	Ufn205v3K1B8QZjFGwzrwpEy9uVyKUqwJ6mjiqp+Oe3bjbOOWdbLsWR7tGJMIUUnsDLrMlRvwT9
+	MsQ9/O1x1P4HcQbROpNhp4R2cQnnyA5xXSBCsb1RbozIuI7NK2FeWjmnz5sjPwczfjygVDoiEsI
+	w9eIhwwNIRO24sQ6J8LW2XqCoJHg66V2dXpbP8K18AC7HCv4hzvropsw16WWPutD+u6ykgugCE0
+	gtb8smw8+wFO5jtdFf8Loik+suAQnxFdXJRARRx80PG61a0CwNHRq3mYI85bMF0ABAE6a7Hk4cS
+	jVb0KfzxfV8rX+GwupYBFz+A==
+X-Received: by 2002:a05:6214:d47:b0:8a7:32f7:5e8a with SMTP id
+ 6a1803df08f44-8a732f7628amr53699286d6.7.1775245541276;
+        Fri, 03 Apr 2026 12:45:41 -0700 (PDT)
+Received: from localhost ([2603:7000:c00:3a00:365a:60ff:fe62:ff29])
+        by smtp.gmail.com with ESMTPSA id
+ 6a1803df08f44-8a593bf2769sm56231076d6.14.2026.04.03.12.45.39
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Fri, 03 Apr 2026 12:45:40 -0700 (PDT)
+From: Johannes Weiner <hannes@cmpxchg.org>
+To: linux-mm@kvack.org
+Cc: Vlastimil Babka <vbabka@suse.cz>,
+	Zi Yan <ziy@nvidia.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <Liam.Howlett@oracle.com>,
+	Rik van Riel <riel@surriel.com>,
+	linux-kernel@vger.kernel.org
+Subject: [RFC 2/2] mm: page_alloc: per-cpu pageblock buddy allocator
+Date: Fri,  3 Apr 2026 15:40:35 -0400
+Message-ID: <20260403194526.477775-3-hannes@cmpxchg.org>
+X-Mailer: git-send-email 2.53.0
+In-Reply-To: <20260403194526.477775-1-hannes@cmpxchg.org>
+References: <20260403194526.477775-1-hannes@cmpxchg.org>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: quoted-printable
+Content-Type: text/plain; charset="utf-8"
+
+On large machines, zone->lock is a scaling bottleneck for page
+allocation. Two common patterns drive contention:
+
+1. Affinity violations: pages are allocated on one CPU but freed on
+another (jemalloc, exit, reclaim). The freeing CPU's PCP drains to
+zone buddy, and the allocating CPU refills from zone buddy -- both
+under zone->lock, defeating PCP batching entirely.
+
+2. Concurrent exits: processes tearing down large address spaces
+simultaneously overwhelm per-CPU PCP capacity, serializing on
+zone->lock for overflow.
+
+Solution
+
+Extend the PCP to operate on whole pageblocks with ownership tracking.
+
+Each CPU claims pageblocks from the zone buddy and splits them
+locally. Pages are tagged with their owning CPU, so frees route back
+to the owner's PCP regardless of which CPU frees. This eliminates
+affinity violations: the owner CPU's PCP absorbs both allocations and
+frees for its blocks without touching zone->lock.
+
+It also shortens zone->lock hold time during drain and refill
+cycles. Whole blocks are acquired under zone->lock and then split
+outside of it. Affinity routing to the owning PCP on free enables
+buddy merging outside the zone->lock as well; a bottom-up merge pass
+runs under pcp->lock on drain, freeing larger chunks under zone->lock.
+
+PCP refill uses a four-phase approach:
+
+Phase 0: recover owned fragments previously drained to zone buddy.
+Phase 1: claim whole pageblocks from zone buddy.
+Phase 2: grab sub-pageblock chunks without migratetype stealing.
+Phase 3: traditional __rmqueue() with migratetype fallback.
+
+Phase 0/1 pages are owned and marked PagePCPBuddy, making them
+eligible for PCP-level merging. Phase 2/3 pages are cached on PCP for
+batching only -- no ownership, no merging. However, Phase 2 still
+benefits from chunky zone transactions: it pulls higher-order entries
+from zone free lists under zone->lock and splits them on the PCP
+outside of it, rather than acquiring zone->lock per page.
+
+When PCP batch sizes are small (small machines with few CPUs) or the
+zone is fragmented and no whole pageblocks are available, refill falls
+through to Phase 2/3 naturally. The allocator degrades gracefully to
+the original page-at-a-time behavior.
+
+When owned blocks accumulate long-lived allocations (e.g. a mix of
+anonymous and file cache pages), partial block drains send the free
+fragments to zone buddy and remember the block, so Phase 0 can recover
+them on the next refill. This allows the allocator to pack new
+allocations next to existing ones in already-committed blocks rather
+than consuming fresh pageblocks, keeping fragmentation contained.
+
+Data structures:
+
+- per_cpu_pages: +owned_blocks list head, +PCPF_CPU_DEAD flag to gate
+  enqueuing on offline CPUs.
+- pageblock_data: +cpu (owner), +block_pfn, +cpu_node (recovery list
+  linkage). 32 bytes per pageblock, ~16KB per GB with 2MB pageblocks.
+- PagePCPBuddy page type marks pages eligible for PCP-level merging.
+
+[riel@surriel.com: fix ownership clearing on direct block frees]
+Signed-off-by: Johannes Weiner <hannes@cmpxchg.org>
+---
+ include/linux/mmzone.h     |  23 +-
+ include/linux/page-flags.h |   9 +
+ mm/debug.c                 |   1 +
+ mm/page_alloc.c            | 705 +++++++++++++++++++++++++++++--------
+ 4 files changed, 575 insertions(+), 163 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 2f202bda5ec6..a59260487ab4 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -714,17 +714,10 @@ enum zone_watermarks {
+ };
+=20
+ /*
+- * One per migratetype for each PAGE_ALLOC_COSTLY_ORDER. Two additional li=
+sts
+- * are added for THP. One PCP list is used by GPF_MOVABLE, and the other P=
+CP list
+- * is used by GFP_UNMOVABLE and GFP_RECLAIMABLE.
++ * One per migratetype for page orders up to and including PAGE_BLOCK_MAX_=
+ORDER.
+  */
+-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+-#define NR_PCP_THP 2
+-#else
+-#define NR_PCP_THP 0
+-#endif
+-#define NR_LOWORDER_PCP_LISTS (MIGRATE_PCPTYPES * (PAGE_ALLOC_COSTLY_ORDER=
+ + 1))
+-#define NR_PCP_LISTS (NR_LOWORDER_PCP_LISTS + NR_PCP_THP)
++#define NR_PCP_ORDERS (PAGE_BLOCK_MAX_ORDER + 1)
++#define NR_PCP_LISTS (MIGRATE_PCPTYPES * NR_PCP_ORDERS)
+=20
+ /*
+  * Flags used in pcp->flags field.
+@@ -737,9 +730,13 @@ enum zone_watermarks {
+  * draining PCP for consecutive high-order pages freeing without
+  * allocation if data cache slice of CPU is large enough.  To reduce
+  * zone lock contention and keep cache-hot pages reusing.
++ *
++ * PCPF_CPU_DEAD: CPU is offline.  Don't enqueue freed pages; fall
++ * back to zone buddy instead.
+  */
+ #define	PCPF_PREV_FREE_HIGH_ORDER	BIT(0)
+ #define	PCPF_FREE_HIGH_BATCH		BIT(1)
++#define	PCPF_CPU_DEAD			BIT(2)
+=20
+ struct per_cpu_pages {
+ 	spinlock_t lock;	/* Protects lists field */
+@@ -755,6 +752,9 @@ struct per_cpu_pages {
+ #endif
+ 	short free_count;	/* consecutive free count */
+=20
++	/* Pageblocks owned by this CPU, for fragment recovery */
++	struct list_head owned_blocks;
++
+ 	/* Lists of pages, one per migrate type stored on the pcp-lists */
+ 	struct list_head lists[NR_PCP_LISTS];
+ } ____cacheline_aligned_in_smp;
+@@ -1900,6 +1900,9 @@ static inline unsigned long section_nr_to_pfn(unsigne=
+d long sec)
+=20
+ struct pageblock_data {
+ 	unsigned long flags;
++	int cpu;			/* PCP ownership: owning cpu + 1, or 0 for zone-owned */
++	unsigned long block_pfn;	/* first PFN of pageblock */
++	struct list_head cpu_node;	/* per-CPU owned-blocks list */
+ };
+=20
+ struct mem_section_usage {
+diff --git a/include/linux/page-flags.h b/include/linux/page-flags.h
+index f7a0e4af0c73..6798f78ef677 100644
+--- a/include/linux/page-flags.h
++++ b/include/linux/page-flags.h
+@@ -934,6 +934,7 @@ enum pagetype {
+ 	PGTY_zsmalloc		=3D 0xf6,
+ 	PGTY_unaccepted		=3D 0xf7,
+ 	PGTY_large_kmalloc	=3D 0xf8,
++	PGTY_pcp_buddy		=3D 0xf9,
+=20
+ 	PGTY_mapcount_underflow =3D 0xff
+ };
+@@ -1002,6 +1003,14 @@ static __always_inline void __ClearPage##uname(struc=
+t page *page)	\
+  */
+ PAGE_TYPE_OPS(Buddy, buddy, buddy)
+=20
++/*
++ * PagePCPBuddy() indicates that the page is free and in a per-cpu
++ * buddy allocator (see mm/page_alloc.c). Unlike PageBuddy() pages,
++ * these are not on zone free lists and must not be isolated by
++ * compaction or other zone-level code.
++ */
++PAGE_TYPE_OPS(PCPBuddy, pcp_buddy, pcp_buddy)
++
+ /*
+  * PageOffline() indicates that the page is logically offline although the
+  * containing section is online. (e.g. inflated in a balloon driver or
+diff --git a/mm/debug.c b/mm/debug.c
+index 77fa8fe1d641..d4542d5d202b 100644
+--- a/mm/debug.c
++++ b/mm/debug.c
+@@ -56,6 +56,7 @@ static const char *page_type_names[] =3D {
+ 	DEF_PAGETYPE_NAME(table),
+ 	DEF_PAGETYPE_NAME(buddy),
+ 	DEF_PAGETYPE_NAME(unaccepted),
++	DEF_PAGETYPE_NAME(pcp_buddy),
+ };
+=20
+ static const char *page_type_name(unsigned int page_type)
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 900a9da2cbeb..68de25d4c323 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -414,6 +414,22 @@ bool get_pfnblock_bit(const struct page *page, unsigne=
+d long pfn,
+ 	return test_bit(pb_bit, get_pfnblock_flags_word(page, pfn));
+ }
+=20
++/*
++ * Extract migratetype from a pageblock_data pointer. Callers that
++ * already have the pbd can avoid a redundant pfn_to_pageblock().
++ */
++static __always_inline enum migratetype
++pbd_migratetype(const struct pageblock_data *pbd)
++{
++	unsigned long flags =3D READ_ONCE(pbd->flags) & MIGRATETYPE_AND_ISO_MASK;
++
++#ifdef CONFIG_MEMORY_ISOLATION
++	if (flags & BIT(PB_migrate_isolate))
++		return MIGRATE_ISOLATE;
++#endif
++	return flags & MIGRATETYPE_MASK;
++}
++
+ /**
+  * get_pfnblock_migratetype - Return the migratetype of a pageblock
+  * @page: The page within the block of interest
+@@ -427,16 +443,7 @@ bool get_pfnblock_bit(const struct page *page, unsigne=
+d long pfn,
+ __always_inline enum migratetype
+ get_pfnblock_migratetype(const struct page *page, unsigned long pfn)
+ {
+-	unsigned long mask =3D MIGRATETYPE_AND_ISO_MASK;
+-	unsigned long flags;
+-
+-	flags =3D __get_pfnblock_flags_mask(page, pfn, mask);
+-
+-#ifdef CONFIG_MEMORY_ISOLATION
+-	if (flags & BIT(PB_migrate_isolate))
+-		return MIGRATE_ISOLATE;
+-#endif
+-	return flags & MIGRATETYPE_MASK;
++	return pbd_migratetype(pfn_to_pageblock(page, pfn));
+ }
+=20
+ /**
+@@ -519,6 +526,8 @@ void __meminit init_pageblock_migratetype(struct page *=
+page,
+ 					  enum migratetype migratetype,
+ 					  bool isolate)
+ {
++	unsigned long pfn =3D page_to_pfn(page);
++	struct pageblock_data *pbd;
+ 	unsigned long flags;
+=20
+ 	if (unlikely(page_group_by_mobility_disabled &&
+@@ -537,8 +546,11 @@ void __meminit init_pageblock_migratetype(struct page =
+*page,
+ 	if (isolate)
+ 		flags |=3D BIT(PB_migrate_isolate);
+ #endif
+-	__set_pfnblock_flags_mask(page, page_to_pfn(page), flags,
+-				  MIGRATETYPE_AND_ISO_MASK);
++	__set_pfnblock_flags_mask(page, pfn, flags, MIGRATETYPE_AND_ISO_MASK);
++
++	pbd =3D pfn_to_pageblock(page, pfn);
++	pbd->block_pfn =3D pfn;
++	INIT_LIST_HEAD(&pbd->cpu_node);
+ }
+=20
+ #ifdef CONFIG_DEBUG_VM
+@@ -624,19 +636,7 @@ static void bad_page(struct page *page, const char *re=
+ason)
+=20
+ static inline unsigned int order_to_pindex(int migratetype, int order)
+ {
+-
+-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+-	bool movable;
+-	if (order > PAGE_ALLOC_COSTLY_ORDER) {
+-		VM_BUG_ON(order !=3D HPAGE_PMD_ORDER);
+-
+-		movable =3D migratetype =3D=3D MIGRATE_MOVABLE;
+-
+-		return NR_LOWORDER_PCP_LISTS + movable;
+-	}
+-#else
+-	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
+-#endif
++	VM_BUG_ON(order > PAGE_BLOCK_MAX_ORDER);
+=20
+ 	return (MIGRATE_PCPTYPES * order) + migratetype;
+ }
+@@ -645,25 +645,14 @@ static inline int pindex_to_order(unsigned int pindex)
+ {
+ 	int order =3D pindex / MIGRATE_PCPTYPES;
+=20
+-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+-	if (pindex >=3D NR_LOWORDER_PCP_LISTS)
+-		order =3D HPAGE_PMD_ORDER;
+-#else
+-	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
+-#endif
++	VM_BUG_ON(order > PAGE_BLOCK_MAX_ORDER);
+=20
+ 	return order;
+ }
+=20
+ static inline bool pcp_allowed_order(unsigned int order)
+ {
+-	if (order <=3D PAGE_ALLOC_COSTLY_ORDER)
+-		return true;
+-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+-	if (order =3D=3D HPAGE_PMD_ORDER)
+-		return true;
+-#endif
+-	return false;
++	return order <=3D pageblock_order;
+ }
+=20
+ /*
+@@ -696,6 +685,91 @@ static inline void set_buddy_order(struct page *page, =
+unsigned int order)
+ 	__SetPageBuddy(page);
+ }
+=20
++/*
++ * PCP pageblock ownership tracking.
++ *
++ * Ownership rules:
++ * - Whole pageblocks acquired by rmqueue_bulk() Phase 1 are owned, meaning
++ *   all frees will be routed to that PCP.
++ * - Draining a whole pageblock back to the zone clears PCP ownership.
++ * - Draining a partial block (due to PCP thresholds or memory pressure) p=
+uts
++ *   the block on the pcp->owned_blocks list. A later refill will attempt =
+to
++ *   recover it in Phase 0.
++ * - Whole pageblocks can assemble on the zone buddy due to PCP bypasses,
++ *   e.g. during lock contention. __free_one_page() clears stale ownership.
++ * - Phases 2/3 refill with fragments for pure caching - if there are not
++ *   enough blocks or pcp->high restrictions. They do not participate
++ *   in ownership, affinity enforcement, or on-PCP merging.
++ *
++ * PagePCPBuddy means "mergeable buddy on home PCP":
++ * - Set when Phase 0/1 restore or acquire whole pageblocks.
++ * - Propagated to split remainders in pcp_rmqueue_smallest().
++ * - Set on freed pages from owned blocks routed to the owner PCP.
++ * - NOT set for Phase 2/3 fragments or zone-owned frees.
++ * - The merge pass in free_pcppages_bulk() only processes
++ *   PagePCPBuddy pages, ensuring it never touches pages on
++ *   another CPU's PCP list.
++ *
++ * We store the owning CPU + 1, so the default value of 0 in those
++ * arrays means no owner / zone owner (and not CPU 0).
++ */
++
++static inline void clear_pcpblock_owner(struct page *page)
++{
++	unsigned long pfn =3D page_to_pfn(page);
++	struct pageblock_data *pbd =3D pfn_to_pageblock(page, pfn);
++
++	pbd->cpu =3D 0;
++	list_del_init(&pbd->cpu_node);
++}
++
++static inline void set_pcpblock_owner(struct page *page, int cpu)
++{
++	pfn_to_pageblock(page, page_to_pfn(page))->cpu =3D cpu + 1;
++}
++
++static inline int get_pcpblock_owner(struct page *page)
++{
++	return pfn_to_pageblock(page, page_to_pfn(page))->cpu - 1;
++}
++
++static inline void set_pcp_order(struct page *page, unsigned int order)
++{
++	set_page_private(page, order);
++}
++
++static inline unsigned int pcp_buddy_order(struct page *page)
++{
++	return page_private(page);
++}
++
++static void pcp_enqueue(struct per_cpu_pages *pcp, struct page *page,
++			int migratetype, unsigned int order)
++{
++	set_pcp_order(page, order);
++	list_add(&page->pcp_list,
++		 &pcp->lists[order_to_pindex(migratetype, order)]);
++	pcp->count +=3D 1 << order;
++}
++
++static void pcp_enqueue_tail(struct per_cpu_pages *pcp, struct page *page,
++			     int migratetype, unsigned int order)
++{
++	set_pcp_order(page, order);
++	list_add_tail(&page->pcp_list,
++		      &pcp->lists[order_to_pindex(migratetype, order)]);
++	pcp->count +=3D 1 << order;
++}
++
++static void pcp_dequeue(struct per_cpu_pages *pcp, struct page *page,
++			unsigned int order)
++{
++	list_del(&page->pcp_list);
++	__ClearPagePCPBuddy(page);
++	set_page_private(page, 0);
++	pcp->count -=3D 1 << order;
++}
++
+ #ifdef CONFIG_COMPACTION
+ static inline struct capture_control *task_capc(struct zone *zone)
+ {
+@@ -936,6 +1010,21 @@ static inline void __free_one_page(struct page *page,
+=20
+ 	account_freepages(zone, 1 << order, migratetype);
+=20
++	/*
++	 * For whole blocks, ownership returns to the zone. There are
++	 * no more outstanding frees to route through that CPU's PCP,
++	 * and we don't want to confuse any future users of the pages
++	 * in this block. E.g. rmqueue_buddy().
++	 *
++	 * Check here if a whole block came in directly: pre-merged in
++	 * the PCP, or PCP contended and bypassed.
++	 *
++	 * There is another check in the loop below if a block merges
++	 * up with pages already on the zone buddy.
++	 */
++	if (order =3D=3D pageblock_order)
++		clear_pcpblock_owner(page);
++
+ 	while (order < MAX_PAGE_ORDER) {
+ 		int buddy_mt =3D migratetype;
+=20
+@@ -985,6 +1074,10 @@ static inline void __free_one_page(struct page *page,
+ 		page =3D page + (combined_pfn - pfn);
+ 		pfn =3D combined_pfn;
+ 		order++;
++
++		/* Clear owner also when we merge up. See above */
++		if (order =3D=3D pageblock_order)
++			clear_pcpblock_owner(page);
+ 	}
+=20
+ done_merging:
+@@ -1420,17 +1513,24 @@ bool free_pages_prepare(struct page *page, unsigned=
+ int order)
+ }
+=20
+ /*
+- * Frees a number of pages from the PCP lists
+- * Assumes all pages on list are in same zone.
+- * count is the number of pages to free.
++ * Free PCP pages to zone buddy. First does a bottom-up merge pass
++ * over PagePCPBuddy entries under pcp->lock only (already held by
++ * caller). Only pages marked PagePCPBuddy (owned-block pages on
++ * their home PCP) participate in merging; non-owned pages (Phase
++ * 2/3 fragments) are skipped and drain individually.
++ *
++ * Then drains pages to zone under zone->lock, starting with
++ * fully-merged pageblocks via round-robin. When those are exhausted,
++ * falls through to smaller orders. Draining a pageblock-order page
++ * disowns the block.
+  */
+ static void free_pcppages_bulk(struct zone *zone, int count,
+-					struct per_cpu_pages *pcp,
+-					int pindex)
++				struct per_cpu_pages *pcp)
+ {
+ 	unsigned long flags;
+ 	unsigned int order;
+ 	struct page *page;
++	int mt, pindex;
+=20
+ 	/*
+ 	 * Ensure proper count is passed which otherwise would stuck in the
+@@ -1438,8 +1538,45 @@ static void free_pcppages_bulk(struct zone *zone, in=
+t count,
+ 	 */
+ 	count =3D min(pcp->count, count);
+=20
+-	/* Ensure requested pindex is drained first. */
+-	pindex =3D pindex - 1;
++	/* PCP merge pass */
++	for (order =3D 0; order < pageblock_order; order++) {
++		for (mt =3D 0; mt < MIGRATE_PCPTYPES; mt++) {
++			struct list_head *list;
++			struct page *page, *tmp;
++
++			list =3D &pcp->lists[order_to_pindex(mt, order)];
++			list_for_each_entry_safe(page, tmp, list, pcp_list) {
++				unsigned long pfn =3D page_to_pfn(page);
++				unsigned long buddy_pfn =3D __find_buddy_pfn(pfn, order);
++				struct page *buddy =3D page + (buddy_pfn - pfn);
++				unsigned long combined_pfn;
++				struct page *combined;
++
++				if (!PagePCPBuddy(page))
++					continue;
++				if (!PagePCPBuddy(buddy))
++					continue;
++				if (pcp_buddy_order(buddy) !=3D order)
++					continue;
++
++				/* Don't corrupt the safe iterator! */
++				if (buddy =3D=3D tmp)
++					tmp =3D list_next_entry(tmp, pcp_list);
++
++				pcp_dequeue(pcp, page, order);
++				pcp_dequeue(pcp, buddy, order);
++
++				combined_pfn =3D buddy_pfn & pfn;
++				combined =3D page + (combined_pfn - pfn);
++
++				__SetPagePCPBuddy(combined);
++				pcp_enqueue_tail(pcp, combined, mt, order + 1);
++			}
++		}
++	}
++
++	/* Ensure pageblock orders are drained first. */
++	pindex =3D order_to_pindex(0, pageblock_order) - 1;
+=20
+ 	spin_lock_irqsave(&zone->lock, flags);
+=20
+@@ -1457,19 +1594,31 @@ static void free_pcppages_bulk(struct zone *zone, i=
+nt count,
+ 		order =3D pindex_to_order(pindex);
+ 		nr_pages =3D 1 << order;
+ 		do {
++			fpi_t fpi =3D FPI_NONE;
+ 			unsigned long pfn;
+-			int mt;
+=20
+ 			page =3D list_last_entry(list, struct page, pcp_list);
+ 			pfn =3D page_to_pfn(page);
+ 			mt =3D get_pfnblock_migratetype(page, pfn);
+=20
+-			/* must delete to avoid corrupting pcp list */
+-			list_del(&page->pcp_list);
++			/*
++			 * Owned fragment going to zone buddy: queue
++			 * block for recovery during the next refill,
++			 * and keep it away from other CPUs (tail).
++			 */
++			if (PagePCPBuddy(page) && order < pageblock_order) {
++				struct pageblock_data *pbd;
++
++				pbd =3D pfn_to_pageblock(page, pfn);
++				if (list_empty(&pbd->cpu_node))
++					list_add(&pbd->cpu_node, &pcp->owned_blocks);
++				fpi =3D FPI_TO_TAIL;
++			}
++
++			pcp_dequeue(pcp, page, order);
+ 			count -=3D nr_pages;
+-			pcp->count -=3D nr_pages;
+=20
+-			__free_one_page(page, pfn, zone, order, mt, FPI_NONE);
++			__free_one_page(page, pfn, zone, order, mt, fpi);
+ 			trace_mm_page_pcpu_drain(page, order, mt);
+ 		} while (count > 0 && !list_empty(list));
+ 	}
+@@ -1477,6 +1626,45 @@ static void free_pcppages_bulk(struct zone *zone, in=
+t count,
+ 	spin_unlock_irqrestore(&zone->lock, flags);
+ }
+=20
++/*
++ * Search PCP free lists for a page of at least the requested order.
++ * If found at a higher order, split and place remainders on PCP lists.
++ * Returns NULL if nothing available on the PCP.
++ */
++static struct page *pcp_rmqueue_smallest(struct per_cpu_pages *pcp,
++					 int migratetype, unsigned int order)
++{
++	unsigned int high;
++
++	for (high =3D order; high <=3D pageblock_order; high++) {
++		struct list_head *list;
++		unsigned long size;
++		struct page *page;
++		bool owned;
++
++		list =3D &pcp->lists[order_to_pindex(migratetype, high)];
++		if (list_empty(list))
++			continue;
++
++		page =3D list_first_entry(list, struct page, pcp_list);
++		/* Save before pcp_dequeue() clears it */
++		owned =3D PagePCPBuddy(page);
++		pcp_dequeue(pcp, page, high);
++
++		size =3D 1 << high;
++		while (high > order) {
++			high--;
++			size >>=3D 1;
++			if (owned)
++				__SetPagePCPBuddy(&page[size]);
++			pcp_enqueue(pcp, &page[size], migratetype, high);
++		}
++
++		return page;
++	}
++	return NULL;
++}
++
+ /* Split a multi-block free page into its individual pageblocks. */
+ static void split_large_buddy(struct zone *zone, struct page *page,
+ 			      unsigned long pfn, int order, fpi_t fpi)
+@@ -1486,6 +1674,7 @@ static void split_large_buddy(struct zone *zone, stru=
+ct page *page,
+ 	VM_WARN_ON_ONCE(!IS_ALIGNED(pfn, 1 << order));
+ 	/* Caller removed page from freelist, buddy info cleared! */
+ 	VM_WARN_ON_ONCE(PageBuddy(page));
++	VM_WARN_ON_ONCE(PagePCPBuddy(page));
+=20
+ 	if (order > pageblock_order)
+ 		order =3D pageblock_order;
+@@ -2481,28 +2670,162 @@ __rmqueue(struct zone *zone, unsigned int order, i=
+nt migratetype,
+ }
+=20
+ /*
+- * Obtain a specified number of elements from the buddy allocator, all und=
+er
+- * a single hold of the lock, for efficiency.  Add them to the supplied li=
+st.
+- * Returns the number of new pages which were placed at *list.
++ * Obtain a specified number of elements from the buddy allocator, all
++ * under a single hold of the lock, for efficiency.  Add them to the
++ * freelist of @pcp.
++ *
++ * When @pcp is non-NULL and @count > 1 (normal pageset), uses a four-phase
++ * approach:
++ *   Phase 0: Recover previously owned, partially drained blocks.
++ *   Phase 1: Acquire whole pageblocks, claim ownership, set PagePCPBuddy.
++ *            These pages are eligible for PCP-level buddy merging.
++ *   Phase 2: Grab sub-pageblock fragments of the same migratetype.
++ *   Phase 3: Fall back to __rmqueue() with migratetype fallback.
++ *   Phase 2/3 pages are cached for batching only -- no ownership claim,
++ *   no PagePCPBuddy, no PCP-level merging.
++ *
++ * When @pcp is NULL or @count <=3D 1 (boot pageset), acquires individual
++ * pages of the requested order directly.
++ *
++ * Returns %true if at least some pages were acquired.
+  */
+-static int rmqueue_bulk(struct zone *zone, unsigned int order,
+-			unsigned long count, struct list_head *list,
+-			int migratetype, unsigned int alloc_flags)
++static bool rmqueue_bulk(struct zone *zone, unsigned int order,
++			 unsigned long count,
++			 int migratetype, unsigned int alloc_flags,
++			 struct per_cpu_pages *pcp)
+ {
++	unsigned long pages_needed =3D count << order;
+ 	enum rmqueue_mode rmqm =3D RMQUEUE_NORMAL;
++	struct pageblock_data *pbd, *tmp;
++	int cpu =3D smp_processor_id();
++	unsigned long refilled =3D 0;
+ 	unsigned long flags;
+-	int i;
++	int o;
+=20
+ 	if (unlikely(alloc_flags & ALLOC_TRYLOCK)) {
+ 		if (!spin_trylock_irqsave(&zone->lock, flags))
+-			return 0;
++			return false;
+ 	} else {
+ 		spin_lock_irqsave(&zone->lock, flags);
+ 	}
+-	for (i =3D 0; i < count; ++i) {
++
++	if (!pcp || count <=3D 1)
++		goto phase3;
++
++	/*
++	 * Phase 0: Recover fragments from owned blocks.
++	 *
++	 * The owned_blocks list tracks blocks that have fragments
++	 * sitting in zone buddy (put there by drains). Pull matching
++	 * fragments back to PCP with PagePCPBuddy so they participate
++	 * in merging, instead of claiming fresh blocks and spreading
++	 * fragmentation further.
++	 *
++	 * Only recover blocks matching the requested migratetype.
++	 * After recovery, remove the block from the list -- the drain
++	 * path re-adds it if new fragments arrive.
++	 */
++	list_for_each_entry_safe(pbd, tmp, &pcp->owned_blocks, cpu_node) {
++		unsigned long base_pfn, pfn;
++		int block_mt;
++
++		base_pfn =3D pbd->block_pfn;
++		block_mt =3D pbd_migratetype(pbd);
++		if (block_mt !=3D migratetype)
++			continue;
++
++		for (pfn =3D base_pfn; pfn < base_pfn + pageblock_nr_pages;) {
++			struct page *page =3D pfn_to_page(pfn);
++
++			if (!PageBuddy(page)) {
++				pfn++;
++				continue;
++			}
++
++			o =3D buddy_order(page);
++			del_page_from_free_list(page, zone, o, block_mt);
++			__SetPagePCPBuddy(page);
++			pcp_enqueue_tail(pcp, page, block_mt, o);
++			refilled +=3D 1 << o;
++			pfn +=3D 1 << o;
++		}
++
++		list_del_init(&pbd->cpu_node);
++
++		if (refilled >=3D pages_needed)
++			goto out;
++	}
++
++	/*
++	 * Phase 1: Try whole pageblocks. Fast path for unfragmented
++	 * zones. Claim ownership and set PagePCPBuddy so these pages
++	 * are eligible for PCP-level merging.
++	 *
++	 * Only grab blocks that fit within the refill budget. On
++	 * small zones, pages_needed can be less than a whole
++	 * pageblock; skip to smaller blocks or individual pages to
++	 * avoid overshooting the PCP high watermark.
++	 */
++	while (refilled + pageblock_nr_pages <=3D pages_needed) {
++		struct page *page;
++
++		page =3D __rmqueue(zone, pageblock_order,
++				 migratetype, alloc_flags, &rmqm);
++		if (!page)
++			break;
++
++		set_pcpblock_owner(page, cpu);
++		__SetPagePCPBuddy(page);
++		pcp_enqueue_tail(pcp, page, migratetype, pageblock_order);
++		refilled +=3D 1 << pageblock_order;
++	}
++	if (refilled >=3D pages_needed)
++		goto out;
++
++	/*
++	 * Phase 2: Zone too fragmented for whole pageblocks.
++	 * Sweep zone free lists top-down for same-migratetype
++	 * chunks. Avoids cross-type stealing and keeps PCP
++	 * functional under fragmentation.
++	 *
++	 * No ownership claim or PagePCPBuddy - these are
++	 * sub-pageblock fragments cached for batching only.
++	 *
++	 * Stop above the requested order -- at that point,
++	 * phase 3's __rmqueue() does the same lookup but with
++	 * migratetype fallback.
++	 */
++	for (o =3D pageblock_order - 1;
++	     o > (int)order && refilled < pages_needed; o--) {
++		struct free_area *area =3D &zone->free_area[o];
++		struct page *page;
++
++		while (refilled + (1 << o) <=3D pages_needed) {
++			page =3D get_page_from_free_area(area, migratetype);
++			if (!page)
++				break;
++
++			del_page_from_free_list(page, zone, o, migratetype);
++			pcp_enqueue_tail(pcp, page, migratetype, o);
++			refilled +=3D 1 << o;
++		}
++	}
++
++	/*
++	 * Phase 3: Last resort. Use __rmqueue() which does
++	 * migratetype fallback. Cache the pages on PCP to still
++	 * amortize future zone lock acquisitions.
++	 *
++	 * No ownership claim or PagePCPBuddy - these fragments
++	 * drain individually to zone buddy.
++	 *
++	 * Boot pagesets (count <=3D 1) jump here directly.
++	 */
++phase3:
++	while (refilled < pages_needed) {
+ 		struct page *page =3D __rmqueue(zone, order, migratetype,
+ 					      alloc_flags, &rmqm);
+-		if (unlikely(page =3D=3D NULL))
++		if (!page)
+ 			break;
+=20
+ 		/*
+@@ -2515,11 +2838,13 @@ static int rmqueue_bulk(struct zone *zone, unsigned=
+ int order,
+ 		 * for IO devices that can merge IO requests if the physical
+ 		 * pages are ordered properly.
+ 		 */
+-		list_add_tail(&page->pcp_list, list);
++		pcp_enqueue_tail(pcp, page, migratetype, order);
++		refilled +=3D 1 << order;
+ 	}
+-	spin_unlock_irqrestore(&zone->lock, flags);
+=20
+-	return i;
++out:
++	spin_unlock_irqrestore(&zone->lock, flags);
++	return refilled;
+ }
+=20
+ /*
+@@ -2550,7 +2875,7 @@ bool decay_pcp_high(struct zone *zone, struct per_cpu=
+_pages *pcp)
+ 	while (to_drain > 0) {
+ 		to_drain_batched =3D min(to_drain, batch);
+ 		pcp_spin_lock_maybe_irqsave(pcp, UP_flags);
+-		free_pcppages_bulk(zone, to_drain_batched, pcp, 0);
++		free_pcppages_bulk(zone, to_drain_batched, pcp);
+ 		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+ 		todo =3D true;
+=20
+@@ -2575,7 +2900,7 @@ void drain_zone_pages(struct zone *zone, struct per_c=
+pu_pages *pcp)
+ 	to_drain =3D min(pcp->count, batch);
+ 	if (to_drain > 0) {
+ 		pcp_spin_lock_maybe_irqsave(pcp, UP_flags);
+-		free_pcppages_bulk(zone, to_drain, pcp, 0);
++		free_pcppages_bulk(zone, to_drain, pcp);
+ 		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+ 	}
+ }
+@@ -2597,7 +2922,7 @@ static void drain_pages_zone(unsigned int cpu, struct=
+ zone *zone)
+ 			int to_drain =3D min(count,
+ 				pcp->batch << CONFIG_PCP_BATCH_SCALE_MAX);
+=20
+-			free_pcppages_bulk(zone, to_drain, pcp, 0);
++			free_pcppages_bulk(zone, to_drain, pcp);
+ 			count -=3D to_drain;
+ 		}
+ 		pcp_spin_unlock_maybe_irqrestore(pcp, UP_flags);
+@@ -2791,21 +3116,15 @@ static int nr_pcp_high(struct per_cpu_pages *pcp, s=
+truct zone *zone,
+ }
+=20
+ /*
+- * Tune pcp alloc factor and adjust count & free_count. Free pages to brin=
+g the
+- * pcp's watermarks below high.
+- *
+- * May return a freed pcp, if during page freeing the pcp spinlock cannot =
+be
+- * reacquired. Return true if pcp is locked, false otherwise.
++ * Free a page to the PCP and flush excess pages if necessary.
++ * Works for both local and remote PCP - caller handles locking.
++ * @owned: page is from a PCP-owned block (eligible for merging).
+  */
+-static bool free_frozen_page_commit(struct zone *zone,
++static void free_frozen_page_commit(struct zone *zone,
+ 		struct per_cpu_pages *pcp, struct page *page, int migratetype,
+-		unsigned int order, fpi_t fpi_flags, unsigned long *UP_flags)
++		unsigned int order, fpi_t fpi_flags, bool owned)
+ {
+-	int high, batch;
+-	int to_free, to_free_batched;
+-	int pindex;
+-	int cpu =3D smp_processor_id();
+-	int ret =3D true;
++	int high, batch, to_free;
+ 	bool free_high =3D false;
+=20
+ 	/*
+@@ -2815,9 +3134,15 @@ static bool free_frozen_page_commit(struct zone *zon=
+e,
+ 	 */
+ 	pcp->alloc_factor >>=3D 1;
+ 	__count_vm_events(PGFREE, 1 << order);
+-	pindex =3D order_to_pindex(migratetype, order);
+-	list_add(&page->pcp_list, &pcp->lists[pindex]);
+-	pcp->count +=3D 1 << order;
++	/*
++	 * Only set PagePCPBuddy for pages from owned blocks -- those
++	 * are on their home PCP and eligible for buddy merging.
++	 * Zone-owned pages are cached on the local PCP for batching
++	 * only; the merge pass skips them harmlessly.
++	 */
++	if (owned)
++		__SetPagePCPBuddy(page);
++	pcp_enqueue(pcp, page, migratetype, order);
+=20
+ 	batch =3D READ_ONCE(pcp->batch);
+ 	/*
+@@ -2843,41 +3168,15 @@ static bool free_frozen_page_commit(struct zone *zo=
+ne,
+ 		 * Do not attempt to take a zone lock. Let pcp->count get
+ 		 * over high mark temporarily.
+ 		 */
+-		return true;
++		return;
+ 	}
+=20
+ 	high =3D nr_pcp_high(pcp, zone, batch, free_high);
+ 	if (pcp->count < high)
+-		return true;
++		return;
+=20
+ 	to_free =3D nr_pcp_free(pcp, batch, high, free_high);
+-	while (to_free > 0 && pcp->count > 0) {
+-		to_free_batched =3D min(to_free, batch);
+-		free_pcppages_bulk(zone, to_free_batched, pcp, pindex);
+-		to_free -=3D to_free_batched;
+-
+-		if (to_free =3D=3D 0 || pcp->count =3D=3D 0)
+-			break;
+-
+-		pcp_spin_unlock(pcp, *UP_flags);
+-
+-		pcp =3D pcp_spin_trylock(zone->per_cpu_pageset, *UP_flags);
+-		if (!pcp) {
+-			ret =3D false;
+-			break;
+-		}
+-
+-		/*
+-		 * Check if this thread has been migrated to a different CPU.
+-		 * If that is the case, give up and indicate that the pcp is
+-		 * returned in an unlocked state.
+-		 */
+-		if (smp_processor_id() !=3D cpu) {
+-			pcp_spin_unlock(pcp, *UP_flags);
+-			ret =3D false;
+-			break;
+-		}
+-	}
++	free_pcppages_bulk(zone, to_free, pcp);
+=20
+ 	if (test_bit(ZONE_BELOW_HIGH, &zone->flags) &&
+ 	    zone_watermark_ok(zone, 0, high_wmark_pages(zone),
+@@ -2896,7 +3195,6 @@ static bool free_frozen_page_commit(struct zone *zone,
+ 		    next_memory_node(pgdat->node_id) < MAX_NUMNODES)
+ 			kswapd_clear_hopeless(pgdat, KSWAPD_CLEAR_HOPELESS_PCP);
+ 	}
+-	return ret;
+ }
+=20
+ /*
+@@ -2907,9 +3205,11 @@ static void __free_frozen_pages(struct page *page, u=
+nsigned int order,
+ {
+ 	unsigned long UP_flags;
+ 	struct per_cpu_pages *pcp;
++	struct pageblock_data *pbd;
+ 	struct zone *zone;
+ 	unsigned long pfn =3D page_to_pfn(page);
+ 	int migratetype;
++	int owner_cpu, cache_cpu;
+=20
+ 	if (!pcp_allowed_order(order)) {
+ 		__free_pages_ok(page, order, fpi_flags);
+@@ -2927,7 +3227,8 @@ static void __free_frozen_pages(struct page *page, un=
+signed int order,
+ 	 * excessively into the page allocator
+ 	 */
+ 	zone =3D page_zone(page);
+-	migratetype =3D get_pfnblock_migratetype(page, pfn);
++	pbd =3D pfn_to_pageblock(page, pfn);
++	migratetype =3D pbd_migratetype(pbd);
+ 	if (unlikely(migratetype >=3D MIGRATE_PCPTYPES)) {
+ 		if (unlikely(is_migrate_isolate(migratetype))) {
+ 			free_one_page(zone, page, pfn, order, fpi_flags);
+@@ -2941,15 +3242,45 @@ static void __free_frozen_pages(struct page *page, =
+unsigned int order,
+ 		add_page_to_zone_llist(zone, page, order);
+ 		return;
+ 	}
+-	pcp =3D pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+-	if (pcp) {
+-		if (!free_frozen_page_commit(zone, pcp, page, migratetype,
+-						order, fpi_flags, &UP_flags))
++
++	/*
++	 * Route page to the owning CPU's PCP for merging, or to
++	 * the local PCP for batching (zone-owned pages). Zone-owned
++	 * pages are cached without PagePCPBuddy -- the merge pass
++	 * skips them, so they're inert on any PCP list and drain
++	 * individually to zone buddy.
++	 *
++	 * Ownership is stable here: it can only change when the
++	 * pageblock is complete -- either fully free in zone buddy
++	 * (Phase 1 claims) or fully merged on PCP (drain disowns).
++	 * Since we hold this page, neither can happen.
++	 */
++	owner_cpu =3D pbd->cpu - 1;
++	cache_cpu =3D owner_cpu;
++	if (cache_cpu < 0)
++		cache_cpu =3D raw_smp_processor_id();
++
++	pcp =3D per_cpu_ptr(zone->per_cpu_pageset, cache_cpu);
++	if (unlikely(fpi_flags & FPI_TRYLOCK) || !in_task()) {
++		if (!spin_trylock_irqsave(&pcp->lock, UP_flags)) {
++			free_one_page(zone, page, pfn, order, fpi_flags);
+ 			return;
+-		pcp_spin_unlock(pcp, UP_flags);
++		}
+ 	} else {
++		spin_lock_irqsave(&pcp->lock, UP_flags);
++	}
++
++	if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
++		spin_unlock_irqrestore(&pcp->lock, UP_flags);
+ 		free_one_page(zone, page, pfn, order, fpi_flags);
++		return;
+ 	}
++
++	free_frozen_page_commit(zone, pcp, page,
++				migratetype, order, fpi_flags,
++				cache_cpu =3D=3D owner_cpu);
++
++	spin_unlock_irqrestore(&pcp->lock, UP_flags);
+ }
+=20
+ void free_frozen_pages(struct page *page, unsigned int order)
+@@ -2970,6 +3301,7 @@ void free_unref_folios(struct folio_batch *folios)
+ 	unsigned long UP_flags;
+ 	struct per_cpu_pages *pcp =3D NULL;
+ 	struct zone *locked_zone =3D NULL;
++	int locked_cpu =3D -1;
+ 	int i, j;
+=20
+ 	/* Prepare folios for freeing */
+@@ -3001,17 +3333,29 @@ void free_unref_folios(struct folio_batch *folios)
+ 		struct zone *zone =3D folio_zone(folio);
+ 		unsigned long pfn =3D folio_pfn(folio);
+ 		unsigned int order =3D (unsigned long)folio->private;
++		struct pageblock_data *pbd;
+ 		int migratetype;
++		int owner_cpu, cache_cpu;
+=20
+ 		folio->private =3D NULL;
+-		migratetype =3D get_pfnblock_migratetype(&folio->page, pfn);
++		pbd =3D pfn_to_pageblock(&folio->page, pfn);
++		migratetype =3D pbd_migratetype(pbd);
++		owner_cpu =3D pbd->cpu - 1;
++		cache_cpu =3D owner_cpu;
++		if (cache_cpu < 0)
++			cache_cpu =3D raw_smp_processor_id();
+=20
+-		/* Different zone requires a different pcp lock */
++		/*
++		 * Re-lock needed if zone changed, page is isolate,
++		 * or target CPU changed.
++		 */
+ 		if (zone !=3D locked_zone ||
+-		    is_migrate_isolate(migratetype)) {
++		    is_migrate_isolate(migratetype) ||
++		    cache_cpu !=3D locked_cpu) {
+ 			if (pcp) {
+-				pcp_spin_unlock(pcp, UP_flags);
++				spin_unlock_irqrestore(&pcp->lock, UP_flags);
+ 				locked_zone =3D NULL;
++				locked_cpu =3D -1;
+ 				pcp =3D NULL;
+ 			}
+=20
+@@ -3025,17 +3369,35 @@ void free_unref_folios(struct folio_batch *folios)
+ 				continue;
+ 			}
+=20
++			pcp =3D per_cpu_ptr(zone->per_cpu_pageset,
++					  cache_cpu);
+ 			/*
+-			 * trylock is necessary as folios may be getting freed
+-			 * from IRQ or SoftIRQ context after an IO completion.
++			 * Use trylock when not in task context (IRQ,
++			 * softirq) to avoid spinning with IRQs
++			 * disabled. In task context, spin -- brief
++			 * contention on a per-CPU lock beats the
++			 * unbatched zone->lock fallback.
+ 			 */
+-			pcp =3D pcp_spin_trylock(zone->per_cpu_pageset, UP_flags);
+-			if (unlikely(!pcp)) {
++			if (!in_task()) {
++				if (unlikely(!spin_trylock_irqsave(
++						&pcp->lock, UP_flags))) {
++					pcp =3D NULL;
++					free_one_page(zone, &folio->page, pfn,
++						      order, FPI_NONE);
++					continue;
++				}
++			} else {
++				spin_lock_irqsave(&pcp->lock, UP_flags);
++			}
++			if (unlikely(pcp->flags & PCPF_CPU_DEAD)) {
++				spin_unlock_irqrestore(&pcp->lock, UP_flags);
++				pcp =3D NULL;
+ 				free_one_page(zone, &folio->page, pfn,
+ 					      order, FPI_NONE);
+ 				continue;
+ 			}
+ 			locked_zone =3D zone;
++			locked_cpu =3D cache_cpu;
+ 		}
+=20
+ 		/*
+@@ -3046,15 +3408,13 @@ void free_unref_folios(struct folio_batch *folios)
+ 			migratetype =3D MIGRATE_MOVABLE;
+=20
+ 		trace_mm_page_free_batched(&folio->page);
+-		if (!free_frozen_page_commit(zone, pcp, &folio->page,
+-				migratetype, order, FPI_NONE, &UP_flags)) {
+-			pcp =3D NULL;
+-			locked_zone =3D NULL;
+-		}
++		free_frozen_page_commit(zone, pcp, &folio->page,
++				migratetype, order, FPI_NONE,
++				cache_cpu =3D=3D owner_cpu);
+ 	}
+=20
+ 	if (pcp)
+-		pcp_spin_unlock(pcp, UP_flags);
++		spin_unlock_irqrestore(&pcp->lock, UP_flags);
+ 	folio_batch_reinit(folios);
+ }
+=20
+@@ -3277,28 +3637,24 @@ static inline
+ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
+ 			int migratetype,
+ 			unsigned int alloc_flags,
+-			struct per_cpu_pages *pcp,
+-			struct list_head *list)
++			struct per_cpu_pages *pcp)
+ {
+ 	struct page *page;
+=20
+ 	do {
+-		if (list_empty(list)) {
++		/* Try to find/split from existing PCP stock */
++		page =3D pcp_rmqueue_smallest(pcp, migratetype, order);
++		if (!page) {
+ 			int batch =3D nr_pcp_alloc(pcp, zone, order);
+-			int alloced;
+=20
+-			alloced =3D rmqueue_bulk(zone, order,
+-					batch, list,
+-					migratetype, alloc_flags);
++			if (!rmqueue_bulk(zone, order, batch, migratetype,
++					  alloc_flags, pcp))
++				return NULL;
+=20
+-			pcp->count +=3D alloced << order;
+-			if (unlikely(list_empty(list)))
++			page =3D pcp_rmqueue_smallest(pcp, migratetype, order);
++			if (unlikely(!page))
+ 				return NULL;
+ 		}
+-
+-		page =3D list_first_entry(list, struct page, pcp_list);
+-		list_del(&page->pcp_list);
+-		pcp->count -=3D 1 << order;
+ 	} while (check_new_pages(page, order));
+=20
+ 	return page;
+@@ -3310,7 +3666,6 @@ static struct page *rmqueue_pcplist(struct zone *pref=
+erred_zone,
+ 			int migratetype, unsigned int alloc_flags)
+ {
+ 	struct per_cpu_pages *pcp;
+-	struct list_head *list;
+ 	struct page *page;
+ 	unsigned long UP_flags;
+=20
+@@ -3325,8 +3680,7 @@ static struct page *rmqueue_pcplist(struct zone *pref=
+erred_zone,
+ 	 * frees.
+ 	 */
+ 	pcp->free_count >>=3D 1;
+-	list =3D &pcp->lists[order_to_pindex(migratetype, order)];
+-	page =3D __rmqueue_pcplist(zone, order, migratetype, alloc_flags, pcp, li=
+st);
++	page =3D __rmqueue_pcplist(zone, order, migratetype, alloc_flags, pcp);
+ 	pcp_spin_unlock(pcp, UP_flags);
+ 	if (page) {
+ 		__count_zid_vm_events(PGALLOC, page_zonenum(page), 1 << order);
+@@ -5012,7 +5366,6 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int =
+preferred_nid,
+ 	struct zone *zone;
+ 	struct zoneref *z;
+ 	struct per_cpu_pages *pcp;
+-	struct list_head *pcp_list;
+ 	struct alloc_context ac;
+ 	gfp_t alloc_gfp;
+ 	unsigned int alloc_flags =3D ALLOC_WMARK_LOW;
+@@ -5107,7 +5460,6 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int =
+preferred_nid,
+ 		goto failed;
+=20
+ 	/* Attempt the batch allocation */
+-	pcp_list =3D &pcp->lists[order_to_pindex(ac.migratetype, 0)];
+ 	while (nr_populated < nr_pages) {
+=20
+ 		/* Skip existing pages */
+@@ -5116,8 +5468,7 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int =
+preferred_nid,
+ 			continue;
+ 		}
+=20
+-		page =3D __rmqueue_pcplist(zone, 0, ac.migratetype, alloc_flags,
+-								pcp, pcp_list);
++		page =3D __rmqueue_pcplist(zone, 0, ac.migratetype, alloc_flags, pcp);
+ 		if (unlikely(!page)) {
+ 			/* Try and allocate at least one page */
+ 			if (!nr_account) {
+@@ -5992,6 +6343,7 @@ static void per_cpu_pages_init(struct per_cpu_pages *=
+pcp, struct per_cpu_zonesta
+ 	spin_lock_init(&pcp->lock);
+ 	for (pindex =3D 0; pindex < NR_PCP_LISTS; pindex++)
+ 		INIT_LIST_HEAD(&pcp->lists[pindex]);
++	INIT_LIST_HEAD(&pcp->owned_blocks);
+=20
+ 	/*
+ 	 * Set batch and high values safe for a boot pageset. A true percpu
+@@ -6227,7 +6579,45 @@ static int page_alloc_cpu_dead(unsigned int cpu)
+=20
+ 	lru_add_drain_cpu(cpu);
+ 	mlock_drain_remote(cpu);
+-	drain_pages(cpu);
++
++	/*
++	 * Mark the dead CPU's PCPs so concurrent frees don't
++	 * enqueue pages on them after the drain. Set the flag
++	 * under pcp->lock to serialize with trylock in the free
++	 * path. Stale ownership entries in pageblock_data are
++	 * harmless: frees check PCPF_CPU_DEAD and fall back to zone,
++	 * and rmqueue_bulk will reclaim the blocks for live CPUs.
++	 */
++	for_each_populated_zone(zone) {
++		unsigned long flags, zflags;
++		struct per_cpu_pages *pcp;
++
++		pcp =3D per_cpu_ptr(zone->per_cpu_pageset, cpu);
++
++		pcp_spin_lock_maybe_irqsave(pcp, flags);
++		pcp->flags |=3D PCPF_CPU_DEAD;
++		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
++
++		drain_pages_zone(cpu, zone);
++
++		/*
++		 * Drain released all pages. Reinitialize the
++		 * owned-blocks list -- any remaining entries are
++		 * stale (fragments that merged in zone buddy and
++		 * cleared ownership, but weren't removed from
++		 * the list because __free_one_page doesn't hold
++		 * pcp->lock).
++		 *
++		 * Hold zone lock to prevent racing with other
++		 * CPUs doing list_del_init on stale entries
++		 * from this list during their Phase 1.
++		 */
++		pcp_spin_lock_maybe_irqsave(pcp, flags);
++		spin_lock_irqsave(&zone->lock, zflags);
++		INIT_LIST_HEAD(&pcp->owned_blocks);
++		spin_unlock_irqrestore(&zone->lock, zflags);
++		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
++	}
+=20
+ 	/*
+ 	 * Spill the event counters of the dead processor
+@@ -6256,8 +6646,17 @@ static int page_alloc_cpu_online(unsigned int cpu)
+ {
+ 	struct zone *zone;
+=20
+-	for_each_populated_zone(zone)
++	for_each_populated_zone(zone) {
++		struct per_cpu_pages *pcp;
++		unsigned long flags;
++
++		pcp =3D per_cpu_ptr(zone->per_cpu_pageset, cpu);
++		pcp_spin_lock_maybe_irqsave(pcp, flags);
++		pcp->flags &=3D ~PCPF_CPU_DEAD;
++		pcp_spin_unlock_maybe_irqrestore(pcp, flags);
++
+ 		zone_pcp_update(zone, 1);
++	}
+ 	return 0;
+ }
+=20
+--=20
+2.53.0
