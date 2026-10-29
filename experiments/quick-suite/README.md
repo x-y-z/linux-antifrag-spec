@@ -22,6 +22,8 @@ guest/snap.sh, probe.sh         # one snapshot / one THP+hugetlb probe
 guest/blockscan.py              # kpageflags block classifier (FREE / MOVABLE_ONLY / HAS_UNMOVABLE), --order 18 for 1 GiB
 guest/pageowner_agg.py          # page_owner dump → pages by (page type, block type), blocks/regions with non-movable, call sites
 guest/thp_probe.py              # mmap N GiB + MADV_HUGEPAGE, fault timing, AnonHugePages
+guest/storm_probe.sh [SECONDS]  # the phase-1 storm standalone with a 1 s sampler (storm_sampler.py): slab, typed free pools,
+                                #   steer claims — the suite snapshots only the storm's survivors, this shows its peak (findings/07 §2.1.1)
 host/leak_analyze.py RESULTS/arm/runX > report.md   # for a run made with SUITE_ENV=LEAK=1 (relabel kprobe trace with
                                 #   stacks + raw page_owner dumps in po/): which non-movable pages sit in Movable-labelled
                                 #   blocks, migrated vs allocated in place, label history of each block

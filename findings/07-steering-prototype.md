@@ -86,6 +86,30 @@ activity rows; their taint numbers are the same).
 | hugetlb 1 GiB at end: got / asked | 1 / 3 | 1 / 3 |
 | direct reclaim pages / PSI full in p4 / pages migrated, whole run | 45.6 k / 27 ms / 79 k | 41.9 k / 26 ms / 53 k |
 
+### 2.1.1 What the storm actually holds (`guest/storm_probe.sh`)
+
+The suite snapshots the storm only after it ends — after `rm -rf` of the 200 k files
+and stress-ng's exit — so the phase-1 numbers above are the *survivors*, not the peak.
+Sampling once per second during a standalone 240 s storm on the `steer` kernel
+(8 GiB guest, warm Reclaimable pool of 700 k free pages from a previous storm):
+
+| t (s) | reclaimable slab (pages) | free Reclaimable pages | non-movable claims (cumulative) |
+|---|---|---|---|
+| 0 | 10 k | 699 k | 820 |
+| 61 | 383 k | 325 k | 820 |
+| 121 | 601 k | 108 k | 820 |
+| 142 | 668 k | 41 k | 820 |
+| 162 | 735 k | 0.5 k | 846 |
+| 203 | 858 k | 2.7 k | 975 |
+| 240 | **967 k (3.7 GiB)** | 0.9 k | 1087 |
+| 252 (after rm) | 40 k | 159 k | 1087 |
+
+The slab grows linearly at ≈ 3.6 k pages/s for the whole phase and never plateaus;
+claims are zero while the typed pool has pages and resume at exactly the second it
+runs dry, at one per 0.3 s — one block per 512–1024 pages consumed. The label
+footprint of the suite's storm (1850 Reclaimable + 254 Unmovable blocks ≈ 1.05 M
+pages) is therefore the peak content plus ≈ 10 %, not an amplification of it.
+
 ### 2.2 Three-gigabyte guest, ≈ 90 % utilisation
 
 | | `base-3g` | `steer-3g` |
@@ -115,24 +139,23 @@ activity rows; their taint numbers are the same).
   `Proposal.canonical`, and the count of label-tainted regions after the storm is
   exactly the bound in *block* terms: 3 regions tainted by boot, the top one with room
   for 280 more blocks, plus ⌈(2058 − 280) / 512⌉ = 4 fresh ones = 7.
-* **…and it changes nothing that matters, because the peak it packs is the wrong
-  peak.** The storm leaves 115 k allocated non-movable pages (0.44 GiB, 515 MB of
-  slab) but *labels* 2058 blocks (4.0 GiB): the label footprint is 4.5× the content.
-  Both arms have the same 7 content-tainted regions, the same 6 page_owner regions and
-  the same THP and 1 GiB probe results, the same reclaim and PSI, and the same
-  `U_po` (0.16 in every run of both arms). The bin model's `peak` is attained in claimed blocks, not in pages, and in
-  claimed blocks this workload needs four regions whatever their order. The content
-  bound ⌈115 k / 262 k⌉ = 1 is out of reach for any *placement* rule.
-* **Where the factor 4.5 comes from** is the label amplifier of `06` §5: under
-  `ALLOC_NOFRAGMENT` (the 8 GiB guest's `ZONE_NORMAL`) every pcp refill whose typed
-  buddy list is momentarily empty claims a whole free block, while the pages freed a
-  moment ago sit on other CPUs' per-cpu lists; and `__rmqueue_claim` deliberately picks
-  the *largest* free buddy, i.e. the emptiest block, the opposite of packing. Region
-  steering only decides where that new block comes from, not whether it is needed or
-  how full the block is. This is R3 of the proposal (pack within the region: refill
-  from the fullest claimed block, per-cpu ownership of blocks) and it is exactly the
-  effect Weiner's pcp-buddy series targets; without it the region bound is honoured
-  but hollow.
+* **…and it changes nothing that matters, because the peak is 3.7 GiB.** The
+  storm's live reclaimable slab reaches 967 k pages (§2.1.1), i.e. 3.7 of the
+  guest's 8 GiB; at that peak the content alone needs four regions, and 3 boot
+  regions + 4 = 7 is what both arms end with. The bound ⌈peak / K⌉ is met exactly by
+  steering and, at this peak, by accident in base, because any placement of 3.7 GiB
+  of pinned content into 5 GiB of `ZONE_NORMAL` touches every region. What the
+  snapshots show afterwards — 115 k pages of survivors (12 % of the peak) spread over
+  the 2058 blocks that were full at the peak, `U_po` 0.16 in every run of both arms —
+  is the lifetime problem of H5, not a placement problem: taint is set by the peak,
+  and nothing in either kernel shrinks it when the peak recedes.
+* **There is no label amplifier to speak of.** The first version of this note blamed a
+  4.5× gap between labelled blocks and content on pcp refills claiming whole blocks;
+  that compared the footprint set at the peak with the content left after it. Measured
+  properly, claims happen only when the typed free pool is empty (§2.1.1), and the
+  footprint exceeds the peak by ≈ 10 % (Unmovable blocks, order fragmentation inside
+  the pool, pages parked on per-cpu lists). Within-region packing (R3) can recover at
+  most that 10 %; it cannot change the region count.
 * **In the full guest there is no measurable difference either.** The 3 GiB guest has
   no region to spare, and the medians that look better for `steer-3g` (`U_po` 0.544
   against 0.603 at the end, THP probe 100 % / 79 µs against 98.4 % / 589 µs) are
@@ -144,13 +167,16 @@ activity rows; their taint numbers are the same).
   (0 against 25 polluted blocks after p1) — but the residue that survives the storm is
   spread over the same number of blocks, because that number is set by how many
   blocks were claimed, not by where.
-* **For the spec.** `Proposal.taint_bound_policy` bounds tainted regions by
-  ⌈peak / K⌉ where `peak` is the peak number of *occupied cells*; the prototype shows
-  that in the kernel a cell is occupied by a *claimed block*, so `peak` must be read as
-  the peak of claimed blocks, and the gap between claimed blocks and non-movable pages
-  — the amplifier — is a separate quantity the model does not have. Closing it is R3,
-  and the measurement of record for R3 is "labelled blocks ÷ allocated non-movable
-  pages × 512" at the storm's peak (4.5 here).
+* **For the spec and the suite.** `Proposal.taint_bound_policy` is confirmed in the
+  form it has: tainted regions = boot taint + ⌈peak / K⌉, with `peak` the peak of
+  pinned content, and the prototype attains it with equality. Two consequences. The
+  quick suite's storm, with a peak of 45 % of the guest, cannot discriminate placement
+  policies — any policy taints 7 of 8 — so a placement test needs a storm whose peak
+  is well under one region (e.g. the same storm inside a memory cgroup of 512 MB, so
+  that the shrinkers cap the dentry/inode cache). And the quantity that remains after
+  the peak, the 12 % of survivors scattered over every peak block, is what a
+  lifetime-aware `pick_tainted` (H5) or an evacuation/pack step would have to
+  address; the suite now has `guest/storm_probe.sh` to measure peaks directly.
 
 
 ## 4. Limitations and next steps
@@ -163,7 +189,8 @@ activity rows; their taint numbers are the same).
 * The scan is bounded and only samples the list; after enough churn the two ends are
   no longer representative. A per-region free-buddy index would make the pick exact.
 * No evacuation and no movable-side steering, hence no R3/R5 (see `04` §3.4): the
-  prototype can only pack what falls back, it cannot shrink taint afterwards.
+  prototype can only pack what falls back, it cannot shrink taint afterwards — and
+  after this storm, shrinking is the only thing that would help.
 * The hook surface of `04` §4 is not wired: the policy is a fixed function. The
   `struct_ops` version is the next implementation step once the placement effect is
   established.

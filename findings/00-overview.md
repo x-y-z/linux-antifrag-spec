@@ -48,16 +48,17 @@
    residue touches, and strands 73 k movable pages under non-movable labels with
    116× more kcompactd wakeups: label hygiene without packing/evacuation moves the
    problem rather than solving it.
-7. **Region steering alone is tight but hollow (findings/07).** A v7.3 prototype of the
-   proposal's placement rule (`steer-oct2026`: non-movable fallbacks go to the 1 GiB
-   region with the most non-movable blocks, else the highest clean one) does what it
-   says — 1029 of 1033 claims land in tainted regions and the regions fill to 512/512
-   one by one — and still ends at 7 of 8 tainted regions like base, because the slab
-   storm *labels* 2058 blocks (4 GiB) for 115 k pages (0.44 GiB) of surviving
-   content. The bound ⌈peak/K⌉ holds with `peak` counted in claimed blocks; the 4.5×
-   gap between claimed blocks and content is the pcp/claim "label amplifier", which is
-   R3's job (pack within the region), not placement's. In the full 3 GiB guest the
-   differences in touched blocks and THP probe are inside the run-to-run spread.
+7. **Region steering meets the bound exactly, and the bound is the problem (findings/07).**
+   A v7.3 prototype of the proposal's placement rule (`steer-oct2026`: non-movable
+   fallbacks go to the 1 GiB region with the most non-movable blocks, else the highest
+   clean one) does what it says — 1029 of 1033 claims land in tainted regions and the
+   regions fill to 512/512 one by one — and ends at boot taint + ⌈peak/K⌉ = 3 + 4 = 7
+   of 8 regions, the same as base, because the slab storm's live reclaimable slab
+   peaks at 3.7 GiB (967 k pages; measured with `guest/storm_probe.sh`). Claims happen
+   only when the typed pool is empty, so there is no label amplifier to pack away
+   (≈ 10 % slack). What the snapshots show afterwards, 12 % survivors spread over every
+   peak block, is the lifetime problem (H5); a placement test needs a storm with a
+   peak well under one region.
 
 ## Where each piece lives
 
