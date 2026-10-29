@@ -40,7 +40,12 @@
    stalls — but it leaves every 1 GiB region tainted in both guests. Residue is mostly
    reclaimable slab (ext4 inodes, dentries) and ext4's deliberately unmovable metadata
    buffers, and whole-block claims of order-10 buddies spread it over 2.7× more blocks
-   than its volume needs (`scatter`).
+   than its volume needs (`scatter`). Rik van Riel's October type-follows-content RFC, run on
+   the same guest (H3), removes the label pollution (683 → 5 Movable-labelled blocks
+   with residue) but changes nothing about tainted regions or how many blocks the
+   residue touches, and strands 73 k movable pages under non-movable labels with
+   116× more kcompactd wakeups: label hygiene without packing/evacuation moves the
+   problem rather than solving it.
 
 ## Where each piece lives
 
@@ -51,7 +56,7 @@
 | Farach-Colton et al. | `research/farach-colton-antifragmentation.md`, `research/papers/` | `FarachColton.lean` | `03-farach-colton-mapping.md` |
 | Proposed algorithm + hooks | — | `Proposal.lean` | `04-proposed-algorithm.md` |
 | Workloads / metrics | `research/workloads.md` | — | `05-experiments.md` |
-| Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`) | `experiments/quick-suite/` | — | `06-quick-suite-results.md` |
+| Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`, plus the type-follows-content RFC kernel) | `experiments/quick-suite/` (`kernels/tfc-oct2026/`) | — | `06-quick-suite-results.md` |
 
 ## Proof status
 

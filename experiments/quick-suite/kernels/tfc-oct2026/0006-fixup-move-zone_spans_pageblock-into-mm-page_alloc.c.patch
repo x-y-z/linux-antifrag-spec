@@ -1,0 +1,68 @@
+From 7befada45d506bf303d24fdff55b769b77115b18 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Thu, 29 Oct 2026 13:26:35 +0000
+Subject: [PATCH 6/6] fixup: move zone_spans_pageblock() into mm/page_alloc.c
+
+On arm64 HUGETLB_PAGE_ORDER comes from asm/pgtable.h, which is not yet
+visible when include/linux/mmzone.h is parsed, so the inline helper added
+by 'mm/page_alloc: convert any movable pageblock on a non-movable
+allocation' fails to compile (asm-offsets.c). Only mm/page_alloc.c uses
+it; define it there. No functional change.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h | 13 -------------
+ mm/page_alloc.c        | 13 +++++++++++++
+ 2 files changed, 13 insertions(+), 13 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 81ad83ff6907..94f9c3ff5416 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1227,19 +1227,6 @@ static inline bool zone_spans_pfn(const struct zone *zone, unsigned long pfn)
+ 	return zone->zone_start_pfn <= pfn && pfn < zone_end_pfn(zone);
+ }
+ 
+-/*
+- * Whether the pageblock holding @pfn lies wholly inside @zone. Zone
+- * spans are not pageblock-aligned, so the edge pageblocks of a zone
+- * can straddle into the next zone; those never change type.
+- */
+-static inline bool zone_spans_pageblock(const struct zone *zone, unsigned long pfn)
+-{
+-	unsigned long start = pageblock_start_pfn(pfn);
+-
+-	return zone->zone_start_pfn <= start &&
+-	       start + pageblock_nr_pages <= zone_end_pfn(zone);
+-}
+-
+ static inline bool zone_is_initialized(const struct zone *zone)
+ {
+ 	return zone->initialized;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index edb69d8a74c7..4f1f3ddf5758 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -731,6 +731,19 @@ static inline struct capture_control *task_capc(struct zone *zone)
+ static void change_pageblock_range(struct page *pageblock_page,
+ 				   int start_order, int migratetype);
+ 
++/*
++ * Whether the pageblock holding @pfn lies wholly inside @zone. Zone
++ * spans are not pageblock-aligned, so the edge pageblocks of a zone
++ * can straddle into the next zone; those never change type.
++ */
++static inline bool zone_spans_pageblock(const struct zone *zone, unsigned long pfn)
++{
++	unsigned long start = pageblock_start_pfn(pfn);
++
++	return zone->zone_start_pfn <= start &&
++	       start + pageblock_nr_pages <= zone_end_pfn(zone);
++}
++
+ static inline bool
+ compaction_capture(struct capture_control *capc, struct page *page,
+ 		   int order, int migratetype)
+-- 
+2.43.0
+

@@ -1,0 +1,37 @@
+=== [13:29:24 up=2s] suite start arm=tfcdefrag-3g scale=1 kernel=7.3.0-kdev-00006-g7befada45d50
+vm.defrag_mode = 1
+=== [13:29:26 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.1126 A_now=0.8158 A_comp=0.8874 unm_pages=66983 scatter=1.32  1G: FREE=1 MOV=0 UNM=2 of 3  po: nm_pages=35559 nm_blocks=81 nm_regions=2 by_label={'Unmovable': 68, 'Reclaimable': 12, 'CMA': 1}
+[probe p0-boot] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061132, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 92384, "fault_ns_p90": 97888, "fault_ns_p99": 110112, "total_ms": 68} hugetlb: 2M 128/128 1G 1/1 (vmstat thp alloc +513 fallback +0)
+[snap p0-after-probe] 2M: U=0.1243 A_now=0.8105 A_comp=0.8757 unm_pages=66794 scatter=1.46  1G: FREE=1 MOV=0 UNM=2 of 3  po: nm_pages=34975 nm_blocks=81 nm_regions=2 by_label={'Unmovable': 68, 'Reclaimable': 12, 'CMA': 1}
+=== [13:29:30 up=9s] phase 1: slab/dentry storm 240s
+[snap p1-slab] 2M: U=0.554 A_now=0.416 A_comp=0.446 unm_pages=185675 scatter=2.35  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=94132 nm_blocks=731 nm_regions=3 by_label={'Reclaimable': 500, 'Unmovable': 170, 'Movable': 60, 'CMA': 1}
+=== [13:33:39 up=258s] phase 2: process churn 300s
+stress-ng: info:  [7112] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [7101] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7105] pthread: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7100] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7102] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7104] pthread: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7103] fork: WARNING: finished prematurely after just 0.50 sec
+compiles: 10846
+[snap p2-proc] 2M: U=0.526 A_now=0.4141 A_comp=0.474 unm_pages=105793 scatter=3.91  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=92637 nm_blocks=718 nm_regions=3 by_label={'Reclaimable': 487, 'Unmovable': 170, 'Movable': 60, 'CMA': 1}
+=== [13:38:41 up=560s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.5234 A_now=0.4147 A_comp=0.4766 unm_pages=106074 scatter=3.88  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=92941 nm_blocks=718 nm_regions=3 by_label={'Reclaimable': 487, 'Unmovable': 170, 'Movable': 60, 'CMA': 1}
+=== [13:40:45 up=684s] phase 4: page-cache churn under memcg pressure 300s
+memcg limit 2063M anon 1856M
+/mnt/host/guest/suite.sh: line 68: 72283 Killed                  fio --name=churn --directory=$WORK/fio --rw=randread --bs=4k --ioengine=psync --direct=0 --numjobs=4 --nrfiles=2048 --filesize=64k --openfiles=128 --file_service_type=random --time_based --runtime=$T --group_reporting --output-format=json --output="$OUT/fio.json" > /dev/null 2>&1
+[snap p4-cache] 2M: U=0.3906 A_now=0.4837 A_comp=0.6094 unm_pages=69183 scatter=4.44  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=38073 nm_blocks=421 nm_regions=3 by_label={'Reclaimable': 249, 'Unmovable': 170, 'Movable': 1, 'CMA': 1}
+=== [13:45:47 up=985s] phase 5: probes before/after compaction
+[probe p5-before] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061128, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 50240, "fault_ns_p90": 51520, "fault_ns_p99": 75328, "total_ms": 26} hugetlb: 2M 128/128 1G 0/1 (vmstat thp alloc +513 fallback +0)
+[snap p5-before] 2M: U=0.3717 A_now=0.4837 A_comp=0.6283 unm_pages=68901 scatter=4.24  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=38068 nm_blocks=421 nm_regions=3 by_label={'Reclaimable': 249, 'Unmovable': 170, 'Movable': 1, 'CMA': 1}
+[probe p5-after-compact] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061128, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 50272, "fault_ns_p90": 56544, "fault_ns_p99": 86240, "total_ms": 26} hugetlb: 2M 128/128 1G 0/1 (vmstat thp alloc +513 fallback +0)
+[snap p5-after-compact] 2M: U=0.3626 A_now=0.6178 A_comp=0.6374 unm_pages=68979 scatter=4.13  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=38062 nm_blocks=438 nm_regions=3 by_label={'Reclaimable': 249, 'Unmovable': 170, 'Movable': 17, 'CMA': 2}
+=== [13:45:49 up=988s] phase 6: attribution
+page_owner: {'Unmovable in Unmovable block': 32717, 'Movable in Movable block': 20809, 'Reclaimable in Reclaimable block': 4373, 'Movable in CMA block': 1867, 'Unmovable in Movable block': 751, 'Unmovable in CMA block': 213}
+extfrag raw lines: 1246
+ stress-ng-dentr-385     [007] d..3.     9.242290: mm_page_alloc_extfrag: page=0000000077a53c6b pfn=0x5f400 alloc_order=3 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=0 fragmenting=0 change_ownership=1
+           <...>-386     [000] d..3.     9.247979: mm_page_alloc_extfrag: page=00000000b913c206 pfn=0xbe800 alloc_order=3 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+ stress-ng-dentr-385     [007] d..3.     9.252641: mm_page_alloc_extfrag: page=000000002a408e72 pfn=0xbe400 alloc_order=3 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+extfrag events: 1246 (top: 595 claim-wholeblock[1<-2] order0;436 claim-wholeblock[2<-1] order0;118 claim-wholeblock[2<-1] order3;)
+=== [13:45:52 up=991s] suite done

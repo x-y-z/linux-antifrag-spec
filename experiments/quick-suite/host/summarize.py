@@ -41,6 +41,8 @@ for arm in arms:
     runs = [r for r in runs if os.path.isdir(os.path.join(r, 'snap'))]
     if not runs: continue
     out.append(f'\n### arm `{arm}` — {len(runs)} run(s): {", ".join(os.path.basename(r) for r in runs)}\n')
+    kt = [open(os.path.join(r, 'kernel.txt')).readline().strip() for r in runs if os.path.exists(os.path.join(r, 'kernel.txt'))]
+    if kt: out.append(f'kernel: `{sorted(set(kt))[0]}`\n')
     out.append('| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |')
     out.append('|---|---|---|---|---|---|---|---|---|')
     for tag in TAGS:
@@ -202,6 +204,11 @@ for arm in arms:
         except Exception: pass
         return bounds
     def events_by_phase(run):
+        # cached next to the raw trace (the raw gz of a steal-heavy run is ~100 MB and is not kept in git)
+        cache = os.path.join(run, 'extfrag_by_phase.json')
+        if os.path.exists(cache):
+            try: return {ph: collections.Counter(c) for ph, c in json.load(open(cache)).items()}
+            except Exception: pass
         p = os.path.join(run, 'extfrag.raw.gz'); bounds = phase_bounds(run)
         if not os.path.exists(p) or not bounds: return None
         cnt = collections.defaultdict(collections.Counter)
@@ -216,6 +223,8 @@ for arm in arms:
                 if t >= b: ph = name.replace('phase ', 'p').replace('suite done', 'end')
             kind = ('claim' if co.group(1) == '1' else 'steal') + ('-partial' if fr.group(1) == '1' else '')
             cnt[ph][kind + (' by non-movable' if am.group(1) in ('0', '2', '3') else ' by movable')] += 1
+        try: json.dump({ph: dict(c) for ph, c in cnt.items()}, open(cache, 'w'), indent=1)
+        except Exception: pass
         return cnt
     ebp = [e for e in (events_by_phase(r) for r in runs) if e]
     if ebp:

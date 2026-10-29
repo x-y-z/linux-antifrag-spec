@@ -1,6 +1,6 @@
 #!/bin/bash
 # Quick unmovable-fragmentation regression suite (findings/05, research/workloads.md §4a).
-#   suite.sh ARM OUTDIR [SCALE]      ARM = base | defrag ; SCALE scales phase durations (default 1)
+#   suite.sh ARM OUTDIR [SCALE]      ARM = [<kernel>][defrag][-<N>g] (defrag anywhere in the name sets vm.defrag_mode=1); SCALE scales phase durations (default 1)
 set -u
 ARM=$1; OUT=$2; SCALE=${3:-1}
 G=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +13,7 @@ say "suite start arm=$ARM scale=$SCALE kernel=$(uname -r)"
 { uname -a; cat /proc/cmdline; sysctl vm.defrag_mode vm.min_free_kbytes vm.extfrag_threshold vm.compaction_proactiveness 2>/dev/null
   cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag; nproc; free -m; } > "$OUT/env.txt"
 case "$ARM" in
-  defrag*) sysctl -w vm.defrag_mode=1 ;;
+  *defrag*) sysctl -w vm.defrag_mode=1 ;;
   *)      sysctl -w vm.defrag_mode=0 ;;
 esac
 sysctl vm.defrag_mode >> "$OUT/env.txt"

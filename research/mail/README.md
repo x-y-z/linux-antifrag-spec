@@ -14,6 +14,9 @@ and `... <file> cm <n>` to print only the commit message of patch mail n.
 
 `*.mbox` files and `patchwork-raw/` were fetched over HTTP from patchew.org and
 patchwork.kernel.org (lore.kernel.org returned HTTP 403 to this host).
+`riel-2026-10-keep-nonmovable-out-of-movable-pageblocks-rfc.mbox` is the full thread of the
+2026-10-06 RFC 0/5 (`t.mbox.gz` from lore.kernel.org, which answered on 2026-10-29); its five
+patches are applied in `experiments/quick-suite/kernels/tfc-oct2026/`.
 `patchwork-raw/gigablocks.{html,txt}` is https://linux-mm.org/GigaBlocks (rev 6,
 2026-10-04), Rik van Riel's design document for the gigablock prototype.
 

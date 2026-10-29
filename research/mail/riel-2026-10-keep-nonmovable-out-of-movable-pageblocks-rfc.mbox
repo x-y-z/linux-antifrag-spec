@@ -1,0 +1,3251 @@
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id EB0F93546FC;
+	Wed,  7 Oct 2026 02:13:30 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339213; cv=none; b=Oj74AT5MACmu9w83DcZC4OH+Vlg4HcriO+yUPEd4V17B+e5z7ARFuI0BKu6I7l3ameQcXGEzXTmQsVg3oQxcV6W6Rfwj5i98uGul5Lfe3mCZ8v1TOGwCKavsD9dWt7wMyWSgMStz9eMxNk8OviopBeGgFG/vibRt4UrRPGchYNo=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339213; c=relaxed/simple;
+	bh=BXEx4IxE9IVAq6iOuwoxPEfuNMjSTFUXAF0CDYIhHVU=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version; b=Rxe5ze5pZ6LGTdVn9vfm5f0tpHhN/zeHAPgd52Nslp8IiW3cjen2ar1TQvDm1lKgTWnSG5iTt6/KjerraKKkYCOCp+BFJ0IxSuEHFpedHAtaRHE02hasbPCb2aAB5t+i0WLtOHXJr4jkpaNjMLPcPTgWMV7Fc5RnsO+N3GlGQ/8=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=URCbctp7; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="URCbctp7"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:References:In-Reply-To:
+	Message-ID:Date:Subject:Cc:To:From:Sender:Reply-To:Content-Type:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=yNjhHTiICdPRSkHBCtEN75cF7naElFR0UE3xeF4iQaA=; b=URCbct
+	p7mmfcqizQvr/cK17TflxjdjyOb0wOoGm4Xfez+dEwA+x0bIRRzcFpw6fRcmG/vagoyK5Z7Lmp6SQ
+	RpF64+w9oc3mO88qQlNk5VbHmKEv5IV/V+gSbxSsSOxEilv5dgdZeF6IA23Q/XuECQziKDqZEUGWk
+	w36mETdkhgqN8hwKcwO3lqnb5XVO7y6ekDOv3qEIC1363UZvKQdAJupOrZXZY8nkcIN5spVeuU+YG
+	mRcVvmNfvpur/h/yQv9eeW4xH6u/LxDbPfOcqtC8W4QGlz1fV8bzaW/NFrcX3UNiBhXOb+1I3eikt
+	Upq4P+elZI2nn/DBOAUUOD9IxMDQ==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9M-0000000B2cT-3wVc;
+	Wed, 07 Oct 2026 02:12:56 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org,
+	Rik van Riel <riel@surriel.com>,
+	stable@vger.kernel.org
+Subject: [RFC PATCH 1/5] mm/page_alloc: count guard pages as free again when their buddy merges
+Date: Tue,  6 Oct 2026 22:12:46 -0400
+Message-ID: <20261007021250.1665929-2-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+In-Reply-To: <20261007021250.1665929-1-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: stable@vger.kernel.org
+List-Id: <stable.vger.kernel.org>
+List-Subscribe: <mailto:stable+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:stable+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+With debug_guardpage_minorder set, expand() turns the unused halves of a
+split into guard pages, which page_del_and_expand() leaves out of the free
+counts. Freeing the allocated half credits only that half, and
+__free_one_page() then merges the guard buddy with clear_page_guard(),
+which no longer touches the counters.
+
+The merged block goes on a free list with the guard pages never counted,
+so NR_FREE_PAGES falls behind the free lists by every guard that merges.
+Before commit e0932b6c1f94 ("mm: page_alloc: consolidate free page
+accounting"), __set_page_guard() and __clear_page_guard() adjusted the
+counts themselves; that commit dropped both adjustments but kept the
+subtraction implicit in expand().
+
+Count the guard pages under the merged block's migratetype when the
+buddy is cleared. account_freepages() skips an isolated block as it does
+for every other free page, and moving the block off the isolated list
+counts it then.
+
+Booting a 16GB VM with debug_pagealloc=on debug_guardpage_minorder=1,
+check the difference in free pages reported between /proc/vmstat
+and /proc/buddyinfo.
+
+At three points (idle, after a read and file-creation load, after
+a second load), check the difference between nr_free_pages and the
+buddyinfo numbers in the normal zone, as a number of pages:
+
+                idle   after load   after second load
+    unpatched   -130        79205               99121
+    patched      -16           45                   0
+
+The small remaining difference seems to be due to the numbers
+not being read at exactly the same time, and is also seen
+without guard pages.
+
+Fixes: e0932b6c1f94 ("mm: page_alloc: consolidate free page accounting")
+Cc: stable@vger.kernel.org
+Assisted-by: LLM
+Signed-off-by: Rik van Riel <riel@surriel.com>
+---
+ mm/page_alloc.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 12fac9084c483..4658af97be010 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -988,10 +988,12 @@ static inline void __free_one_page(struct page *page,
+ 		 * Our buddy is free or it is CONFIG_DEBUG_PAGEALLOC guard page,
+ 		 * merge with it and move up one order.
+ 		 */
+-		if (page_is_guard(buddy))
++		if (page_is_guard(buddy)) {
+ 			clear_page_guard(zone, buddy, order);
+-		else
++			account_freepages(zone, 1 << order, migratetype);
++		} else {
+ 			__del_page_from_free_list(buddy, zone, order, buddy_mt);
++		}
+ 
+ 		if (unlikely(buddy_mt != migratetype)) {
+ 			/*
+-- 
+2.53.0-Meta
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id C4D141A6807
+	for <linux-kernel@vger.kernel.org>; Wed,  7 Oct 2026 02:13:29 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339211; cv=none; b=Rq9t6+LqQBEuLgWJsWohtVCUiab4lMdFeXVrsQIhUca3z/+LorpBo9zGMv1pSET3DweFN0YwnS/v2ItetottzRu6n+VyR69ehdkn/4S/ob2MOuj2Z/NK6Nm0Ggf2VvowDzwt5TUlxzpFqZnFPavTsnFHrILNNddJwxHAfafTKkw=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339211; c=relaxed/simple;
+	bh=bHhALlTCKYC2vOcM2e8c+qT1/Q1dkG21dzXpSanzS38=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version; b=OpCpBE1bF0gz0/UnsmmuXaT/2/1/I1WuUj9tnGC7r1jQ1JsTi0KOjJUC/sOz7Sb+ZAdZ+gHjdHf1B79vBXsZXbeSAgRGoI/ZPGsjfKbdTAjnFDh10kMyoP/f+3/ENBE2Vj9V5xNqamPi/J2JTzMqK5Y6g3jW3PEXjgklubLCCI8=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=kTfrxLUB; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="kTfrxLUB"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:References:In-Reply-To:
+	Message-ID:Date:Subject:Cc:To:From:Sender:Reply-To:Content-Type:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=nKyw0L1oOLHL45ZtO7jJ4XCZaQCX2P7sIOr8B24Tems=; b=kTfrxL
+	UBDwBQEGO9S2TARCSZdV8q9uIuyj2IS1GEUGdjr07LqQ0eZgV2BS/OWiuy/ufx7+njRJ6xCjICpmh
+	8EekvkoHdgHFThrKZlLCLsY48YqvfwwC2l67s2Uhc98fsoZX+5bHvbPFxzPHyxGZjSNR8CvuTtj17
+	HdB+bfL7jKFXmWJA+UmyHvvs/SZgN18U2kL1AXqLmw4vForEmXmzAWtDmxefEfeTKfBdEPOR9pj3G
+	3Ad52lvUJf1MZajtfdgq/OOue/7Xr3A2A/wr9urZ94a140ELUg0iDheK5uk4VeIavOc4zxhrt7h79
+	YrrUEALOnID4Zf0fo6Kou8fjb/KQ==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9N-0000000B2cT-0IZQ;
+	Wed, 07 Oct 2026 02:12:57 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org,
+	Rik van Riel <riel@surriel.com>
+Subject: [RFC PATCH 5/5] mm/page_alloc: claim blocks captured for non-movable use
+Date: Tue,  6 Oct 2026 22:12:50 -0400
+Message-ID: <20261007021250.1665929-6-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+In-Reply-To: <20261007021250.1665929-1-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+compaction_capture() hands any merged block to the compacting task
+with no type change, except it refuses a movable block to a
+non-movable request below pageblock order. A non-movable request
+capturing a whole movable block leaves non-movable content in a
+movable-typed block.
+
+Make a non-movable capture claim a movable block: convert it to
+the request. A partial block cannot be retyped, so the refusal
+below pageblock order stays; reaching the conversion means a
+whole block. A movable capture steals: it takes the pages and
+leaves the type alone.
+
+Assisted-by: LLM
+Signed-off-by: Rik van Riel <riel@surriel.com>
+---
+ mm/page_alloc.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 16d3594d913a0..edb69d8a74c73 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -728,6 +728,9 @@ static inline struct capture_control *task_capc(struct zone *zone)
+ 		capc->zone == zone ? capc : NULL;
+ }
+ 
++static void change_pageblock_range(struct page *pageblock_page,
++				   int start_order, int migratetype);
++
+ static inline bool
+ compaction_capture(struct capture_control *capc, struct page *page,
+ 		   int order, int migratetype)
+@@ -751,6 +754,19 @@ compaction_capture(struct capture_control *capc, struct page *page,
+ 	    capc->migratetype != MIGRATE_MOVABLE)
+ 		return false;
+ 
++	/*
++	 * A non-movable capture claims a movable block: convert it to
++	 * the request. A movable capture steals: take the pages and
++	 * leave the type alone. Partial movable blocks returned above,
++	 * so reaching here means a whole block.
++	 */
++	if (capc->migratetype != MIGRATE_MOVABLE &&
++	    migratetype == MIGRATE_MOVABLE) {
++		change_pageblock_range(page, order, capc->migratetype);
++		/* Converted whole, so no fragmentation to report below. */
++		migratetype = capc->migratetype;
++	}
++
+ 	if (migratetype != capc->migratetype)
+ 		trace_mm_page_alloc_extfrag(page, capc->order, order,
+ 					    capc->migratetype, migratetype);
+-- 
+2.53.0-Meta
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 4005E27603F
+	for <linux-kernel@vger.kernel.org>; Wed,  7 Oct 2026 02:13:28 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339210; cv=none; b=ew9qmkheAM0oIzZ308vjB7wReb/qGiDzx1xVtQg4Ja4zroKRK/E3S7/jOFcclzg7RoRJxgHxMfa+CIUBn/58qOemzde21A4XMSoJmE3duD53sCKiOOS2+PF0Aq43gMb7DRZhbEnIYnmZ+KDr1GKNd1LSU++Nf0DjPYKsuI1SVv8=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339210; c=relaxed/simple;
+	bh=db8TQirFGatoMQfe1FeVHj3iYoy6wI07TN8MmVIlgQ4=;
+	h=From:To:Cc:Subject:Date:Message-ID:MIME-Version; b=mqTcjd0zRhH1kPE0rVauPASLyniH4cZK/h2A+LnrtNiZCpH+ySgoTuBKEFm7jk4Ky5nvF7y5fzQvaIC/JqXJlTFTtFd8HSU3eSZ6XH/Hzb0sMyGqrxReO9d9MVdnDFC9IDwrB0l5G/r5MujhCk47TGL8GOuhUemADfbg0QsTa+A=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=WaXcFB+f; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="WaXcFB+f"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:Message-ID:Date:Subject:Cc
+	:To:From:Sender:Reply-To:Content-Type:Content-ID:Content-Description:
+	Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc:Resent-Message-ID:
+	In-Reply-To:References; bh=0wKg5+CnFc66UiMVgZhWFbiztro7R5LMhQ/aoV5NIl4=; b=Wa
+	XcFB+fjj7yO+Bt2Kujy8WyZGnMJfSjlEDry/UaGKO6NAwf/yYqPxBsXK9PF2X0hB/3Qk4K8tKV+2b
+	Py8tGGmMWjPIcndQecjrneE1hu6E2STthiZaFrz/B3jEuf3a0w1HDd8o5RS4xoRqQDHWV/xKUjr2i
+	OLhIR/Q7MZgkTSH0DvxR1b3LkPH3hkPIHg/Bozr63bWDaD6tP7CXfiGN+prr02ElBg+V60L7oI/7I
+	GZfPCUwE7KJnd47PAg5w30YPoiAxCeoXH4Vzhz8sBi3Zzl9tgZ8EihGWLBCdiGlPkBjKpMbfs5UAT
+	CXvUar4nlOoKafAqBZezHV6fX33CUplg==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9M-0000000B2cT-3kLi;
+	Wed, 07 Oct 2026 02:12:56 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org
+Subject: [RFC PATCH 0/5] mm/page_alloc: keep non-movable pages out of movable pageblocks for THP
+Date: Tue,  6 Oct 2026 22:12:45 -0400
+Message-ID: <20261007021250.1665929-1-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+Last week I posted the first prototype of the reworked gigablock
+page allocation code, which uses the per-migrate_type free lists
+in the zone as its fast path:
+
+https://lore.kernel.org/lkml/20261004013657.03a63c4c@fangorn/
+
+Zi Yan took a look, and pointed out that the first patches in
+the series might help with THP allocation. Testing showed he
+is right.
+
+Having this code be useful by itself changes the gigablock
+merge plan. It can now be done in stages:
+1) Pageblock claiming fixes & improvements, which show a
+   modest improvement in THP allocation. This is the only
+   code in the fast path.
+2) Page compaction, evacuation, and free list threshold changes,
+   which can really help concentrate non-movable allocations in
+   non-movable typed pageblocks, hopefully making compaction and
+   THP allocation noticeably more reliable.
+3) The actual gigablock targeting. This is also a slow path,
+   like compaction and evacuation.
+
+This first series addresses pageblock claiming and stealing
+policies. Current page allocation policies cause the THP allocation
+success rate to collapse under sustained non-movable demand.
+
+A single non-movable page in a movable-type page block prevents
+that page block from being used for a THP, but it does not
+prevent kcompactd from spending time on that block.
+
+Three paths mix unmovable pages into movable-typed blocks.
+try_to_claim_block() converts a movable block for a non-movable
+allocation only when half its pages are free or compatible.
+__rmqueue_steal() takes pages without converting at all, and a
+bulk batch that steals once never reaches the claim path again.
+
+compaction_capture() hands a merged movable block to a
+non-movable request with no type change.
+
+Patches 1-2 are standalone accounting fixes: guard pages return
+to the counts when their buddy merges, and a merged buddy's
+pages move to the merged type in the free page accounting.
+
+Patches 3-5 make the pageblock migrate type follow the content:
+convert any movable block on a non-movable claim, skip movable
+blocks on non-movable steals, and claim movable blocks fully taken
+by non-movable compaction capture.
+
+Pageblocks that straddle zones cannot safely change type,
+since the allocator may have locked the "wrong" zone. Those
+blocks are left alone.
+
+The series is preventive: it keeps new placements to their own
+type and stops polluting movable block. The next step, for
+another series, will be to evacuate movable content from
+pageblocks stolen by non-movable allocations, in order to
+concentrate kernel allocations in fewer pageblocks.
+
+Measured on 64GB 8-vCPU KVM guests, THP=always, defrag=always,
+khugepaged collapse off, 8GB virtio swap. The guest boots into
+a fragmented base: a 10GB mlocked block flood, 36GB of aged
+anonymous memory, and background unmovable allocations.
+
+Then 8 rounds of type-pressure buildup. Each round drains
+high-order free memory with a large NOHUGEPAGE touch, adds 550
+pagetable-heavy processes plus 200000 slab files as unmovable
+demand, and ends with a fixed 2GB 8-thread THP probe that stays
+mapped while success is measured. The bursts persist across
+rounds while the drain shrinks by ~2.75GB each round, so each
+round's demand faces less free memory.
+
+Measured is the thp_fault_alloc success rate, across
+4 runs of 8 rounds each.
+
+                                   patched        base
+rounds with <50% success            7/31         16/31
+THP alloc success rate @r4       74% (47-98)  42% (25-67)
+blocks with unmovable pages @r8     43-154     1674-2131
+
+Two rounds died due to swap exhaustion, and are not counted.
+
+Pageblocks with unmovable pages were counted by checking
+/proc/kpageflags after each round. The total amount of
+unmovable pages is similar with and without the series,
+they just get packed into fewer pageblocks.
+
+Converting taken blocks and refusing fallback steals packs
+unmovable pages into converted blocks, leaving clean movable
+victims for the scanners: a round-2 probe on the series
+kernel compacts 690 of 697 attempts at 92.6% THP where the
+base compacts 47 of 376 at 4.7%.
+
+This series is broken out of the 1GB gigablock prototype work:
+
+ include/linux/mmzone.h |  13 +++++
+ mm/page_alloc.c        | 117 +++++++++++++++++++++++++++++++------------------
+ 2 files changed, 88 insertions(+), 42 deletions(-)
+
+base-commit: 67f0943b394d9
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id EB187357D19
+	for <linux-kernel@vger.kernel.org>; Wed,  7 Oct 2026 02:13:30 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339212; cv=none; b=jJBOWWkTVSyJfXpwjYjp8lLW0WpHGvzgKh9g7KRxJV4AcAxXfT2H2wpWCHWY8Lnj0Jd1LgYYt1XfuGAEHbZcWD77L76r4izKZJB1NCJGhJYwTz66rsvqTj7hRHlH9TNqZZX4AGLf6jZ2j1WziRQdyzvEz2obQi8mww/R7LuWG08=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339212; c=relaxed/simple;
+	bh=J5qplktwcR8rP2nlvx/tEAk05s2ocebs9O9HNBcdsLg=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version; b=Omi+oIsulbPqWuSEOSf7/CxAUAQSpWrP4tAc28+Vi/Z0on4cGocHZZ/iT3+csIA4ygJ0uK83UAuUHpZyfAfm45jI/b+573dAQEPKM05q7ICV1nKUIxqhwfOd504oM7yJENbQkTRGa2P/XC5YP8Cwf26tFo61WpLaHAwwBCBW630=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=kd5fSFl1; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="kd5fSFl1"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:References:In-Reply-To:
+	Message-ID:Date:Subject:Cc:To:From:Sender:Reply-To:Content-Type:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=zf956o7Xb3ZAc7snjXqwGB/wRoNyeXb3dU6QTOPLSKg=; b=kd5fSF
+	l1Et4fuw0fA/NTiBHcgmHsADezDrKr41HJkv4gh4mFoTJaNVite5V94t24F00jvCE2bOUCrs7BDMV
+	qvdJt1HTbg58GOIvpC4j+CfpLTCg+uBbAvFYcT/O51TEaV/1UPEqHQ5qYdcTznuTTFAqFe6WYPN1M
+	dyjStLuG1fGrtrULibk6ffePjNy9DSnxdUOsrO9fPvIGyfChZr1HfaThA/+C92rUiiOKeoyovp6lf
+	9rP1wre5v0LanRQA4zwjyHPueBhS549qRt61dZaw5r7IIODlfa28gmukedY64P80IA2reU008BUbK
+	tVsaTISFiH1kj8CBIUqObIgBEi1A==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9M-0000000B2cT-45iF;
+	Wed, 07 Oct 2026 02:12:56 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org,
+	Rik van Riel <riel@surriel.com>
+Subject: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages under the merged type
+Date: Tue,  6 Oct 2026 22:12:47 -0400
+Message-ID: <20261007021250.1665929-3-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+In-Reply-To: <20261007021250.1665929-1-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+__free_one_page() merges a freed page with a free buddy of another
+mergeable type at pageblock order and above, and retypes the buddy to
+match. The buddy's pages stay counted under the old type: nothing moves
+them to the merged type in the free counts.
+
+That is unobservable today. NR_FREE_PAGES does not separate types, so the
+missing move nets to zero there.  Any future per-type free count would
+undercount on a merge from the other side, and allocating the merged
+run later could wrap it.
+
+Move the buddy's pages to the merged type in the count too.
+
+Assisted-by: LLM
+Signed-off-by: Rik van Riel <riel@surriel.com>
+---
+ mm/page_alloc.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 4658af97be010..ae38e25971559 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -993,6 +993,11 @@ static inline void __free_one_page(struct page *page,
+ 			account_freepages(zone, 1 << order, migratetype);
+ 		} else {
+ 			__del_page_from_free_list(buddy, zone, order, buddy_mt);
++			/* The buddy's free pages join the merged block's type. */
++			if (unlikely(buddy_mt != migratetype)) {
++				account_freepages(zone, -(1 << order), buddy_mt);
++				account_freepages(zone, 1 << order, migratetype);
++			}
+ 		}
+ 
+ 		if (unlikely(buddy_mt != migratetype)) {
+-- 
+2.53.0-Meta
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id EB069327C13
+	for <linux-kernel@vger.kernel.org>; Wed,  7 Oct 2026 02:13:30 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339212; cv=none; b=JbIY6EZt1k87DByiDWxvqh1vWylEVsn0vykaYKtYQr9Q8CRLHUDbyWpKRlm+nmrV3HWEWDo5v5x9hp02af0bHuw1q8xGeHQjzYF1VG9nKoCkPjNpvNhL7VBrV+iXSFwJnForPp11PYCuGPsdKjMQSU75cz3Mq3iXDmzIFR+j6nw=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339212; c=relaxed/simple;
+	bh=Pu+Lv6s6Et7pTw2TuYp8EJ3mLuLRHtRylvCfwrNQ23g=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version; b=kLpvjkPp89qRwMHjJj84ZLZhu36woBepIJjpiPzp0Zz5FuOhzUWLKJyw8PgFOWeTl9yFllpxV+W8an+yXqqNercLD7TYk7azgxh7sPjZFjbUWnpl1oxbRSL/LuV2HDE3iEOv+SUNGa/NxKEvDt9FAKWRH+2w5pRRI4+Vfc1i/yA=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=IslIgaQs; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="IslIgaQs"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:References:In-Reply-To:
+	Message-ID:Date:Subject:Cc:To:From:Sender:Reply-To:Content-Type:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=7tBfzHXIi89MaBvjTTf42y7BMLPv9LoC3Ff1kliJK8g=; b=IslIga
+	Qs+odbzFKPcR0fw6DynpsbDDgD53St9fs6UBBaCmucilpEpIZ1ak/9mYAUPXiqcbbXCBLYZcnpm6Z
+	j8kpvio7JYY+avHxEfTdRHCxtkGtBFi4gj4UOd6d2PAqR9drKptzTfnAiJGKiaXdPFckOHPivTAEJ
+	hstKxOT41kcQFEd765WC7rrgpX3YAUyTnZ/ab+BQxpWB+s5KrJkjDI6uda3/xxi05d+29qI2qydEl
+	eZAOBSGuehmyiujY+FhL5D9ZIC8DrqQj9xKC89DOiMFsTCVxb29tgGkSHFtATvkmbZX7Bt3jvGBs6
+	H6qVaIdS+m4kT7h+Ao179RopBJvA==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9N-0000000B2cT-0AnC;
+	Wed, 07 Oct 2026 02:12:57 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org,
+	Rik van Riel <riel@surriel.com>
+Subject: [RFC PATCH 4/5] mm/page_alloc: skip movable blocks during non-movable steals
+Date: Tue,  6 Oct 2026 22:12:49 -0400
+Message-ID: <20261007021250.1665929-5-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+In-Reply-To: <20261007021250.1665929-1-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+__rmqueue_steal() hands a non-movable allocation pages from a
+movable pageblock and leaves the block's type alone. Those pages
+can never migrate, so the block reads movable to compaction while
+holding content compaction cannot move. On a 3 GB guest running
+ls -lR / and a 2.4 GB block device read against a fragmenter, a
+temporary counter found 2654, 5341 and 5272 such allocations in
+three boots.
+
+__rmqueue_claim() runs first and would convert the block, but
+rmqueue_bulk() remembers the mode across its batch. Prevent
+those allocations from placing non-movable pages inside
+movable pageblocks by refusing __rmqueue_steal() for non-movable
+allocations in movable pageblocks.
+
+Movable is last in fallbacks[] for both non-movable types, so
+only a larger order is left to try; failing that, the steal
+returns NULL and the allocation will loop around to a claim,
+another zone, or reclaim.
+
+Keep the steal where mobility grouping is disabled, or where
+the block straddles a zone edge. A block that straddles zones
+cannot be claimed, because the allocator only holds the lock
+for one zone, which leaves stealing as the alloc path there.
+
+Movable allocations can steal, because kcompactd can always
+move those pages out of non-movable blocks later.
+
+Over three boots allocstall_normal runs 48 to 129 against 32 to
+134 on the base, and compact_stall 324 to 415 against 288 to 387.
+Neither direct reclaim nor compaction stalls rise beyond
+run-to-run spread.
+
+Assisted-by: LLM
+Signed-off-by: Rik van Riel <riel@surriel.com>
+---
+ mm/page_alloc.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 9f1520506ae1d..16d3594d913a0 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2423,8 +2423,10 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ }
+ 
+ /*
+- * Try to steal a single page from some fallback migratetype. Leave the rest of
+- * the block as its current migratetype, potentially causing fragmentation.
++ * Try to steal one page from a fallback type, leaving the rest of the block
++ * unchanged and possibly fragmented. A non-movable allocation must not steal
++ * from a movable block: without converting its type, the steal would leave
++ * non-movable content under a movable type.
+  */
+ static __always_inline struct page *
+ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+@@ -2444,6 +2446,19 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 			continue;
+ 
+ 		page = get_page_from_free_area(area, fallback_mt);
++
++		/*
++		 * Do not allow non-movable allocations in movable
++		 * pageblocks; that could break compaction.
++		 * Non-movable allocations should claim pageblocks, instead.
++		 */
++		if (!is_migrate_movable(start_migratetype) &&
++		    is_migrate_movable(fallback_mt) &&
++		    !page_group_by_mobility_disabled &&
++		    zone_spans_pageblock(zone, page_to_pfn(page))) {
++			continue;
++		}
++
+ 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
+ 		trace_mm_page_alloc_extfrag(page, order, current_order,
+ 					    start_migratetype, fallback_mt);
+-- 
+2.53.0-Meta
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id EB22C358381
+	for <linux-kernel@vger.kernel.org>; Wed,  7 Oct 2026 02:13:30 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791339213; cv=none; b=E/8AuL61B58CnnsvVchcPxXf7D4ai5vwAfvnzPGomWks7t0GwOLf+2dpu23HDkHgd+oeyV6/Anyf24YQ270NT/N5eeqci6xlYdygSoc++x8WZVOswKm0L2x0A4iS2AS+8+DQqy9uIoZIRVZBJKd4K/QSWEBuBEmpCljgBd6GCk4=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791339213; c=relaxed/simple;
+	bh=7sRNFc6H+Zd1SDkl9mveV0pJDk0qiweVHehAF6jOK0U=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 MIME-Version; b=jRRQucrEzjqtfCP3gOtDRfpzCzTJOcu0BAZlRbZeqOlQz8QozJABZ/mV2nyOyR2/dJ7F7PBpclTTrji+p3lWYSbRoI+WunsgDrIbaF307AmVAcqfl32RmPnJf88MQvMIpMihegmwMsEIPUNGAbyCxuDpbGPnuR6QaABD0AknV+E=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=ihoaRL/n; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="ihoaRL/n"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=Content-Transfer-Encoding:MIME-Version:References:In-Reply-To:
+	Message-ID:Date:Subject:Cc:To:From:Sender:Reply-To:Content-Type:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=KKwgm8GYqC75llmIOjDyRDwXwz0fzp2oGMn97550NgY=; b=ihoaRL
+	/nvNDCZIENCIKpJn4IOmYiiebYNBOHhRtpChwA46ZrSrYqXSBV3fJDmXg34NghbGsem1rHoACfzQG
+	DOoKdkNXOLEj6+AUnRR3IIPs8+X4iYCB8an9HO1iMWEZprooieQsvNteP7EeAK4RED/oTjERwAjUK
+	srktbb+uAFAQfsdPySsbyeAZMZmmIyx7HutjWmIX1NSiNRsoC6AfwM2s+Gdl71+6RwkBtM9u9I7Wk
+	WHSPnHJjQTHBkZ1+1BMBSfEmpVzs9H4gbqx3+aqqhQbwRee1bCdTqaYPbue8iEF0LgfmT7k08Cpnj
+	jzQ1sf+Hi65KiIXtEe+EZJpZP8Yw==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219] (helo=fangorn.surriel.com)
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xEH9N-0000000B2cT-02Yo;
+	Wed, 07 Oct 2026 02:12:57 +0000
+From: Rik van Riel <riel@surriel.com>
+To: linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Johannes Weiner <hannes@cmpxchg.org>,
+	Zi Yan <ziy@nvidia.com>,
+	Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>,
+	Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>,
+	linux-mm@kvack.org,
+	Rik van Riel <riel@surriel.com>
+Subject: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on a non-movable allocation
+Date: Tue,  6 Oct 2026 22:12:48 -0400
+Message-ID: <20261007021250.1665929-4-riel@surriel.com>
+X-Mailer: git-send-email 2.55.0
+In-Reply-To: <20261007021250.1665929-1-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Transfer-Encoding: 8bit
+
+try_to_claim_block() converts a movable pageblock for a non-movable
+allocation only when half its pages are free or compatible.
+Otherwise the steal path takes pages without converting, and
+non-movable content sits in a block still typed movable.
+
+Convert a movable block on any non-movable claim, however few of
+its pages are free, so the block's type matches the allocation it
+serves.
+
+When other pages in the block are freed later, they end up on the
+non-movable free lists, directing more non-movable allocations to
+the already non-movable page blocks.
+
+Converting a non-movable pageblock to movable is made stricter:
+a movable claim takes a non-movable block only when every page
+is free or movable.
+
+Blocks straddling a zone edge are never claimed;
+zone_spans_pageblock() tests for a block wholly inside its zone.
+
+Assisted-by: LLM
+Signed-off-by: Rik van Riel <riel@surriel.com>
+---
+ include/linux/mmzone.h | 13 ++++++++
+ mm/page_alloc.c        | 71 ++++++++++++++++++++----------------------
+ 2 files changed, 46 insertions(+), 38 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 94f9c3ff54160..81ad83ff69073 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1227,6 +1227,19 @@ static inline bool zone_spans_pfn(const struct zone *zone, unsigned long pfn)
+ 	return zone->zone_start_pfn <= pfn && pfn < zone_end_pfn(zone);
+ }
+ 
++/*
++ * Whether the pageblock holding @pfn lies wholly inside @zone. Zone
++ * spans are not pageblock-aligned, so the edge pageblocks of a zone
++ * can straddle into the next zone; those never change type.
++ */
++static inline bool zone_spans_pageblock(const struct zone *zone, unsigned long pfn)
++{
++	unsigned long start = pageblock_start_pfn(pfn);
++
++	return zone->zone_start_pfn <= start &&
++	       start + pageblock_nr_pages <= zone_end_pfn(zone);
++}
++
+ static inline bool zone_is_initialized(const struct zone *zone)
+ {
+ 	return zone->initialized;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index ae38e25971559..9f1520506ae1d 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2295,18 +2295,39 @@ find_suitable_fallback(struct free_area *area, unsigned int order,
+ }
+ 
+ /*
+- * This function implements actual block claiming behaviour. If order is large
+- * enough, we can claim the whole pageblock for the requested migratetype. If
+- * not, we check the pageblock for constituent pages; if at least half of the
+- * pages are free or compatible, we can still claim the whole block, so pages
+- * freed in the future will be put on the correct free list.
++ * Whether to retype a partly used block. A block wholly inside its zone
++ * takes the allocation's type, so no non-movable page sits in a
++ * movable-typed block; a straddling block is never retyped.
+  */
++static bool should_claim_used_block(struct zone *zone, unsigned long start_pfn,
++				    int start_type, int block_type,
++				    int free_pages, int movable_pages)
++{
++	if (!zone_spans_pageblock(zone, start_pfn))
++		return false;
++
++	if (page_group_by_mobility_disabled)
++		return true;
++
++	/* Convert to movable only if no non-movable pages are present. */
++	if (is_migrate_movable(start_type))
++		return free_pages + movable_pages == pageblock_nr_pages;
++
++	/* Non-movable pages break compaction; claim as non-movable */
++	if (is_migrate_movable(block_type))
++		return true;
++
++	/* Unmovable or reclaimable claiming from the other. */
++	return free_pages >= (1 << (pageblock_order - 1));
++}
++
++/* Convert the block so later frees use the allocation's migratetype. */
+ static struct page *
+ try_to_claim_block(struct zone *zone, struct page *page,
+ 		   int current_order, int order, int start_type,
+ 		   int block_type, unsigned int alloc_flags)
+ {
+-	int free_pages, movable_pages, alike_pages;
++	int free_pages, movable_pages;
+ 	unsigned long start_pfn;
+ 
+ 	/* Take ownership for orders >= pageblock_order */
+@@ -2333,39 +2354,13 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 				       &movable_pages))
+ 		return NULL;
+ 
+-	/*
+-	 * Determine how many pages are compatible with our allocation.
+-	 * For movable allocation, it's the number of movable pages which
+-	 * we just obtained. For other types it's a bit more tricky.
+-	 */
+-	if (start_type == MIGRATE_MOVABLE) {
+-		alike_pages = movable_pages;
+-	} else {
+-		/*
+-		 * If we are falling back a RECLAIMABLE or UNMOVABLE allocation
+-		 * to MOVABLE pageblock, consider all non-movable pages as
+-		 * compatible. If it's UNMOVABLE falling back to RECLAIMABLE or
+-		 * vice versa, be conservative since we can't distinguish the
+-		 * exact migratetype of non-movable pages.
+-		 */
+-		if (block_type == MIGRATE_MOVABLE)
+-			alike_pages = pageblock_nr_pages
+-						- (free_pages + movable_pages);
+-		else
+-			alike_pages = 0;
+-	}
+-	/*
+-	 * If a sufficient number of pages in the block are either free or of
+-	 * compatible migratability as our allocation, claim the whole block.
+-	 */
+-	if (free_pages + alike_pages >= (1 << (pageblock_order-1)) ||
+-			page_group_by_mobility_disabled) {
+-		__move_freepages_block(zone, start_pfn, block_type, start_type);
+-		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
+-		return __rmqueue_smallest(zone, order, start_type);
+-	}
++	if (!should_claim_used_block(zone, start_pfn, start_type, block_type,
++				     free_pages, movable_pages))
++		return NULL;
+ 
+-	return NULL;
++	__move_freepages_block(zone, start_pfn, block_type, start_type);
++	set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
++	return __rmqueue_smallest(zone, order, start_type);
+ }
+ 
+ /*
+-- 
+2.53.0-Meta
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from mgamail.intel.com (mgamail.intel.com [192.198.163.16])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 716FF19DF6A;
+	Sat, 10 Oct 2026 15:50:47 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=192.198.163.16
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791647451; cv=none; b=dTIr9tyB97xGRa/sWtOW8IkL+YbMEBE/cHJNfknlkylbZfhwZ0qAAKuegMGzClUiYbwAS6MQrETzoomLMKBe2mt/T3vI1554ThqoSP9gKR45NbmFyJi7lPm/k357r2GESdTTyeX9KNsDsjLgw8MKSA3YzMb5tyYVBFJjhzDt06s=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791647451; c=relaxed/simple;
+	bh=nevj+sDEz0p5goBQsD7JHc1XWG/qRy1oRXhZ6oT9PzM=;
+	h=Date:From:To:Cc:Subject:Message-ID:References:MIME-Version:
+	 Content-Type:Content-Disposition:In-Reply-To; b=jyrvM+Kz1xvZJ+TzVr2rdtzaw9VayIE859ccvWlv8S54IH1VMZN7QtCOz0czkT1kwpNTkj3PWO2Hky6pqvYHbXmBrJYfb6zyMCSFMiHrRJu1schhhLlxSX45pSqwYMT/1Y+Vnp+ZN9CgzD5nOKhpL1KRiRIBG14F/A1Y5Cgsa80=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=intel.com; spf=pass smtp.mailfrom=intel.com; dkim=pass (2048-bit key) header.d=intel.com header.i=@intel.com header.b=fsE4qiqM; arc=none smtp.client-ip=192.198.163.16
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=intel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=intel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=intel.com header.i=@intel.com header.b="fsE4qiqM"
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple;
+  d=intel.com; i=@intel.com; q=dns/txt; s=Intel;
+  t=1791647448; x=1823183448;
+  h=date:from:to:cc:subject:message-id:references:
+   mime-version:in-reply-to;
+  bh=nevj+sDEz0p5goBQsD7JHc1XWG/qRy1oRXhZ6oT9PzM=;
+  b=fsE4qiqMccMawcQLVeQa3QxcRTniX7f2CUnT59T5JJwM65zHkhKP1rWk
+   z5QQTtKq3Zbva571OJFgvdJLhTxEVVSIDHTrH6qSiVD8q+SZ+eQSIWkst
+   irKol4riDgV11CIBL2+1PzLOqTfgsSB16yuogEX4kHINJcaoj5m6FJSA1
+   90mE+eOeNnn3kiogPdqJu377WEyAjgHXD0jpC9dsymRowJvukYMZ2S8hs
+   l+8f11fFy/h/X4NKup9iCXSTLUiYhZjldUV8BL0vs2B0R5her2WwQlp6U
+   9a4D+46v0oboo58uTFBS9Xu7Y4TXOnx6jOiKC4J4L+Azvyp6SqhgNLuio
+   g==;
+X-CSE-ConnectionGUID: AG0lOanuQZucEIRb7gQQJg==
+X-CSE-MsgGUID: HeE25md9T/etWZ4ViuKs2g==
+X-IronPort-AV: E=McAfee;i="6800,10657,11931"; a="428067"
+X-IronPort-AV: E=Sophos;i="6.27,150,1787036400"; 
+   d="scan'208";a="428067"
+Received: from orviesa005.jf.intel.com ([10.64.159.145])
+  by fmvoesa110.fm.intel.com with ESMTP/TLS/ECDHE-RSA-AES256-GCM-SHA384; 10 Oct 2026 08:50:47 -0700
+X-CSE-ConnectionGUID: fu+59eeVSfepHp2XwHVlXA==
+X-CSE-MsgGUID: hMnnbOjlR8ClA3wYq+0xDA==
+X-ExtLoop1: 1
+X-IronPort-AV: E=Sophos;i="6.27,150,1787036400"; 
+   d="scan'208";a="510155"
+Received: from lkp-server01.sh.intel.com (HELO 0caa9d2d175c) ([10.239.97.150])
+  by orviesa005.jf.intel.com with ESMTP; 10 Oct 2026 08:50:45 -0700
+Received: from kbuild by 0caa9d2d175c with local (Exim 4.98.2)
+	(envelope-from <lkp@intel.com>)
+	id 1xFZLO-000000009tE-46XU;
+	Sat, 10 Oct 2026 15:50:42 +0000
+Date: Sat, 10 Oct 2026 23:49:54 +0800
+From: kernel test robot <lkp@intel.com>
+To: Rik van Riel <riel@surriel.com>
+Cc: llvm@lists.linux.dev, oe-kbuild-all@lists.linux.dev
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on
+ a non-movable allocation
+Message-ID: <202610102333.1wHL7KPQ-lkp@intel.com>
+References: <20261007021250.1665929-4-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: llvm@lists.linux.dev
+List-Id: <llvm.lists.linux.dev>
+List-Subscribe: <mailto:llvm+subscribe@lists.linux.dev>
+List-Unsubscribe: <mailto:llvm+unsubscribe@lists.linux.dev>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+In-Reply-To: <20261007021250.1665929-4-riel@surriel.com>
+
+Hi Rik,
+
+[This is a private test report for your RFC patch.]
+kernel test robot noticed the following build errors:
+
+[auto build test ERROR on 67f0943b394d920b6c142aad8c6af94340342ae7]
+
+url:    https://github.com/intel-lab-lkp/linux/commits/Rik-van-Riel/mm-page_alloc-count-guard-pages-as-free-again-when-their-buddy-merges/20261006-221246
+base:   67f0943b394d920b6c142aad8c6af94340342ae7
+patch link:    https://lore.kernel.org/r/20261007021250.1665929-4-riel%40surriel.com
+patch subject: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on a non-movable allocation
+config: riscv-allyesconfig (https://download.01.org/0day-ci/archive/20261010/202610102333.1wHL7KPQ-lkp@intel.com/config)
+compiler: clang version 24.0.0git (https://github.com/llvm/llvm-project 51b433b4f56c531c0d95ba15e1a15e06c399d552)
+reproduce (this is a W=1 build): (https://download.01.org/0day-ci/archive/20261010/202610102333.1wHL7KPQ-lkp@intel.com/reproduce)
+
+If you fix the issue in a separate patch/commit (i.e. not just a new version of
+the same patch/commit), kindly add following tags
+| Reported-by: kernel test robot <lkp@intel.com>
+| Closes: https://lore.kernel.org/oe-kbuild-all/202610102333.1wHL7KPQ-lkp@intel.com/
+
+All errors (new ones prefixed by >>):
+
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'PMD_SHIFT'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+   include/linux/mmzone.h:1240:17: error: use of undeclared identifier 'PMD_SHIFT'
+    1240 |                start + pageblock_nr_pages <= zone_end_pfn(zone);
+         |                        ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:8:
+   In file included from include/linux/gfp.h:7:
+   include/linux/mmzone.h:1240:17: error: use of undeclared identifier 'PMD_SHIFT'
+    1240 |                start + pageblock_nr_pages <= zone_end_pfn(zone);
+         |                        ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:60:46: note: expanded from macro 'pageblock_order'
+      60 | #define pageblock_order         MIN_T(unsigned int, HUGETLB_PAGE_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~~~~
+   arch/riscv/include/asm/page.h:20:34: note: expanded from macro 'HUGETLB_PAGE_ORDER'
+      20 | #define HUGETLB_PAGE_ORDER      (HPAGE_SHIFT - PAGE_SHIFT)
+         |                                  ^~~~~~~~~~~
+   arch/riscv/include/asm/page.h:17:22: note: expanded from macro 'HPAGE_SHIFT'
+      17 | #define HPAGE_SHIFT             PMD_SHIFT
+         |                                 ^~~~~~~~~
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:36:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:98:11: warning: array index 3 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      98 |                 return (set->sig[3] | set->sig[2] |
+         |                         ^        ~
+   include/uapi/asm-generic/signal.h:62:2: note: array 'sig' declared here
+      62 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:36:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:98:25: warning: array index 2 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      98 |                 return (set->sig[3] | set->sig[2] |
+         |                                       ^        ~
+   include/uapi/asm-generic/signal.h:62:2: note: array 'sig' declared here
+      62 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:36:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:99:4: warning: array index 1 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      99 |                         set->sig[1] | set->sig[0]) == 0;
+         |                         ^        ~
+   include/uapi/asm-generic/signal.h:62:2: note: array 'sig' declared here
+      62 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:36:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:101:11: warning: array index 1 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+     101 |                 return (set->sig[1] | set->sig[0]) == 0;
+         |                         ^        ~
+   include/uapi/asm-generic/signal.h:62:2: note: array 'sig' declared here
+      62 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/riscv/kernel/asm-offsets.c:9:
+   In file included from include/linux/mm.h:36:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:114:11: warning: array index 3 is past the end of the array (that has type 'const unsigned long[1]') [-Warray-bounds]
+     114 |                 return  (set1->sig[3] == set2->sig[3]) &&
+         |                          ^         ~
+
+
+vim +/PMD_SHIFT +1237 include/linux/mmzone.h
+
+  1229	
+  1230	/*
+  1231	 * Whether the pageblock holding @pfn lies wholly inside @zone. Zone
+  1232	 * spans are not pageblock-aligned, so the edge pageblocks of a zone
+  1233	 * can straddle into the next zone; those never change type.
+  1234	 */
+  1235	static inline bool zone_spans_pageblock(const struct zone *zone, unsigned long pfn)
+  1236	{
+> 1237		unsigned long start = pageblock_start_pfn(pfn);
+  1238	
+  1239		return zone->zone_start_pfn <= start &&
+  1240		       start + pageblock_nr_pages <= zone_end_pfn(zone);
+  1241	}
+  1242	
+
+--
+0-DAY CI Kernel Test Service
+https://github.com/intel/lkp-tests/wiki
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from mgamail.intel.com (mgamail.intel.com [192.198.163.11])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 9148713A258;
+	Sat, 10 Oct 2026 17:14:52 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=192.198.163.11
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791652494; cv=none; b=S+IumixpbHIuUtDZCPc4jQCfMMVEiaH1IXezIi1ogWbjTTZTnPsUUkoOydbbjYk38k8/fK5meDTRtlbYfafTjjplTZqcVB/khNTlvNYPScgva6ZOWs3wXggrJH7KskaRThn7vtQjqunmjzSsDpUT0FL84P9K4OeIFTjMhAb5mvM=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791652494; c=relaxed/simple;
+	bh=Xju8/M6E2whzp9BF6dkJEwRtyRY4J70IeGaP64oTfx8=;
+	h=Date:From:To:Cc:Subject:Message-ID:References:MIME-Version:
+	 Content-Type:Content-Disposition:In-Reply-To; b=ISvrK6OG1aoaxHSGTSpl0+2Ue1Ycs/NgNzxMcBIk393ieLnmS+KikyS9J/5iVpGxRMjz5GEPxCQXZwcbfAew8dHFuxQLqYHvQ/BJK6vP+SwVdZNuBlONObfBxmScaOMyvK44U6wbV6qkcs3AxYY1v9NYSD0mvvB0qKQEIwWi4BE=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=intel.com; spf=pass smtp.mailfrom=intel.com; dkim=pass (2048-bit key) header.d=intel.com header.i=@intel.com header.b=RXWSmZGN; arc=none smtp.client-ip=192.198.163.11
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=intel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=intel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=intel.com header.i=@intel.com header.b="RXWSmZGN"
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple;
+  d=intel.com; i=@intel.com; q=dns/txt; s=Intel;
+  t=1791652492; x=1823188492;
+  h=date:from:to:cc:subject:message-id:references:
+   mime-version:in-reply-to;
+  bh=Xju8/M6E2whzp9BF6dkJEwRtyRY4J70IeGaP64oTfx8=;
+  b=RXWSmZGNrYGs1JK4Ig58Yiaflj+43can+bi8VFa3jHB/4U0TUgqodJ/V
+   fT9U8TamM5ML3PmtqqfJisxa9Chu10oFUzVrvgXQdebI8PFAuKqcRxrPd
+   QlPuo7tY7j+bYWvlUl5CXypIICRhkXDX5u4J0uWSsfN21ls1WPUGBb4bc
+   afZHuLzvv2RsK2pUuz+HrbmWYX9DXPO3UygzPB6w1oGFnexk+pSgMjuwv
+   fIPG3YJhWiLs3eBm65wlQSg6g0vMIcb6vvpugLaVWtX2lUMk1E+0CJ1Em
+   tQtSGl4uAPPgqXy6Yv61GivuZnd8L6fFj1w0r/m87btUBO4sKAh7BDF2R
+   Q==;
+X-CSE-ConnectionGUID: DT/TB5bfQ+6m4WUsGf+gvQ==
+X-CSE-MsgGUID: CxOUCB0TQ7K+Hjve5EmKzA==
+X-IronPort-AV: E=McAfee;i="6800,10657,11931"; a="323097"
+X-IronPort-AV: E=Sophos;i="6.27,150,1787036400"; 
+   d="scan'208";a="323097"
+Received: from orviesa007.jf.intel.com ([10.64.159.147])
+  by fmvoesa105.fm.intel.com with ESMTP/TLS/ECDHE-RSA-AES256-GCM-SHA384; 10 Oct 2026 10:14:51 -0700
+X-CSE-ConnectionGUID: JhwBzl5sRoSQGsmKQEW8JQ==
+X-CSE-MsgGUID: Lkd9rOJQQHa8Ec6MP39bbQ==
+X-ExtLoop1: 1
+X-IronPort-AV: E=Sophos;i="6.27,150,1787036400"; 
+   d="scan'208";a="485437"
+Received: from lkp-server01.sh.intel.com (HELO 0caa9d2d175c) ([10.239.97.150])
+  by orviesa007.jf.intel.com with ESMTP; 10 Oct 2026 10:14:50 -0700
+Received: from kbuild by 0caa9d2d175c with local (Exim 4.98.2)
+	(envelope-from <lkp@intel.com>)
+	id 1xFaem-000000009xE-1KRs;
+	Sat, 10 Oct 2026 17:14:48 +0000
+Date: Sun, 11 Oct 2026 01:14:11 +0800
+From: kernel test robot <lkp@intel.com>
+To: Rik van Riel <riel@surriel.com>
+Cc: llvm@lists.linux.dev, oe-kbuild-all@lists.linux.dev
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on
+ a non-movable allocation
+Message-ID: <202610110115.cCikSIza-lkp@intel.com>
+References: <20261007021250.1665929-4-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: llvm@lists.linux.dev
+List-Id: <llvm.lists.linux.dev>
+List-Subscribe: <mailto:llvm+subscribe@lists.linux.dev>
+List-Unsubscribe: <mailto:llvm+unsubscribe@lists.linux.dev>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+In-Reply-To: <20261007021250.1665929-4-riel@surriel.com>
+
+Hi Rik,
+
+[This is a private test report for your RFC patch.]
+kernel test robot noticed the following build errors:
+
+[auto build test ERROR on 67f0943b394d920b6c142aad8c6af94340342ae7]
+
+url:    https://github.com/intel-lab-lkp/linux/commits/Rik-van-Riel/mm-page_alloc-count-guard-pages-as-free-again-when-their-buddy-merges/20261006-221246
+base:   67f0943b394d920b6c142aad8c6af94340342ae7
+patch link:    https://lore.kernel.org/r/20261007021250.1665929-4-riel%40surriel.com
+patch subject: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on a non-movable allocation
+config: x86_64-randconfig-1006-20261010 (https://download.01.org/0day-ci/archive/20261011/202610110115.cCikSIza-lkp@intel.com/config)
+compiler: clang version 22.1.3 (https://github.com/llvm/llvm-project e9846648fd6183ee6d8cbdb4502213fcf902a211)
+reproduce (this is a W=1 build): (https://download.01.org/0day-ci/archive/20261011/202610110115.cCikSIza-lkp@intel.com/reproduce)
+
+If you fix the issue in a separate patch/commit (i.e. not just a new version of
+the same patch/commit), kindly add following tags
+| Reported-by: kernel test robot <lkp@intel.com>
+| Closes: https://lore.kernel.org/oe-kbuild-all/202610110115.cCikSIza-lkp@intel.com/
+
+All errors (new ones prefixed by >>):
+
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+>> include/linux/mmzone.h:1237:24: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1237 |         unsigned long start = pageblock_start_pfn(pfn);
+         |                               ^~~~~~~~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:78:52: note: expanded from macro 'pageblock_start_pfn'
+      78 | #define pageblock_start_pfn(pfn)        ALIGN_DOWN((pfn), pageblock_nr_pages)
+         |                                                           ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+   include/linux/mmzone.h:1240:17: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1240 |                start + pageblock_nr_pages <= zone_end_pfn(zone);
+         |                        ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:9:
+   In file included from include/linux/crypto.h:18:
+   In file included from include/linux/slab.h:17:
+   In file included from include/linux/gfp.h:7:
+   include/linux/mmzone.h:1240:17: error: use of undeclared identifier 'HPAGE_PMD_ORDER'
+    1240 |                start + pageblock_nr_pages <= zone_end_pfn(zone);
+         |                        ^~~~~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:75:36: note: expanded from macro 'pageblock_nr_pages'
+      75 | #define pageblock_nr_pages      (1UL << pageblock_order)
+         |                                         ^~~~~~~~~~~~~~~
+   include/linux/pageblock-flags.h:66:46: note: expanded from macro 'pageblock_order'
+      66 | #define pageblock_order         MIN_T(unsigned int, HPAGE_PMD_ORDER, PAGE_BLOCK_MAX_ORDER)
+         |                                                     ^~~~~~~~~~~~~~~
+   In file included from arch/x86/kernel/asm-offsets.c:10:
+   In file included from include/crypto/aria.h:22:
+   In file included from include/linux/module.h:20:
+   In file included from include/linux/elf.h:6:
+   In file included from arch/x86/include/asm/elf.h:10:
+   In file included from arch/x86/include/asm/ia32.h:7:
+   In file included from include/linux/compat.h:17:
+   In file included from include/linux/fs.h:5:
+   In file included from include/linux/fs/super.h:5:
+   In file included from include/linux/fs/super_types.h:13:
+   In file included from include/linux/percpu-rwsem.h:7:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:98:11: warning: array index 3 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      98 |                 return (set->sig[3] | set->sig[2] |
+         |                         ^        ~
+   arch/x86/include/asm/signal.h:24:2: note: array 'sig' declared here
+      24 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/x86/kernel/asm-offsets.c:10:
+   In file included from include/crypto/aria.h:22:
+   In file included from include/linux/module.h:20:
+   In file included from include/linux/elf.h:6:
+   In file included from arch/x86/include/asm/elf.h:10:
+   In file included from arch/x86/include/asm/ia32.h:7:
+   In file included from include/linux/compat.h:17:
+   In file included from include/linux/fs.h:5:
+   In file included from include/linux/fs/super.h:5:
+   In file included from include/linux/fs/super_types.h:13:
+   In file included from include/linux/percpu-rwsem.h:7:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:98:25: warning: array index 2 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      98 |                 return (set->sig[3] | set->sig[2] |
+         |                                       ^        ~
+   arch/x86/include/asm/signal.h:24:2: note: array 'sig' declared here
+      24 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/x86/kernel/asm-offsets.c:10:
+   In file included from include/crypto/aria.h:22:
+   In file included from include/linux/module.h:20:
+   In file included from include/linux/elf.h:6:
+   In file included from arch/x86/include/asm/elf.h:10:
+   In file included from arch/x86/include/asm/ia32.h:7:
+   In file included from include/linux/compat.h:17:
+   In file included from include/linux/fs.h:5:
+   In file included from include/linux/fs/super.h:5:
+   In file included from include/linux/fs/super_types.h:13:
+   In file included from include/linux/percpu-rwsem.h:7:
+   In file included from include/linux/rcuwait.h:6:
+   In file included from include/linux/sched/signal.h:6:
+   include/linux/signal.h:99:4: warning: array index 1 is past the end of the array (that has type 'unsigned long[1]') [-Warray-bounds]
+      99 |                         set->sig[1] | set->sig[0]) == 0;
+         |                         ^        ~
+   arch/x86/include/asm/signal.h:24:2: note: array 'sig' declared here
+      24 |         unsigned long sig[_NSIG_WORDS];
+         |         ^
+   In file included from arch/x86/kernel/asm-offsets.c:10:
+   In file included from include/crypto/aria.h:22:
+   In file included from include/linux/module.h:20:
+   In file included from include/linux/elf.h:6:
+   In file included from arch/x86/include/asm/elf.h:10:
+   In file included from arch/x86/include/asm/ia32.h:7:
+
+
+vim +/HPAGE_PMD_ORDER +1237 include/linux/mmzone.h
+
+  1229	
+  1230	/*
+  1231	 * Whether the pageblock holding @pfn lies wholly inside @zone. Zone
+  1232	 * spans are not pageblock-aligned, so the edge pageblocks of a zone
+  1233	 * can straddle into the next zone; those never change type.
+  1234	 */
+  1235	static inline bool zone_spans_pageblock(const struct zone *zone, unsigned long pfn)
+  1236	{
+> 1237		unsigned long start = pageblock_start_pfn(pfn);
+  1238	
+  1239		return zone->zone_start_pfn <= start &&
+  1240		       start + pageblock_nr_pages <= zone_end_pfn(zone);
+  1241	}
+  1242	
+
+--
+0-DAY CI Kernel Test Service
+https://github.com/intel/lkp-tests/wiki
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from foss.arm.com (foss.arm.com [217.140.110.172])
+	by smtp.subspace.kernel.org (Postfix) with ESMTP id E90C325F7A9;
+	Wed, 14 Oct 2026 13:43:55 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=217.140.110.172
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791985438; cv=none; b=ovajAdvTmi1nmSbp9CeGOvBDPXA4Liy0U91WvnaIcrko0j0C8eG8m+Vi90fk04ovtC5Xw1qoreTT3PzvUUjBa6/hf70UMtIorMUeHJRszJqNGr2fAQWPqdjlF9MGgjDiTMSxmEXs6xJZZi8R1KFYt65r/DxfSbnUqE+EieC8SEI=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791985438; c=relaxed/simple;
+	bh=MbZnv2aFyF7Ym5YMUYAQMddwf0kzFG8Yuq53XRxGvBs=;
+	h=Message-ID:Date:MIME-Version:Subject:To:Cc:References:From:
+	 In-Reply-To:Content-Type; b=UwPN0PRDd9zfS4eeGliPZq3LNepKRFBw7gmBYU8HuGiB2OYyxZW0EzPfOTQPXn2jmdaAnTFMEioVJV5QOphUbm8jzUncNoPIi7dgK2uMkMcZ5dRsYdp6pxjtNIvn9S74Q5OYbrJBXiZCdWfZ79g9PA2RS6J5az6y9N1Twvvmv8M=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com; spf=pass smtp.mailfrom=arm.com; dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b=a0uePfgJ; arc=none smtp.client-ip=217.140.110.172
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=arm.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b="a0uePfgJ"
+Received: from usa-sjc-imap-foss1.foss.arm.com (unknown [10.121.207.14])
+	by usa-sjc-mx-foss1.foss.arm.com (Postfix) with ESMTP id DAF7A1570;
+	Wed, 14 Oct 2026 06:43:51 -0700 (PDT)
+Received: from [10.164.19.62] (unknown [10.164.19.62])
+	by usa-sjc-imap-foss1.foss.arm.com (Postfix) with ESMTPSA id 3ED6A3F7B4;
+	Wed, 14 Oct 2026 06:43:49 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=arm.com; s=foss;
+	t=1791985435; bh=MbZnv2aFyF7Ym5YMUYAQMddwf0kzFG8Yuq53XRxGvBs=;
+	h=Date:Subject:To:Cc:References:From:In-Reply-To:From;
+	b=a0uePfgJ3M7g6AzfBFSq8n0o0CS2ReXcjjPBvbP4NBO1XBKIWzbkRPVXX/FXvC18x
+	 ZBv9YIMxapU9BbupxpSBDBe71Z8onU2XAj1DkhmK+C4c7SnWHe2/hVU1iEKh9jobUD
+	 b7ebjeOBq59RymK0dH8y6YcsgrB809oHV/h1p16c=
+Message-ID: <13ebe0c7-35c2-45e2-a217-54723ff7f0ba@arm.com>
+Date: Wed, 14 Oct 2026 19:13:46 +0530
+Precedence: bulk
+X-Mailing-List: stable@vger.kernel.org
+List-Id: <stable.vger.kernel.org>
+List-Subscribe: <mailto:stable+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:stable+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+User-Agent: Mozilla Thunderbird
+Subject: Re: [RFC PATCH 1/5] mm/page_alloc: count guard pages as free again
+ when their buddy merges
+To: Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+ Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>,
+ Michal Hocko <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>,
+ Johannes Weiner <hannes@cmpxchg.org>, Zi Yan <ziy@nvidia.com>,
+ Kairui Song <kasong@tencent.com>, Qi Zheng <qi.zheng@linux.dev>,
+ Shakeel Butt <shakeel.butt@linux.dev>, Barry Song <baohua@kernel.org>,
+ Axel Rasmussen <axelrasmussen@google.com>, Yuanchu Xie <yuanchu@google.com>,
+ Wei Xu <weixugc@google.com>, Baoquan He <baoquan.he@linux.dev>,
+ Baolin Wang <baolin.wang@linux.alibaba.com>,
+ David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>,
+ "Liam R. Howlett" <liam@infradead.org>, Mike Rapoport <rppt@kernel.org>,
+ linux-mm@kvack.org, stable@vger.kernel.org
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-2-riel@surriel.com>
+Content-Language: en-US
+From: Dev Jain <dev.jain@arm.com>
+In-Reply-To: <20261007021250.1665929-2-riel@surriel.com>
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+
+
+On 07/10/26 7:42 am, Rik van Riel wrote:
+> With debug_guardpage_minorder set, expand() turns the unused halves of a
+> split into guard pages, which page_del_and_expand() leaves out of the free
+> counts. Freeing the allocated half credits only that half, and
+> __free_one_page() then merges the guard buddy with clear_page_guard(),
+> which no longer touches the counters.
+> 
+> The merged block goes on a free list with the guard pages never counted,
+> so NR_FREE_PAGES falls behind the free lists by every guard that merges.
+> Before commit e0932b6c1f94 ("mm: page_alloc: consolidate free page
+> accounting"), __set_page_guard() and __clear_page_guard() adjusted the
+> counts themselves; that commit dropped both adjustments but kept the
+> subtraction implicit in expand().
+> 
+> Count the guard pages under the merged block's migratetype when the
+> buddy is cleared. account_freepages() skips an isolated block as it does
+> for every other free page, and moving the block off the isolated list
+> counts it then.
+> 
+> Booting a 16GB VM with debug_pagealloc=on debug_guardpage_minorder=1,
+> check the difference in free pages reported between /proc/vmstat
+> and /proc/buddyinfo.
+> 
+> At three points (idle, after a read and file-creation load, after
+> a second load), check the difference between nr_free_pages and the
+> buddyinfo numbers in the normal zone, as a number of pages:
+> 
+>                 idle   after load   after second load
+>     unpatched   -130        79205               99121
+>     patched      -16           45                   0
+> 
+> The small remaining difference seems to be due to the numbers
+> not being read at exactly the same time, and is also seen
+> without guard pages.
+> 
+> Fixes: e0932b6c1f94 ("mm: page_alloc: consolidate free page accounting")
+> Cc: stable@vger.kernel.org
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+> ---
+
+LGTM
+
+Reviewed-by: Dev Jain <dev.jain@arm.com>
+
+Probably send this separately? RFC on a fix will delay
+the patch.
+
+
+>  mm/page_alloc.c | 6 ++++--
+>  1 file changed, 4 insertions(+), 2 deletions(-)
+> 
+> diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+> index 12fac9084c483..4658af97be010 100644
+> --- a/mm/page_alloc.c
+> +++ b/mm/page_alloc.c
+> @@ -988,10 +988,12 @@ static inline void __free_one_page(struct page *page,
+>  		 * Our buddy is free or it is CONFIG_DEBUG_PAGEALLOC guard page,
+>  		 * merge with it and move up one order.
+>  		 */
+> -		if (page_is_guard(buddy))
+> +		if (page_is_guard(buddy)) {
+>  			clear_page_guard(zone, buddy, order);
+> -		else
+> +			account_freepages(zone, 1 << order, migratetype);
+> +		} else {
+>  			__del_page_from_free_list(buddy, zone, order, buddy_mt);
+> +		}
+>  
+>  		if (unlikely(buddy_mt != migratetype)) {
+>  			/*
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from foss.arm.com (foss.arm.com [217.140.110.172])
+	by smtp.subspace.kernel.org (Postfix) with ESMTP id 345442D063E
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 14:16:20 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=217.140.110.172
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791987382; cv=none; b=IfrUNnS9O7a908Q7jljVsOPIrzS+XuhW3TlBjXBMUL7FVwt2bkFSMHAS+0GZ7Erxtw8gcuw6lAWCnWt6ckHc6L5o3O6p7ZmXkok1+iMQDzpRctMeeTp61+/oXOQio6U+aHdqT7CrrwRuQwRG6FTvxio+swm7JaQ7Gy9rCczuUD4=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791987382; c=relaxed/simple;
+	bh=+gcTnytu6bg29DEP+Z2oFEapatSpXXzRj1ksbk8npt4=;
+	h=Message-ID:Date:MIME-Version:Subject:To:Cc:References:From:
+	 In-Reply-To:Content-Type; b=VT6M4kAn28whhl314xVqvQ1644qJmBgnX1rfXAciajdfqhS9B4QDpgzAT18roASNDtlWRBfrzleLOuHQOGECyNGXyiedTLTyhBWqNetH9oBC+P/OF0aHZ+btzDbdVTRSXa2WsV0EMj6PypwHrwtqB/zkaqzmk6ubFQrLMXHC+24=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com; spf=pass smtp.mailfrom=arm.com; dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b=kxehxrDm; arc=none smtp.client-ip=217.140.110.172
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=arm.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b="kxehxrDm"
+Received: from usa-sjc-imap-foss1.foss.arm.com (unknown [10.121.207.14])
+	by usa-sjc-mx-foss1.foss.arm.com (Postfix) with ESMTP id 3412A1570;
+	Wed, 14 Oct 2026 07:16:17 -0700 (PDT)
+Received: from [10.164.19.62] (unknown [10.164.19.62])
+	by usa-sjc-imap-foss1.foss.arm.com (Postfix) with ESMTPSA id BBF633FB7F;
+	Wed, 14 Oct 2026 07:16:14 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=arm.com; s=foss;
+	t=1791987380; bh=+gcTnytu6bg29DEP+Z2oFEapatSpXXzRj1ksbk8npt4=;
+	h=Date:Subject:To:Cc:References:From:In-Reply-To:From;
+	b=kxehxrDm3UjrSeH8mx0a1SGe+IcIGgxOr9On33ZZWq3Tj4LdEPkUYFFvr2SXVqzLq
+	 3fQi006eqvaihoKsVwPFwMR3K++MZonmqTJje5Z2ew/8zm0hO78RsfkGwg2mDWbj3a
+	 ywnzqZBIJeCgPJi5R/Y/R78erG0j3/+PzbLgstKA=
+Message-ID: <55f51fb8-9777-424a-b45f-a6a5bd9a4693@arm.com>
+Date: Wed, 14 Oct 2026 19:46:12 +0530
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+User-Agent: Mozilla Thunderbird
+Subject: Re: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages under
+ the merged type
+To: Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+ Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>,
+ Michal Hocko <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>,
+ Johannes Weiner <hannes@cmpxchg.org>, Zi Yan <ziy@nvidia.com>,
+ Kairui Song <kasong@tencent.com>, Qi Zheng <qi.zheng@linux.dev>,
+ Shakeel Butt <shakeel.butt@linux.dev>, Barry Song <baohua@kernel.org>,
+ Axel Rasmussen <axelrasmussen@google.com>, Yuanchu Xie <yuanchu@google.com>,
+ Wei Xu <weixugc@google.com>, Baoquan He <baoquan.he@linux.dev>,
+ Baolin Wang <baolin.wang@linux.alibaba.com>,
+ David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>,
+ "Liam R. Howlett" <liam@infradead.org>, Mike Rapoport <rppt@kernel.org>,
+ linux-mm@kvack.org
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-3-riel@surriel.com>
+Content-Language: en-US
+From: Dev Jain <dev.jain@arm.com>
+In-Reply-To: <20261007021250.1665929-3-riel@surriel.com>
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+
+
+On 07/10/26 7:42 am, Rik van Riel wrote:
+> __free_one_page() merges a freed page with a free buddy of another
+> mergeable type at pageblock order and above, and retypes the buddy to
+> match. The buddy's pages stay counted under the old type: nothing moves
+> them to the merged type in the free counts.
+> 
+> That is unobservable today. NR_FREE_PAGES does not separate types, so the
+> missing move nets to zero there.  Any future per-type free count would
+> undercount on a merge from the other side, and allocating the merged
+> run later could wrap it.
+> 
+> Move the buddy's pages to the merged type in the count too.
+> 
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+> ---
+>  mm/page_alloc.c | 5 +++++
+>  1 file changed, 5 insertions(+)
+> 
+> diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+> index 4658af97be010..ae38e25971559 100644
+> --- a/mm/page_alloc.c
+> +++ b/mm/page_alloc.c
+> @@ -993,6 +993,11 @@ static inline void __free_one_page(struct page *page,
+>  			account_freepages(zone, 1 << order, migratetype);
+>  		} else {
+>  			__del_page_from_free_list(buddy, zone, order, buddy_mt);
+> +			/* The buddy's free pages join the merged block's type. */
+> +			if (unlikely(buddy_mt != migratetype)) {
+> +				account_freepages(zone, -(1 << order), buddy_mt);
+> +				account_freepages(zone, 1 << order, migratetype);
+> +			}
+>  		}
+>  
+
+MAX_PAGE_ORDER > pageblock_order confuses things so much : (
+
+Sashiko raises something:
+https://sashiko.dev/#/patchset/20261007021250.1665929-1-riel%40surriel.com
+
+Although feels like it is exaggerating.
+
+My concern is for systems with a high diff between MAX_PAGE_ORDER and
+pageblock_order. So on arm64 systems with 64K pagesize but pageblock
+size as 2M (and PMD size 512M), the pageblock order is 5. We use this
+configuration to reliably get TLB optimization from contpte size mappings.
+
+Will we then repeatedly overflow the pcpu counter into the zone counter,
+regressing stuff?
+
+Perhaps I am overthinking. Your approach is clean, but perhaps we could
+also do:
+
+void account_freepages_move(zone, order, buddy_mt, mt)
+
+	/* PCP-types do not have per-migratetype free counts. */
+	if (likely (buddy_mt < MIGRATE_PCPTYPES && mt < MIGRATE_PCPTYPES))
+		return;
+
+account_freepages(zone, -(1 << order), buddy_mt);
+account_freepages(zone, 1 << order, migratetype);
+
+
+>  		if (unlikely(buddy_mt != migratetype)) {
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 26AC4539763
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 14:28:37 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791988120; cv=none; b=I5hTmS4INoPhkEzBe+ApH/P75UgIHC1xvMuuaKce63sZvyj9eQeeWnUGwu2OUD0GJE/J9tnfSHBNMr++c57OVHKxfHq3lOUp1X8n8eeAfx7w/eIWMIEDtZ1nTsp4crZBEiEW6pln1Cc9T1HQc6bEAOKzmU2bYKCM4sVqTfy+FjU=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791988120; c=relaxed/simple;
+	bh=3Gc27KaESD4Zm5M8W+YEErJ2deocBptMWNskB4QSf8s=;
+	h=Message-ID:Subject:From:To:Cc:Date:In-Reply-To:References:
+	 Content-Type:MIME-Version; b=ui2XaqmW1NTbSvjwPsn8O/MuptJdy+JFPj+kCzzzgzJ6RgxIrDtshdLIlm+rTj1OR+pmoWCxhy84O2SCdf004/kWE2PVW3l/ECXEBDCQNM4Mryz4tSa/0lK+lg1XnR9T5uDvUTZzODhtPioudQT+FoHAeIvC4SoNuYNG+QwxvxU=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=nHaT7scX; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="nHaT7scX"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=MIME-Version:Content-Transfer-Encoding:Content-Type:References:
+	In-Reply-To:Date:Cc:To:From:Subject:Message-ID:Sender:Reply-To:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=rsATh2NvdfjYssyKDxNkJtZ2YWaOMp/Hif/9TBiSHDk=; b=nHaT7s
+	cXU1WXU6CO3hd6w6vappdCuPeAFBZCKamSkG2eanWhFG5ef7XFK4lpomusUIbqBABgVlsT+XlXteg
+	2mMFrQwqUTSZ9kP3F3MsFx2A46M9MTDc0ndj67/y9ni7/JAghqLwhiddCULH6Q1yu9ZYtETTjkeNO
+	WqIwl2/gjC7jTKra5m8FJ7seZU+T8PpPCqCVXYaxUZb9Vueaa3fHz56WJjILh7DU5BUqAW2ypWDkV
+	gdUF9yM1Esri2XdhHpZmMBTMs/xp+eYfN2JpZuGXTwufa6A/eDVi17XuSoPr8uVW145eIVfTcsiq4
+	ANwzrdEJzrUvdGynMUHv6rgUtkSg==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219]
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xGzxS-00000007OmE-0fd6;
+	Wed, 14 Oct 2026 14:27:54 +0000
+Message-ID: <038db2e68469e74077264a490e104391bdffe35e.camel@surriel.com>
+Subject: Re: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages
+ under the merged type
+From: Rik van Riel <riel@surriel.com>
+To: Dev Jain <dev.jain@arm.com>, linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>, Vlastimil Babka	
+ <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>, Michal Hocko	
+ <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>, Johannes
+ Weiner	 <hannes@cmpxchg.org>, Zi Yan <ziy@nvidia.com>, Kairui Song
+ <kasong@tencent.com>,  Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt
+ <shakeel.butt@linux.dev>, Barry Song <baohua@kernel.org>,  Axel Rasmussen
+ <axelrasmussen@google.com>, Yuanchu Xie <yuanchu@google.com>, Wei Xu
+ <weixugc@google.com>,  Baoquan He <baoquan.he@linux.dev>, Baolin Wang
+ <baolin.wang@linux.alibaba.com>, David Hildenbrand	 <david@kernel.org>,
+ Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett"	 <liam@infradead.org>,
+ Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Date: Wed, 14 Oct 2026 10:27:54 -0400
+In-Reply-To: <55f51fb8-9777-424a-b45f-a6a5bd9a4693@arm.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+	 <20261007021250.1665929-3-riel@surriel.com>
+	 <55f51fb8-9777-424a-b45f-a6a5bd9a4693@arm.com>
+Autocrypt: addr=riel@surriel.com; prefer-encrypt=mutual;
+ keydata=mQENBFIt3aUBCADCK0LicyCYyMa0E1lodCDUBf6G+6C5UXKG1jEYwQu49cc/gUBTTk33A
+ eo2hjn4JinVaPF3zfZprnKMEGGv4dHvEOCPWiNhlz5RtqH3SKJllq2dpeMS9RqbMvDA36rlJIIo47
+ Z/nl6IA8MDhSqyqdnTY8z7LnQHqq16jAqwo7Ll9qALXz4yG1ZdSCmo80VPetBZZPw7WMjo+1hByv/
+ lvdFnLfiQ52tayuuC1r9x2qZ/SYWd2M4p/f5CLmvG9UcnkbYFsKWz8bwOBWKg1PQcaYHLx06sHGdY
+ dIDaeVvkIfMFwAprSo5EFU+aes2VB2ZjugOTbkkW2aPSWTRsBhPHhV6dABEBAAG0HlJpayB2YW4gU
+ mllbCA8cmllbEByZWRoYXQuY29tPokBHwQwAQIACQUCW5LcVgIdIAAKCRDOed6ShMTeg05SB/986o
+ gEgdq4byrtaBQKFg5LWfd8e+h+QzLOg/T8mSS3dJzFXe5JBOfvYg7Bj47xXi9I5sM+I9Lu9+1XVb/
+ r2rGJrU1DwA09TnmyFtK76bgMF0sBEh1ECILYNQTEIemzNFwOWLZZlEhZFRJsZyX+mtEp/WQIygHV
+ WjwuP69VJw+fPQvLOGn4j8W9QXuvhha7u1QJ7mYx4dLGHrZlHdwDsqpvWsW+3rsIqs1BBe5/Itz9o
+ 6y9gLNtQzwmSDioV8KhF85VmYInslhv5tUtMEppfdTLyX4SUKh8ftNIVmH9mXyRCZclSoa6IMd635
+ Jq1Pj2/Lp64tOzSvN5Y9zaiCc5FucXtB9SaWsgdmFuIFJpZWwgPHJpZWxAc3VycmllbC5jb20+iQE
+ +BBMBAgAoBQJSLd2lAhsjBQkSzAMABgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAAKCRDOed6ShMTe
+ g4PpB/0ZivKYFt0LaB22ssWUrBoeNWCP1NY/lkq2QbPhR3agLB7ZXI97PF2z/5QD9Fuy/FD/jddPx
+ KRTvFCtHcEzTOcFjBmf52uqgt3U40H9GM++0IM0yHusd9EzlaWsbp09vsAV2DwdqS69x9RPbvE/Ne
+ fO5subhocH76okcF/aQiQ+oj2j6LJZGBJBVigOHg+4zyzdDgKM+jp0bvDI51KQ4XfxV593OhvkS3z
+ 3FPx0CE7l62WhWrieHyBblqvkTYgJ6dq4bsYpqxxGJOkQ47WpEUx6onH+rImWmPJbSYGhwBzTo0Mm
+ G1Nb1qGPG+mTrSmJjDRxrwf1zjmYqQreWVSFEt26tBpSaWsgdmFuIFJpZWwgPHJpZWxAZmIuY29tP
+ okBPgQTAQIAKAUCW5LbiAIbIwUJEswDAAYLCQgHAwIGFQgCCQoLBBYCAwECHgECF4AACgkQznneko
+ TE3oOUEQgAsrGxjTC1bGtZyuvyQPcXclap11Ogib6rQywGYu6/Mnkbd6hbyY3wpdyQii/cas2S44N
+ cQj8HkGv91JLVE24/Wt0gITPCH3rLVJJDGQxprHTVDs1t1RAbsbp0XTksZPCNWDGYIBo2aHDwErhI
+ omYQ0Xluo1WBtH/UmHgirHvclsou1Ks9jyTxiPyUKRfae7GNOFiX99+ZlB27P3t8CjtSO831Ij0Ip
+ QrfooZ21YVlUKw0Wy6Ll8EyefyrEYSh8KTm8dQj4O7xxvdg865TLeLpho5PwDRF+/mR3qi8CdGbkE
+ c4pYZQO8UDXUN4S+pe0aTeTqlYw8rRHWF9TnvtpcNzZw==
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+User-Agent: Evolution 3.60.2 (3.60.2-1.fc44) 
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+
+On Wed, 2026-10-14 at 19:46 +0530, Dev Jain wrote:
+>=20
+>=20
+> > +++ b/mm/page_alloc.c
+> > @@ -993,6 +993,11 @@ static inline void __free_one_page(struct page
+> > *page,
+> > =C2=A0			account_freepages(zone, 1 << order,
+> > migratetype);
+> > =C2=A0		} else {
+> > =C2=A0			__del_page_from_free_list(buddy, zone,
+> > order, buddy_mt);
+> > +			/* The buddy's free pages join the merged
+> > block's type. */
+> > +			if (unlikely(buddy_mt !=3D migratetype)) {
+> > +				account_freepages(zone, -(1 <<
+> > order), buddy_mt);
+> > +				account_freepages(zone, 1 <<
+> > order, migratetype);
+> > +			}
+> > =C2=A0		}
+> > =C2=A0
+>=20
+> MAX_PAGE_ORDER > pageblock_order confuses things so much : (
+
+I'm not a fan, either. It trips me up every time.
+
+>=20
+> Sashiko raises something:
+> https://sashiko.dev/#/patchset/20261007021250.1665929-1-riel%40surriel.co=
+m
+>=20
+> Although feels like it is exaggerating.
+
+I suppose if we switch the two lines around, doing
+the increment on migratetype before decrementing
+buddy_mt we could avoid that transient underflow?
+
+>=20
+> My concern is for systems with a high diff between MAX_PAGE_ORDER and
+> pageblock_order. So on arm64 systems with 64K pagesize but pageblock
+> size as 2M (and PMD size 512M), the pageblock order is 5. We use this
+> configuration to reliably get TLB optimization from contpte size
+> mappings.
+>=20
+> Will we then repeatedly overflow the pcpu counter into the zone
+> counter,
+> regressing stuff?
+
+The per_cpu_pages struct does not seem to keep
+counts on a per migratetype basis at all. It
+has per migratetype lists, but only one
+pcp->count.
+
+Also doesn't the pcp only carry order zero
+pages currently?
+
+I don't really understand your worry.
+
+>=20
+> Perhaps I am overthinking. Your approach is clean, but perhaps we
+> could
+> also do:
+>=20
+> void account_freepages_move(zone, order, buddy_mt, mt)
+>=20
+> 	/* PCP-types do not have per-migratetype free counts. */
+> 	if (likely (buddy_mt < MIGRATE_PCPTYPES && mt <
+> MIGRATE_PCPTYPES))
+> 		return;
+
+Wouldn't that throw off the counts when we merge
+e.g. a MIGRATE_UNMOVABLE page with a MIGRATE_MOVABLE
+buddy?
+
+With your test we would only ever do the free count
+adjustment for mismatched types if one of the pages
+was HIGHATOMIC or CMA. That leaves the common case
+without coverage.
+
+--=20
+All Rights Reversed.
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from foss.arm.com (foss.arm.com [217.140.110.172])
+	by smtp.subspace.kernel.org (Postfix) with ESMTP id 70900556BBD
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 15:19:45 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=217.140.110.172
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791991189; cv=none; b=HV0+vr174jY4uBaqTddtPyEY6FoXVgZb+3GpGn//44nogcWNVyoBGLshvCVViFPeeiUI/dPMjQnIRGEhpOE7oYgWiRFcle5qAnW0jZS2rl/wv+C76xX4KyrF5tRC5pDSn5Vm7xJHD2jLLM0bSnZaOkIZbvuYMY42TQ7WbVUpaPU=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791991189; c=relaxed/simple;
+	bh=G2zxJe7GkogARtt1gntYhVDlCaUhHR/DtdzwRUUPBoU=;
+	h=Message-ID:Date:MIME-Version:Subject:To:Cc:References:From:
+	 In-Reply-To:Content-Type; b=UFMI4Je1QZp2bRu3F1ZTM25c9SaA8XyL43hdfddbBVErH9PRKgwhttDo7Oiu2YtRkb0BsGGV3sAP8VoPFFx3qlw4fmXQF+F1VeXaY1SiJgxiTY7zdlsZPgeeGdEg6wjM2ThlnpMSYPdmGVB2elgSJFSbS5aqWUme5h+IarDRQlM=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com; spf=pass smtp.mailfrom=arm.com; dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b=ekmv/T98; arc=none smtp.client-ip=217.140.110.172
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=arm.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b="ekmv/T98"
+Received: from usa-sjc-imap-foss1.foss.arm.com (unknown [10.121.207.14])
+	by usa-sjc-mx-foss1.foss.arm.com (Postfix) with ESMTP id 3A90A1570;
+	Wed, 14 Oct 2026 08:19:41 -0700 (PDT)
+Received: from [10.164.19.62] (unknown [10.164.19.62])
+	by usa-sjc-imap-foss1.foss.arm.com (Postfix) with ESMTPSA id B3D203F7B4;
+	Wed, 14 Oct 2026 08:19:38 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=arm.com; s=foss;
+	t=1791991184; bh=G2zxJe7GkogARtt1gntYhVDlCaUhHR/DtdzwRUUPBoU=;
+	h=Date:Subject:To:Cc:References:From:In-Reply-To:From;
+	b=ekmv/T98bpIvaHBhsd3Np8JFa4AXGh0U8naVNgmgRHhXbADZG08EVfjO+LBvGzXaW
+	 5HWbLznXThc2VrsN8RGBFCjQCcWCSFXQysQtIzsh84Fn6B6l7KGfLOUAQwQdnOBfeM
+	 PkWzuET0KheocgrkI7o5YrHPLaG0q34frAxnaCJw=
+Message-ID: <7b547b9b-3b30-4486-87ba-c9ff0e2dab56@arm.com>
+Date: Wed, 14 Oct 2026 20:49:36 +0530
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+User-Agent: Mozilla Thunderbird
+Subject: Re: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages under
+ the merged type
+To: Rik van Riel <riel@surriel.com>, linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>,
+ Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>,
+ Michal Hocko <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>,
+ Johannes Weiner <hannes@cmpxchg.org>, Zi Yan <ziy@nvidia.com>,
+ Kairui Song <kasong@tencent.com>, Qi Zheng <qi.zheng@linux.dev>,
+ Shakeel Butt <shakeel.butt@linux.dev>, Barry Song <baohua@kernel.org>,
+ Axel Rasmussen <axelrasmussen@google.com>, Yuanchu Xie <yuanchu@google.com>,
+ Wei Xu <weixugc@google.com>, Baoquan He <baoquan.he@linux.dev>,
+ Baolin Wang <baolin.wang@linux.alibaba.com>,
+ David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>,
+ "Liam R. Howlett" <liam@infradead.org>, Mike Rapoport <rppt@kernel.org>,
+ linux-mm@kvack.org
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-3-riel@surriel.com>
+ <55f51fb8-9777-424a-b45f-a6a5bd9a4693@arm.com>
+ <038db2e68469e74077264a490e104391bdffe35e.camel@surriel.com>
+Content-Language: en-US
+From: Dev Jain <dev.jain@arm.com>
+In-Reply-To: <038db2e68469e74077264a490e104391bdffe35e.camel@surriel.com>
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+
+
+On 14/10/26 7:57 pm, Rik van Riel wrote:
+> On Wed, 2026-10-14 at 19:46 +0530, Dev Jain wrote:
+>>
+>>
+>>> +++ b/mm/page_alloc.c
+>>> @@ -993,6 +993,11 @@ static inline void __free_one_page(struct page
+>>> *page,
+>>>  			account_freepages(zone, 1 << order,
+>>> migratetype);
+>>>  		} else {
+>>>  			__del_page_from_free_list(buddy, zone,
+>>> order, buddy_mt);
+>>> +			/* The buddy's free pages join the merged
+>>> block's type. */
+>>> +			if (unlikely(buddy_mt != migratetype)) {
+>>> +				account_freepages(zone, -(1 <<
+>>> order), buddy_mt);
+>>> +				account_freepages(zone, 1 <<
+>>> order, migratetype);
+>>> +			}
+>>>  		}
+>>>  
+>>
+>> MAX_PAGE_ORDER > pageblock_order confuses things so much : (
+> 
+> I'm not a fan, either. It trips me up every time.
+> 
+>>
+>> Sashiko raises something:
+>> https://sashiko.dev/#/patchset/20261007021250.1665929-1-riel%40surriel.com
+>>
+>> Although feels like it is exaggerating.
+> 
+> I suppose if we switch the two lines around, doing
+> the increment on migratetype before decrementing
+> buddy_mt we could avoid that transient underflow?
+
+That would become a transient overflow. See below.
+
+
+> 
+>>
+>> My concern is for systems with a high diff between MAX_PAGE_ORDER and
+>> pageblock_order. So on arm64 systems with 64K pagesize but pageblock
+>> size as 2M (and PMD size 512M), the pageblock order is 5. We use this
+>> configuration to reliably get TLB optimization from contpte size
+>> mappings.
+>>
+>> Will we then repeatedly overflow the pcpu counter into the zone
+>> counter,
+>> regressing stuff?
+> 
+> The per_cpu_pages struct does not seem to keep
+> counts on a per migratetype basis at all. It
+> has per migratetype lists, but only one
+> pcp->count.
+> 
+> Also doesn't the pcp only carry order zero
+> pages currently?
+> 
+> I don't really understand your worry.
+
+Sorry I was not talking about the pcp list (also, pcp carries
+order 0 till 3?)
+
+In __mod_zone_page_state, we use the per-cpu variable pcp->vm_stat_diff,
+and when it overflows or underflows past a pcp->stat_threshold, we
+push the diff to the global (zone) state.
+
+The reason we do so is to optimize by batching zone operations into
+per-cpu local operations.
+
+My concern is that for large delta, we will always overflow
+or underflow, defeating the purpose of the per-cpu caching.
+
+So on said arm64 systems, we may frequently enter your
+
+if (unlikely(buddy_mt != migratetype)
+
+branch, and if pcp->stat_threshold is not enough, we may repeatedly
+overflow and underflow, defeating this per-cpu optimization.
+
+> 
+>>
+>> Perhaps I am overthinking. Your approach is clean, but perhaps we
+>> could
+>> also do:
+>>
+>> void account_freepages_move(zone, order, buddy_mt, mt)
+>>
+>> 	/* PCP-types do not have per-migratetype free counts. */
+>> 	if (likely (buddy_mt < MIGRATE_PCPTYPES && mt <
+>> MIGRATE_PCPTYPES))
+>> 		return;
+> 
+> Wouldn't that throw off the counts when we merge
+> e.g. a MIGRATE_UNMOVABLE page with a MIGRATE_MOVABLE
+> buddy?
+> 
+
+As you said, in account_freepages(), there is currently
+no conditional based on MOVABLE and UNMOVABLE. So we
+are essentially doing -x and +x, netting to zero.
+
+So we could write my function, make it clear that currently
+this is not needed for the MIGRATE_PCPTYPES, as opposed
+to MIGRATE_CMA and MIGRATE_HIGHATOMIC which have separate
+accounting.
+
+> With your test we would only ever do the free count
+> adjustment for mismatched types if one of the pages
+> was HIGHATOMIC or CMA. That leaves the common case
+> without coverage.
+> 
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 68E635437CF
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 15:40:53 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1791992454; cv=none; b=tBikEn2Bf0UbXJ6HuvOgtXrmSFWGfaXwMMpOsWCx5tg5ygaGanJLOfc4GPYg6jslhV/Y2nhGnNNArvpM0BvZGZyC4qEH8PDr0dZuDpAWkTlGxyL9pU1wR0GxY0DWIEtZfUKOF3mlByTJLWrZUq4dyyApsP23yF52x5N8OGkO+TM=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1791992454; c=relaxed/simple;
+	bh=r4+LhtkK5pMcjVw72SPPYB+TQWtwmtKDStneHZm5jKs=;
+	h=Message-ID:Subject:From:To:Cc:Date:In-Reply-To:References:
+	 Content-Type:MIME-Version; b=sj3hD1Qhk4pIrJBuhIPhcD+WKM6J6z4/Ta88DSRbV9wrtCzRlbf5tYwaXol1DuW8hDt6hlNLoVjI8VxSBpxSZ8Z/sB3iPVhAwB1j1ve95FmNvDp46mvToVMdvd+SjUNAEuww8qsFpPstEJlFhDnJYx/bWk0Zfb7NRwltTtobOKE=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=UBE23sTO; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="UBE23sTO"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=MIME-Version:Content-Transfer-Encoding:Content-Type:References:
+	In-Reply-To:Date:Cc:To:From:Subject:Message-ID:Sender:Reply-To:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=r4+LhtkK5pMcjVw72SPPYB+TQWtwmtKDStneHZm5jKs=; b=UBE23s
+	TOcvDH0p5OczyE9qf2ysuYZEiX2ggPWwga12rLon7Jq5B3vuRVHtF+RsIFLIEh9d2TGtvHQX0qhO3
+	wu8QZuaGUXEGxSWmK0MlTBhHFgpCQ+U5VMOXIhPehZPO9aRlqhLm2DFDsJISuoNK5DEuA9KFJimGY
+	GI4DWfQQlwbrGPmg9mqbnkN4nmlykAQaI8dr2glC3WMwtVp7BkaruMPNwO6Qvd6W5WkOE85kXL5II
+	K979xKhZtbfPx7ikiE4EVwpkY6euKvLIueSj9A0j8XE37EQz0sTxjR2p8EUtvqwEu+XKqbZqQAu2L
+	D8CmzrQCeFGzkywLDr9vYhufqtSA==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219]
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xH15W-00000007UUV-42LY;
+	Wed, 14 Oct 2026 15:40:18 +0000
+Message-ID: <d96d827c897823cd9236ad0554a22e832b92350f.camel@surriel.com>
+Subject: Re: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages
+ under the merged type
+From: Rik van Riel <riel@surriel.com>
+To: Dev Jain <dev.jain@arm.com>, linux-kernel@vger.kernel.org
+Cc: Andrew Morton <akpm@linux-foundation.org>, Vlastimil Babka	
+ <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>, Michal Hocko	
+ <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>, Johannes
+ Weiner	 <hannes@cmpxchg.org>, Zi Yan <ziy@nvidia.com>, Kairui Song
+ <kasong@tencent.com>,  Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt
+ <shakeel.butt@linux.dev>, Barry Song <baohua@kernel.org>,  Axel Rasmussen
+ <axelrasmussen@google.com>, Yuanchu Xie <yuanchu@google.com>, Wei Xu
+ <weixugc@google.com>,  Baoquan He <baoquan.he@linux.dev>, Baolin Wang
+ <baolin.wang@linux.alibaba.com>, David Hildenbrand	 <david@kernel.org>,
+ Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett"	 <liam@infradead.org>,
+ Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Date: Wed, 14 Oct 2026 11:40:17 -0400
+In-Reply-To: <7b547b9b-3b30-4486-87ba-c9ff0e2dab56@arm.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+	 <20261007021250.1665929-3-riel@surriel.com>
+	 <55f51fb8-9777-424a-b45f-a6a5bd9a4693@arm.com>
+	 <038db2e68469e74077264a490e104391bdffe35e.camel@surriel.com>
+	 <7b547b9b-3b30-4486-87ba-c9ff0e2dab56@arm.com>
+Autocrypt: addr=riel@surriel.com; prefer-encrypt=mutual;
+ keydata=mQENBFIt3aUBCADCK0LicyCYyMa0E1lodCDUBf6G+6C5UXKG1jEYwQu49cc/gUBTTk33A
+ eo2hjn4JinVaPF3zfZprnKMEGGv4dHvEOCPWiNhlz5RtqH3SKJllq2dpeMS9RqbMvDA36rlJIIo47
+ Z/nl6IA8MDhSqyqdnTY8z7LnQHqq16jAqwo7Ll9qALXz4yG1ZdSCmo80VPetBZZPw7WMjo+1hByv/
+ lvdFnLfiQ52tayuuC1r9x2qZ/SYWd2M4p/f5CLmvG9UcnkbYFsKWz8bwOBWKg1PQcaYHLx06sHGdY
+ dIDaeVvkIfMFwAprSo5EFU+aes2VB2ZjugOTbkkW2aPSWTRsBhPHhV6dABEBAAG0HlJpayB2YW4gU
+ mllbCA8cmllbEByZWRoYXQuY29tPokBHwQwAQIACQUCW5LcVgIdIAAKCRDOed6ShMTeg05SB/986o
+ gEgdq4byrtaBQKFg5LWfd8e+h+QzLOg/T8mSS3dJzFXe5JBOfvYg7Bj47xXi9I5sM+I9Lu9+1XVb/
+ r2rGJrU1DwA09TnmyFtK76bgMF0sBEh1ECILYNQTEIemzNFwOWLZZlEhZFRJsZyX+mtEp/WQIygHV
+ WjwuP69VJw+fPQvLOGn4j8W9QXuvhha7u1QJ7mYx4dLGHrZlHdwDsqpvWsW+3rsIqs1BBe5/Itz9o
+ 6y9gLNtQzwmSDioV8KhF85VmYInslhv5tUtMEppfdTLyX4SUKh8ftNIVmH9mXyRCZclSoa6IMd635
+ Jq1Pj2/Lp64tOzSvN5Y9zaiCc5FucXtB9SaWsgdmFuIFJpZWwgPHJpZWxAc3VycmllbC5jb20+iQE
+ +BBMBAgAoBQJSLd2lAhsjBQkSzAMABgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAAKCRDOed6ShMTe
+ g4PpB/0ZivKYFt0LaB22ssWUrBoeNWCP1NY/lkq2QbPhR3agLB7ZXI97PF2z/5QD9Fuy/FD/jddPx
+ KRTvFCtHcEzTOcFjBmf52uqgt3U40H9GM++0IM0yHusd9EzlaWsbp09vsAV2DwdqS69x9RPbvE/Ne
+ fO5subhocH76okcF/aQiQ+oj2j6LJZGBJBVigOHg+4zyzdDgKM+jp0bvDI51KQ4XfxV593OhvkS3z
+ 3FPx0CE7l62WhWrieHyBblqvkTYgJ6dq4bsYpqxxGJOkQ47WpEUx6onH+rImWmPJbSYGhwBzTo0Mm
+ G1Nb1qGPG+mTrSmJjDRxrwf1zjmYqQreWVSFEt26tBpSaWsgdmFuIFJpZWwgPHJpZWxAZmIuY29tP
+ okBPgQTAQIAKAUCW5LbiAIbIwUJEswDAAYLCQgHAwIGFQgCCQoLBBYCAwECHgECF4AACgkQznneko
+ TE3oOUEQgAsrGxjTC1bGtZyuvyQPcXclap11Ogib6rQywGYu6/Mnkbd6hbyY3wpdyQii/cas2S44N
+ cQj8HkGv91JLVE24/Wt0gITPCH3rLVJJDGQxprHTVDs1t1RAbsbp0XTksZPCNWDGYIBo2aHDwErhI
+ omYQ0Xluo1WBtH/UmHgirHvclsou1Ks9jyTxiPyUKRfae7GNOFiX99+ZlB27P3t8CjtSO831Ij0Ip
+ QrfooZ21YVlUKw0Wy6Ll8EyefyrEYSh8KTm8dQj4O7xxvdg865TLeLpho5PwDRF+/mR3qi8CdGbkE
+ c4pYZQO8UDXUN4S+pe0aTeTqlYw8rRHWF9TnvtpcNzZw==
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+User-Agent: Evolution 3.60.2 (3.60.2-1.fc44) 
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+
+On Wed, 2026-10-14 at 20:49 +0530, Dev Jain wrote:
+>=20
+> As you said, in account_freepages(), there is currently
+> no conditional based on MOVABLE and UNMOVABLE. So we
+> are essentially doing -x and +x, netting to zero.
+
+Lets defer this change until later.
+
+During a later stage of the gigablock code, I
+do need to track each zone's free pages by
+migratetype, but it's not needed yet.
+
+--=20
+All Rights Reversed.
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from mail-qk1-f172.google.com (mail-qk1-f172.google.com [209.85.222.172])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256 (128/128 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id C7B1F48E0D3
+	for <stable@vger.kernel.org>; Wed, 14 Oct 2026 20:37:35 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=209.85.222.172
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792010259; cv=none; b=hv3SEv1evzKCHTpA3NDglD0erQ8MSTA2c9xyTQn1APR4Q8n7/S0QfFGIIp07NCNDqtMbTEoIRDnb/huQdqGLaAqwWTT0mY6DWbv5kZAQJDEL7GoMvwOTrOL0uqX1Ap+3ahj72NmxAOk3HkFz+OgTv0H7PRuT1lvspaPaKZA76B0=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792010259; c=relaxed/simple;
+	bh=blewOPL1WdzK1u7y222FjCGpK1+bj18fRPdMFtJmPcs=;
+	h=Date:From:To:Cc:Subject:Message-ID:References:MIME-Version:
+	 Content-Type:Content-Disposition:In-Reply-To; b=KTPi6bH4IkGuNDJt4qodwuH4OTbe3q1Dv7zzp1QJZw8Q47UwNywBZ8sQJHSy4fe+JWH6sbNKD+06aP8YAIC3fbDOZTVpzw3AgT2sxxMRn6FRCx+4nGuwBhVUqkevR9rSxi0xikk5TXQbXsqmjA/Ka5OiE5MWeOlD5DsqSMcZnho=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org; spf=pass smtp.mailfrom=cmpxchg.org; dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b=qSI7O4Ri; arc=none smtp.client-ip=209.85.222.172
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b="qSI7O4Ri"
+Received: by mail-qk1-f172.google.com with SMTP id af79cd13be357-930c0f9c1b1so479966785a.1
+        for <stable@vger.kernel.org>; Wed, 14 Oct 2026 13:37:35 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=cmpxchg.org; s=google; t=1792010254; x=1792615054; darn=vger.kernel.org;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:from:to:cc:subject
+         :date:message-id:reply-to:content-type;
+        bh=8jmkZ2iZY8eFbnVPoRrHfgWIjC40ttpxwtqJ35UT++4=;
+        b=qSI7O4RipAsTLh3r89x9I+EEDIwhkIS4gCd6e6ks/W7gjMsK/OtxuphTOHHVmttbXC
+         TcXgZdOhY15q28Y/dnf49NZRYzBRJQ1eZVVDx93Nr/y4DhdCsu/qxutd75c1TCssnImu
+         gG/6OybINTmp/qBKDx/aafgi5anr/rqo3EnlUqKinO2Q1fXrSFpazHjZRDtyPHuYPLXH
+         NnYhZj0CEVW/a566eaRyQLIq4pnZFt5gqv+X/ptUiUTW5bzAxa7/45X2UFN/J/9dO8Cn
+         DZluzhj2ij5HTf8VSeDRAWwFdwOhuWFXBHQKT3GPI2hspsyHpueKLbjuwsKeulmRdkOh
+         CR+Q==
+X-Google-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=1e100.net; s=20260707; t=1792010254; x=1792615054;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:x-gm-gg
+         :x-gm-message-state:from:to:cc:subject:date:message-id:reply-to
+         :content-type;
+        bh=8jmkZ2iZY8eFbnVPoRrHfgWIjC40ttpxwtqJ35UT++4=;
+        b=gRMKUHAY1nM29stDp63EezkcRmzRORq8Q3L9NhPcGwHfhF/c0BOjrU/kOKaaqVZUxn
+         V6dONy3FUFw/aIfyEA1ySZCQigaRY8yaLPSlkxCRsTxwak879C6ADzGSgKZB5b+j4xjI
+         f0y/DKG8i+KAwS0q8e3OB2+3xyWXhVwQI9xOJi6IQPT2cTwmQsghhM6oFWd5Zn54d++Y
+         Nqlo5DlksWVJ7jinMVnCIOBGWARHOxju/sre/CKjSIJE05BZVKuR0J7PWzAjFhIeu8BC
+         C2SFpk+zFfzUOd3O0UProawZjWlv/Nc264PaF3vkBXk+H70OsW25Py8UpTPyypW/Z3cD
+         uZiw==
+X-Forwarded-Encrypted: i=1; AKwUvBzkyUIg/Qg04+1eK2o45Dqu3zsjjadcLW1slyWnkgUVEkp4ek2ivtWnF4ciNwLf0KcWa3JiCr0=@vger.kernel.org
+X-Gm-Message-State: AFq9FYIOgE3JI7zNtcdKnYw1j05eDDfzp4YYbnZKIm5cOTUQDBOvdvxn
+	U1dwiUDXX+zNNlfJfYLYck0TSzS7gqBijYqReCpNLTpmACcE2hj3P5OANKnmHURloMM=
+X-Gm-Gg: AYBFou1+YZCKLLih33cuuovvLdZqH8U70OmxEvyw0JzekSX6gupU70cS2/LJpQ/4sE5
+	AMoD/ueOfPkQ6QVW8sVBds6wwKk4m+iBhcWei1m6cKEB5SmeIIZz6vQfTgrG2zQztn/TishKDMJ
+	rHOL3KdcQm9ZHg7Ao0S5KC8AMypNEXXNTFBpNFo+AGNfo4ID6ygb01bUcFsJgIv/HrWyPjXfstg
+	Grj9kYH1d5i2U0Y+fFffg7VsdGe6ZR8W/BWTy0QLtPowAUnlfTjqOaRIFo4TLdITgI6fgZSGIcz
+	YWrYon8X2FVMayeOiTSLJoZMhKjaVA3/Mgl7NuPAqLx1GLD4zYKtinRfgazpyQ78gDwvFAQ8Ydn
+	kht55IjY9qMTvxBXkB5hw2qv4RteoQHJ7w5XeWL5EdfeVNq/AxU8BcjXRZ/TV3BqF6rOFhE7ana
+	uFpIHALYJOgL1YHZ530WnyoMVqC6rDeo+6Op7A9YwxRJ8OxL3HxmnUUtr7FdMZhnYPwL/t
+X-Received: by 2002:a05:620a:3188:b0:93c:7fab:c44e with SMTP id af79cd13be357-93ebd272a0dmr2741779785a.63.1792010254517;
+        Wed, 14 Oct 2026 13:37:34 -0700 (PDT)
+Received: from localhost ([2603:7001:f100:5081:9526:3c0:45cc:5ac6])
+        by smtp.gmail.com with ESMTPSA id af79cd13be357-93ef505463esm576153585a.32.2026.10.14.13.37.33
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Wed, 14 Oct 2026 13:37:33 -0700 (PDT)
+Date: Wed, 14 Oct 2026 22:37:32 +0200
+From: Johannes Weiner <hannes@cmpxchg.org>
+To: Rik van Riel <riel@surriel.com>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Zi Yan <ziy@nvidia.com>, Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org,
+	stable@vger.kernel.org
+Subject: Re: [RFC PATCH 1/5] mm/page_alloc: count guard pages as free again
+ when their buddy merges
+Message-ID: <20261014203732.GG371161@cmpxchg.org>
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-2-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: stable@vger.kernel.org
+List-Id: <stable.vger.kernel.org>
+List-Subscribe: <mailto:stable+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:stable+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+In-Reply-To: <20261007021250.1665929-2-riel@surriel.com>
+
+On Tue, Oct 06, 2026 at 10:12:46PM -0400, Rik van Riel wrote:
+> With debug_guardpage_minorder set, expand() turns the unused halves of a
+> split into guard pages, which page_del_and_expand() leaves out of the free
+> counts. Freeing the allocated half credits only that half, and
+> __free_one_page() then merges the guard buddy with clear_page_guard(),
+> which no longer touches the counters.
+> 
+> The merged block goes on a free list with the guard pages never counted,
+> so NR_FREE_PAGES falls behind the free lists by every guard that merges.
+> Before commit e0932b6c1f94 ("mm: page_alloc: consolidate free page
+> accounting"), __set_page_guard() and __clear_page_guard() adjusted the
+> counts themselves; that commit dropped both adjustments but kept the
+> subtraction implicit in expand().
+> 
+> Count the guard pages under the merged block's migratetype when the
+> buddy is cleared. account_freepages() skips an isolated block as it does
+> for every other free page, and moving the block off the isolated list
+> counts it then.
+> 
+> Booting a 16GB VM with debug_pagealloc=on debug_guardpage_minorder=1,
+> check the difference in free pages reported between /proc/vmstat
+> and /proc/buddyinfo.
+> 
+> At three points (idle, after a read and file-creation load, after
+> a second load), check the difference between nr_free_pages and the
+> buddyinfo numbers in the normal zone, as a number of pages:
+> 
+>                 idle   after load   after second load
+>     unpatched   -130        79205               99121
+>     patched      -16           45                   0
+> 
+> The small remaining difference seems to be due to the numbers
+> not being read at exactly the same time, and is also seen
+> without guard pages.
+> 
+> Fixes: e0932b6c1f94 ("mm: page_alloc: consolidate free page accounting")
+> Cc: stable@vger.kernel.org
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+
+Reviewed-by: Johannes Weiner <hannes@cmpxchg.org>
+
+This should probably be not RFC?
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from mail-qt1-f175.google.com (mail-qt1-f175.google.com [209.85.160.175])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256 (128/128 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 9978D1E47CC
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 20:40:45 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=209.85.160.175
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792010447; cv=none; b=nZUMumnUPoZFHBvmszxF7D0ZAjQH7X3m0gV15fxXJsyDoMJv/WCYvc8xBH+0VI0uJIq6LZyC94k0oFOM+uGyh6k9Q9Eg+lHw9E64eMj5iWq+QDJIAfx7AOQ7p6m7ILAZ/7OYHc5EJco7MxpS8GY9leHCVsllEg+KddgVXBZ6kqM=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792010447; c=relaxed/simple;
+	bh=JGmnOx2P7JR4xiE7XoEW9TvsuFFyo62P+luEJSfI82M=;
+	h=Date:From:To:Cc:Subject:Message-ID:References:MIME-Version:
+	 Content-Type:Content-Disposition:In-Reply-To; b=KKePdqu3COinOE0gEU+aplkSis3xSCadfjzWpYvvxA2S2AskSr1SCwUY1HeDISWjXRMXuyK2csnJiiK3knafndeLwMWDisjiJLa0lG+E64+l3+uWOPaOsVDo7g5QOPALeGPZQz/fajli7FHgvkwYSA12P/Od9hm0JDJHW1+6Nq4=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org; spf=pass smtp.mailfrom=cmpxchg.org; dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b=VkHinkfY; arc=none smtp.client-ip=209.85.160.175
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b="VkHinkfY"
+Received: by mail-qt1-f175.google.com with SMTP id d75a77b69052e-533972e0cccso52064341cf.0
+        for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 13:40:45 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=cmpxchg.org; s=google; t=1792010444; x=1792615244; darn=vger.kernel.org;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:from:to:cc:subject
+         :date:message-id:reply-to:content-type;
+        bh=4ZzboJ+fBHb0sZhaDRiaNRbOcPWLCVijOqfXtCDwsFU=;
+        b=VkHinkfYpA0sVhGwwFzHBBQNWWjLRXCIAtvlyMQ9qgtdAGHiq63p2f5LYU96QpYgF1
+         1PYQIahtemH8eWnDl53um7n57qFdoYwLWQog5a/EGkC1XDWm0VJa1zWwutE7cb08iCO6
+         keTx1wjvXD4/JWKWw+Jbm3n5BugELzPROz3UFDVfTAG41xxkWVLYIbust+4cEuobEZpy
+         vu0OqQLcE4K160L33UgV0TwHPMCvkw5EafdoZBOMeaWk0lAgdZhGU21meKJNZvdFbJRb
+         XvB+F+kQa7TwS4LPO0JSLBUwVEwbbuaV3qA0pAfB2cEhfqKCEaoK+b1+dsQrBwl9DisZ
+         092w==
+X-Google-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=1e100.net; s=20260707; t=1792010444; x=1792615244;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:x-gm-gg
+         :x-gm-message-state:from:to:cc:subject:date:message-id:reply-to
+         :content-type;
+        bh=4ZzboJ+fBHb0sZhaDRiaNRbOcPWLCVijOqfXtCDwsFU=;
+        b=VlxONgl5+T1qhJXGhsLkY2BFZFl6Ceit6gCOtGPmdqCXP6Me+fWWHDqgRCt/WfJAtU
+         L7rdaqqQUtqaqabK0K1sFogKUIVXOW+9esYbox7yKpuwodaRIHxhVW0qYiDV8+MEicau
+         DEAX5JKPrmvfciIB/64AyobS4MKjQ+67TQESw8dfzqBb25bK+S+n+K1Z0A/G1u/IhcrW
+         1su+0WyjPAIH7ezoiueqfhS4XHRz+MNe0mQypZ+WExY6CC2pTOcRPsW0CBgmu9m7jSzb
+         /UIwKQiteZHonfNZL5p6/os6vZl6jU/tlJw3K8tC27HD8v9YXINhREcfG0ObH6dQNB+9
+         k8FQ==
+X-Gm-Message-State: AFq9FYJ/2Y94sjMf+BDxglWo/HIrJ/r5b8lc9CTm4tfO4FWnJrj5Mjjn
+	ytkFMoSgJKRmqk5Irl56etusVaOWAqA1ImJOcBRzvAMxkWbgt+KzKuTBYTTI1iqOWOE=
+X-Gm-Gg: AYBFou1Zvr0F+tIW49C41lvRZ0FdTj1hzX1iABBBY2qV8nBe2FC989EaE6ykEG1FXFM
+	CYb0FAEoLbgL4evWZoqGYi6tKdv8wtjUAWDpZ/3qpC2qPXGiX1Y4HEHindzkX/U1652rTIqdnWF
+	WbueBZgzKUsdpwGidpCCex6oAi6pCIMYrUaBfwI5FNLy8JpZ14hfDuWF1axZHrHcRbx3mPaPiBb
+	0i3ATNCJQK+J+ubnWCvr7y7/N1zfXMZLeu2MXxDvTO9b3KtIc38ykm1pCcLwlQt6dUHm49xoNui
+	w3Oa75M8EmpK3ntprh4HgqR/7cpUvQj5CWwLXsoI4wr5Tcg4N6BzWwetnbyd2GPy7zpMfeuzHhH
+	Q+JulYHU+LnFJxpmxlSQTuI68HwitmC67X83cnTZFsYQsaecWzOegDr3KoFx1egBhMvgdwEApHu
+	Qbuvpzj1QCxgEWtUKcf/UNsq9SlUxaPk78TlPoF137OwjF2akqhuTnSIihHgpQXcMUfpz1AA==
+X-Received: by 2002:a05:622a:251a:b0:532:f124:18dd with SMTP id d75a77b69052e-5359f49891emr274507121cf.11.1792010444315;
+        Wed, 14 Oct 2026 13:40:44 -0700 (PDT)
+Received: from localhost ([2603:7001:f100:5081:9526:3c0:45cc:5ac6])
+        by smtp.gmail.com with ESMTPSA id d75a77b69052e-536127baba0sm6256231cf.13.2026.10.14.13.40.43
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Wed, 14 Oct 2026 13:40:43 -0700 (PDT)
+Date: Wed, 14 Oct 2026 22:40:42 +0200
+From: Johannes Weiner <hannes@cmpxchg.org>
+To: Rik van Riel <riel@surriel.com>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Zi Yan <ziy@nvidia.com>, Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Subject: Re: [RFC PATCH 2/5] mm/page_alloc: count a merged buddy's pages
+ under the merged type
+Message-ID: <20261014204042.GH371161@cmpxchg.org>
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-3-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+In-Reply-To: <20261007021250.1665929-3-riel@surriel.com>
+
+On Tue, Oct 06, 2026 at 10:12:47PM -0400, Rik van Riel wrote:
+> __free_one_page() merges a freed page with a free buddy of another
+> mergeable type at pageblock order and above, and retypes the buddy to
+> match. The buddy's pages stay counted under the old type: nothing moves
+> them to the merged type in the free counts.
+> 
+> That is unobservable today. NR_FREE_PAGES does not separate types, so the
+> missing move nets to zero there.  Any future per-type free count would
+> undercount on a merge from the other side, and allocating the merged
+> run later could wrap it.
+> 
+> Move the buddy's pages to the merged type in the count too.
+> 
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+> ---
+>  mm/page_alloc.c | 5 +++++
+>  1 file changed, 5 insertions(+)
+> 
+> diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+> index 4658af97be010..ae38e25971559 100644
+> --- a/mm/page_alloc.c
+> +++ b/mm/page_alloc.c
+> @@ -993,6 +993,11 @@ static inline void __free_one_page(struct page *page,
+>  			account_freepages(zone, 1 << order, migratetype);
+>  		} else {
+>  			__del_page_from_free_list(buddy, zone, order, buddy_mt);
+> +			/* The buddy's free pages join the merged block's type. */
+> +			if (unlikely(buddy_mt != migratetype)) {
+> +				account_freepages(zone, -(1 << order), buddy_mt);
+> +				account_freepages(zone, 1 << order, migratetype);
+
+Reasonable on one hand, but I think at that point it would be simpler
+and more robust to drop that 'single account_freepages() + __add/__del
+operations' optimization, and just use the accounting add/del variants
+directly instead.
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from mail-qk1-f180.google.com (mail-qk1-f180.google.com [209.85.222.180])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256 (128/128 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id DEF5441DDF0
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 20:48:38 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=209.85.222.180
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792010921; cv=none; b=dWb3198NCdkMwe/Ww2RvlZ7EkRy0WtHZ/za9bywezOSdyIuPt7NxGOqKeiraQo4IgCrL56krlH1pQjrtGPXzYgqAqyjOTBIYihTliiWmpS4XIfUtOXaTErYp08GayFuBCcPKxw4yWiGGZIIipvkwZuL2WqgPiRx50Tk+9dRpub8=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792010921; c=relaxed/simple;
+	bh=a6PFiH7L2b352tRf/N8+k5i25jx7rFtbXH9tfl6MoAk=;
+	h=Date:From:To:Cc:Subject:Message-ID:References:MIME-Version:
+	 Content-Type:Content-Disposition:In-Reply-To; b=XAlrYhKOJ5wzNqn67r4KOh6kEDS+qnI0vHbGvgpO8e6Uc59Ty9kRh5v9XlKdwP+ZLHvQta92i9jlqgg+SrXgv6jE9ARojMB2/el0MZb4gs7hD6WTpvpNlTPknOsc7ikZ3d5b5NkK0Ai8gwf4iEFFaF7BMU+62d3n9wO5JBxoXtc=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org; spf=pass smtp.mailfrom=cmpxchg.org; dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b=t0Q6a2nR; arc=none smtp.client-ip=209.85.222.180
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=cmpxchg.org
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=cmpxchg.org header.i=@cmpxchg.org header.b="t0Q6a2nR"
+Received: by mail-qk1-f180.google.com with SMTP id af79cd13be357-93e4f0d7d77so145672685a.0
+        for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 13:48:38 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=cmpxchg.org; s=google; t=1792010917; x=1792615717; darn=vger.kernel.org;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:from:to:cc:subject
+         :date:message-id:reply-to:content-type;
+        bh=G0ZQhgDb/5TZ/dqV2g9qMU0lMyYEMoDn6IfcrysY8YQ=;
+        b=t0Q6a2nR77YYzgGMbIqDcCiG+l2r/MWDVAClth3KO6Q5EjfrbigpYMDtDadDcAuDxz
+         iXt5bxxjaB+s8R9trSYvMAEndf58lgnCmDUTl6IBCKwFM2k24z4Apc/RPrwhpr/S9yL2
+         G20PQK5lBh6ZIELKClhfVYkm8/4FtUU6a9wh1HAzMtEKDHzPBV46D6XNyT2FjfNzQDrK
+         eME2IO5kDfcOcXVEHJIxmpY5WGZxeLR72BeS7a7XEbQWAV2oIt2iuwUfo769WpWf6YK3
+         Lkwn4B6eWYnKW9MuQg3+zqGIRLwu2VQv+H0Umxhg6bLrWQxycvKSZJENpkBYd93dKg93
+         YDfQ==
+X-Google-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+        d=1e100.net; s=20260707; t=1792010917; x=1792615717;
+        h=in-reply-to:content-disposition:content-type:mime-version
+         :references:message-id:subject:cc:to:from:date:x-gm-gg
+         :x-gm-message-state:from:to:cc:subject:date:message-id:reply-to
+         :content-type;
+        bh=G0ZQhgDb/5TZ/dqV2g9qMU0lMyYEMoDn6IfcrysY8YQ=;
+        b=kIWtwjvjUtLcyyk7875RFV7fxOMCnJzoeAlWy+W/qUce8vBbzbHYprrvcJxOp7oPEa
+         huEQbKSAL+f/m9/uHcf1D/3DaayJSgv+lcww2zIdwgZeepEa5OeBTL/qk7M2U1u2Kz1z
+         ZmxsDZnf0RCY5y3PIgmRZ9R+7tfCVjR6TjlEZhAeYcDhUoZDF4URE3KYPwKb0pz9ysl7
+         zTwXLLIBWNpZrk433bSVAtOW+2GYIuS0630q53TX9Ts/DGuXOGCRdHTuGOy7Jc2ZwYLO
+         GZay/UJiEnrqhNtGrCEbwQnH2L/IIS3hXvucsGrhFaaiKV7j1M9ApPIE0ZvjNz2jQoXZ
+         ueng==
+X-Gm-Message-State: AFq9FYJMbbkbQMe8YKJ3AErHbQxoqB4+oFMgA3r1J35uiIXMeL5Le28L
+	/HvmdCnFAmfSKAgKeelfyZ7NidkURlA1lzvP9n7/liliPkKewsddKy21QIU+pjB8nUM=
+X-Gm-Gg: AYBFou0lOjvMytRgWsffOx/Wi/AngsiGaiMOvLu9E5iToN2bg96N99qXsT9LbGnFP73
+	h22rZZXZgz2ElFjGj8UmbTXfcNyCAAk2tt/w3YF2fqEZQKcnPsU8kDg1vkckEAV0jwl1j+PEPI9
+	PIePATlckq4fs/AT3eNGCas/1RDN3EPECWPhwojBYI/uzsuyP83wHeA43uhL8h12z7Zs/fuKUFk
+	OQ560YtDrfenUC7PNNYckPFBxZziRO1QOlEwgir0000/3z6uHWAlvvNOzZkYWA6ak37IlI+Wv0o
+	3zW1eZaLEk1tB2IgBJJCFC+jZt2OkZwt14xQbstSCglC5KSV/sS2tY6O4kgHLfsm1gt23aiuD11
+	r53chYPVwU4guaOyGQfYcOK30RokK3trm2fh3ukqR3HC2w8r5+d573VILTnXpWNSJIFKUTJYLzN
+	zoIf18OhcYJZJjsS5gdFlIqz2gwAfaYpikP6YlVHA/MGR1s3QgBvX+PPs3XaC8vgp/cXxm/JyWU
+	V5RuKg=
+X-Received: by 2002:a05:620a:1a23:b0:93e:5ff9:a8f4 with SMTP id af79cd13be357-93ec121d237mr2487124085a.0.1792010917481;
+        Wed, 14 Oct 2026 13:48:37 -0700 (PDT)
+Received: from localhost ([2603:7001:f100:5081:9526:3c0:45cc:5ac6])
+        by smtp.gmail.com with ESMTPSA id af79cd13be357-93ef5086fe3sm581516285a.37.2026.10.14.13.48.36
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Wed, 14 Oct 2026 13:48:36 -0700 (PDT)
+Date: Wed, 14 Oct 2026 22:48:36 +0200
+From: Johannes Weiner <hannes@cmpxchg.org>
+To: Rik van Riel <riel@surriel.com>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+	Vlastimil Babka <vbabka@kernel.org>,
+	Suren Baghdasaryan <surenb@google.com>,
+	Michal Hocko <mhocko@suse.com>,
+	Brendan Jackman <brendan.jackman@linux.dev>,
+	Zi Yan <ziy@nvidia.com>, Kairui Song <kasong@tencent.com>,
+	Qi Zheng <qi.zheng@linux.dev>,
+	Shakeel Butt <shakeel.butt@linux.dev>,
+	Barry Song <baohua@kernel.org>,
+	Axel Rasmussen <axelrasmussen@google.com>,
+	Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>,
+	Baoquan He <baoquan.he@linux.dev>,
+	Baolin Wang <baolin.wang@linux.alibaba.com>,
+	David Hildenbrand <david@kernel.org>,
+	Lorenzo Stoakes <ljs@kernel.org>,
+	"Liam R. Howlett" <liam@infradead.org>,
+	Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on
+ a non-movable allocation
+Message-ID: <20261014204836.GI371161@cmpxchg.org>
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-4-riel@surriel.com>
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+In-Reply-To: <20261007021250.1665929-4-riel@surriel.com>
+
+On Tue, Oct 06, 2026 at 10:12:48PM -0400, Rik van Riel wrote:
+> try_to_claim_block() converts a movable pageblock for a non-movable
+> allocation only when half its pages are free or compatible.
+> Otherwise the steal path takes pages without converting, and
+> non-movable content sits in a block still typed movable.
+> 
+> Convert a movable block on any non-movable claim, however few of
+> its pages are free, so the block's type matches the allocation it
+> serves.
+> 
+> When other pages in the block are freed later, they end up on the
+> non-movable free lists, directing more non-movable allocations to
+> the already non-movable page blocks.
+> 
+> Converting a non-movable pageblock to movable is made stricter:
+> a movable claim takes a non-movable block only when every page
+> is free or movable.
+> 
+> Blocks straddling a zone edge are never claimed;
+> zone_spans_pageblock() tests for a block wholly inside its zone.
+> 
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+
+I like this in theory, but wonder how this behaves in practice.
+
+The block is claimed, but the movable constituents aren't proactively
+kicked out. The next unmovable request might well claim another mostly
+movable block, and so forth. With a flurry of short-lived unmovable
+allocations, this might explode the unmovable blocks, which will be
+hard to recover especially when you raise the bar on *that* direction.
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 169ED4A9D62
+	for <linux-kernel@vger.kernel.org>; Wed, 14 Oct 2026 20:54:32 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792011277; cv=none; b=k9o9IV2Dvo3JLbkR/LyEyM9XaVsBm70wxx2xww+5nfr7h05ewk+HxROZlFBFk2CQWNgh4dAGI782FHCOQ/OoQY7d5HmNOnPqbOPSNdmyxQmjkJGs053Vw+2+cyfprrtRTcWU4VmKjsO/j2MvChTTMteiVua1BzXReIWGpeOj0/A=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792011277; c=relaxed/simple;
+	bh=4KW72QuKC9gmv1jraMYGyizq1JNJIfjBAssCJEpMUQE=;
+	h=Message-ID:Subject:From:To:Cc:Date:In-Reply-To:References:
+	 Content-Type:MIME-Version; b=UhmbyVlh4EeH1CRwuOUWJWN9JOYSIKckMHUCMTnfBX8+ryYAk9R/8x7Wz/sIWly+EG0CdWiXfI9K0bwgoVXq1pM97+3IKPjcnHVVG7c7KQH+mHTxJTPek4LuCfT7LZBOv9OMDxvjt+CeKqmKe0O3W/n/aqzk1AegLo+UyrVMjZY=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=mlsfcTY3; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="mlsfcTY3"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=MIME-Version:Content-Transfer-Encoding:Content-Type:References:
+	In-Reply-To:Date:Cc:To:From:Subject:Message-ID:Sender:Reply-To:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=nDxZe5zkbk1pmGSLhA7tLfIExZwUZ0obZcnML/ZunGs=; b=mlsfcT
+	Y3ePSJP/O8uZJ3sGdAzB8HRGmMsa9DMIwYZe3Wb0uhIyu7BGynAAxMkvzlc8osprofyVObT62geNO
+	cUXorem5pPYeNg9q2h4j1ICTEsVU0njVVYiBiD6zwL2SOfcrLoL6YJKtxaW6Umev9EmqrgyAcXS77
+	zmOl2Uddms80l5ls6TL6MHAxKEAMCvzQWOWZ9FsRhwXRxfOINABGo2u46O7vhuaz7j5862ZCoKZLR
+	C5sHmwxKC2e8W6Ah6EYE1Ggige664IwgZYqVLZhiqHnRAmZ/kq620sT8nnOrJs8CuBGWX4rptQLLS
+	xI7iTlkELzdyByW9w9WCkXvJh1bw==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219]
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xH5z6-00000007lrR-3Dab;
+	Wed, 14 Oct 2026 20:54:00 +0000
+Message-ID: <5234543d2c1b44706501d2e079b41e95a6a1d200.camel@surriel.com>
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on
+ a non-movable allocation
+From: Rik van Riel <riel@surriel.com>
+To: Johannes Weiner <hannes@cmpxchg.org>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+  Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan
+ <surenb@google.com>, Michal Hocko <mhocko@suse.com>,  Brendan Jackman
+ <brendan.jackman@linux.dev>, Zi Yan <ziy@nvidia.com>, Kairui Song
+ <kasong@tencent.com>, Qi Zheng	 <qi.zheng@linux.dev>, Shakeel Butt
+ <shakeel.butt@linux.dev>, Barry Song	 <baohua@kernel.org>, Axel Rasmussen
+ <axelrasmussen@google.com>, Yuanchu Xie	 <yuanchu@google.com>, Wei Xu
+ <weixugc@google.com>, Baoquan He	 <baoquan.he@linux.dev>, Baolin Wang
+ <baolin.wang@linux.alibaba.com>, David Hildenbrand <david@kernel.org>,
+ Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
+ Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Date: Wed, 14 Oct 2026 16:53:59 -0400
+In-Reply-To: <20261014204836.GI371161@cmpxchg.org>
+References: <20261007021250.1665929-1-riel@surriel.com>
+	 <20261007021250.1665929-4-riel@surriel.com>
+	 <20261014204836.GI371161@cmpxchg.org>
+Autocrypt: addr=riel@surriel.com; prefer-encrypt=mutual;
+ keydata=mQENBFIt3aUBCADCK0LicyCYyMa0E1lodCDUBf6G+6C5UXKG1jEYwQu49cc/gUBTTk33A
+ eo2hjn4JinVaPF3zfZprnKMEGGv4dHvEOCPWiNhlz5RtqH3SKJllq2dpeMS9RqbMvDA36rlJIIo47
+ Z/nl6IA8MDhSqyqdnTY8z7LnQHqq16jAqwo7Ll9qALXz4yG1ZdSCmo80VPetBZZPw7WMjo+1hByv/
+ lvdFnLfiQ52tayuuC1r9x2qZ/SYWd2M4p/f5CLmvG9UcnkbYFsKWz8bwOBWKg1PQcaYHLx06sHGdY
+ dIDaeVvkIfMFwAprSo5EFU+aes2VB2ZjugOTbkkW2aPSWTRsBhPHhV6dABEBAAG0HlJpayB2YW4gU
+ mllbCA8cmllbEByZWRoYXQuY29tPokBHwQwAQIACQUCW5LcVgIdIAAKCRDOed6ShMTeg05SB/986o
+ gEgdq4byrtaBQKFg5LWfd8e+h+QzLOg/T8mSS3dJzFXe5JBOfvYg7Bj47xXi9I5sM+I9Lu9+1XVb/
+ r2rGJrU1DwA09TnmyFtK76bgMF0sBEh1ECILYNQTEIemzNFwOWLZZlEhZFRJsZyX+mtEp/WQIygHV
+ WjwuP69VJw+fPQvLOGn4j8W9QXuvhha7u1QJ7mYx4dLGHrZlHdwDsqpvWsW+3rsIqs1BBe5/Itz9o
+ 6y9gLNtQzwmSDioV8KhF85VmYInslhv5tUtMEppfdTLyX4SUKh8ftNIVmH9mXyRCZclSoa6IMd635
+ Jq1Pj2/Lp64tOzSvN5Y9zaiCc5FucXtB9SaWsgdmFuIFJpZWwgPHJpZWxAc3VycmllbC5jb20+iQE
+ +BBMBAgAoBQJSLd2lAhsjBQkSzAMABgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAAKCRDOed6ShMTe
+ g4PpB/0ZivKYFt0LaB22ssWUrBoeNWCP1NY/lkq2QbPhR3agLB7ZXI97PF2z/5QD9Fuy/FD/jddPx
+ KRTvFCtHcEzTOcFjBmf52uqgt3U40H9GM++0IM0yHusd9EzlaWsbp09vsAV2DwdqS69x9RPbvE/Ne
+ fO5subhocH76okcF/aQiQ+oj2j6LJZGBJBVigOHg+4zyzdDgKM+jp0bvDI51KQ4XfxV593OhvkS3z
+ 3FPx0CE7l62WhWrieHyBblqvkTYgJ6dq4bsYpqxxGJOkQ47WpEUx6onH+rImWmPJbSYGhwBzTo0Mm
+ G1Nb1qGPG+mTrSmJjDRxrwf1zjmYqQreWVSFEt26tBpSaWsgdmFuIFJpZWwgPHJpZWxAZmIuY29tP
+ okBPgQTAQIAKAUCW5LbiAIbIwUJEswDAAYLCQgHAwIGFQgCCQoLBBYCAwECHgECF4AACgkQznneko
+ TE3oOUEQgAsrGxjTC1bGtZyuvyQPcXclap11Ogib6rQywGYu6/Mnkbd6hbyY3wpdyQii/cas2S44N
+ cQj8HkGv91JLVE24/Wt0gITPCH3rLVJJDGQxprHTVDs1t1RAbsbp0XTksZPCNWDGYIBo2aHDwErhI
+ omYQ0Xluo1WBtH/UmHgirHvclsou1Ks9jyTxiPyUKRfae7GNOFiX99+ZlB27P3t8CjtSO831Ij0Ip
+ QrfooZ21YVlUKw0Wy6Ll8EyefyrEYSh8KTm8dQj4O7xxvdg865TLeLpho5PwDRF+/mR3qi8CdGbkE
+ c4pYZQO8UDXUN4S+pe0aTeTqlYw8rRHWF9TnvtpcNzZw==
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+User-Agent: Evolution 3.60.2 (3.60.2-1.fc44) 
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+
+On Wed, 2026-10-14 at 22:48 +0200, Johannes Weiner wrote:
+> On Tue, Oct 06, 2026 at 10:12:48PM -0400, Rik van Riel wrote:
+> > try_to_claim_block() converts a movable pageblock for a non-movable
+> > allocation only when half its pages are free or compatible.
+> > Otherwise the steal path takes pages without converting, and
+> > non-movable content sits in a block still typed movable.
+> >=20
+> > Convert a movable block on any non-movable claim, however few of
+> > its pages are free, so the block's type matches the allocation it
+> > serves.
+> >=20
+> > When other pages in the block are freed later, they end up on the
+> > non-movable free lists, directing more non-movable allocations to
+> > the already non-movable page blocks.
+> >=20
+> > Converting a non-movable pageblock to movable is made stricter:
+> > a movable claim takes a non-movable block only when every page
+> > is free or movable.
+> >=20
+> > Blocks straddling a zone edge are never claimed;
+> > zone_spans_pageblock() tests for a block wholly inside its zone.
+> >=20
+> > Assisted-by: LLM
+> > Signed-off-by: Rik van Riel <riel@surriel.com>
+>=20
+> I like this in theory, but wonder how this behaves in practice.
+>=20
+> The block is claimed, but the movable constituents aren't proactively
+> kicked out.
+
+I have code for that, too, but it seems like
+it's a lot easier to get things reviewed in
+small portions.
+
+If you want I can resend this as a larger
+series, with:
+1) the pageblock claiming
+2) per migrate type free lists
+3) evacuation of movable pages from unmovable=C2=A0
+   pageblocks, when the kernel free lists fall=C2=A0
+   below a watermark
+
+That would be the full extent of the 2MB granularity
+fragmentation avoidance stuff I have here.
+
+Just let me know your preference.
+
+--=20
+All Rights Reversed.
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from SJ2PR03CU001.outbound.protection.outlook.com (mail-westusazon11012002.outbound.protection.outlook.com [52.101.43.2])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id D2D2641F5D7;
+	Wed, 14 Oct 2026 20:58:04 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=fail smtp.client-ip=52.101.43.2
+ARC-Seal:i=2; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792011486; cv=fail; b=PzHdzmSJjQvTsToqPAW8Juj828QabDIbaAmhvNWdicHBsExiyTz8c9c+/YH0H21NUWO9dT4w1TgsoAhqiYjiOCKXlV647t2MKe2AQD8Wa51sQW7o2qjo1UGDzwxTWZixsyy5BSIFc4wjSX48qKHWApWATGfLqJ6ABJ/ay8dLMI4=
+ARC-Message-Signature:i=2; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792011486; c=relaxed/simple;
+	bh=yl9svijwAXKna/pqlF6wMQIkq+NfnMPfBZb0x9La/b0=;
+	h=From:To:Cc:Subject:Date:Message-ID:In-Reply-To:References:
+	 Content-Type:MIME-Version; b=RCj+DpdNB2mHqlMMGr15In5woj59nw6yXZFfzZD8rlTs83b7m5SjfaeuWVZzBqbLiBXgTYg2Chm4kU/9ri9yTpeOix40WNP8dje7SHnwfF9p7EBZ7FCLmv+mJD2WICO0VUMfa/XhbI4dmUpHaLPnveeMWfASNw4l/zdV+G8dXtc=
+ARC-Authentication-Results:i=2; smtp.subspace.kernel.org; dmarc=pass (p=reject dis=none) header.from=nvidia.com; spf=fail smtp.mailfrom=nvidia.com; dkim=pass (2048-bit key) header.d=Nvidia.com header.i=@Nvidia.com header.b=lhXqVhdg; arc=fail smtp.client-ip=52.101.43.2
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=reject dis=none) header.from=nvidia.com
+Authentication-Results: smtp.subspace.kernel.org; spf=fail smtp.mailfrom=nvidia.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=Nvidia.com header.i=@Nvidia.com header.b="lhXqVhdg"
+ARC-Seal: i=1; a=rsa-sha256; s=arcselector10001; d=microsoft.com; cv=none;
+ b=B25HPaoeUNKgWx5UXJ7flPX6aTrKMm7MYBmeWXykMiFX9CVwRHsTVMHMVqfZc9kfcPZpQ2FHY8i0aSfIeRc4fnDSiWx0728XZ7B4WeHsmon2ZSZPGwCRoh1EHVnTUsTvItuQimluxzpS3u8x2oZU1lbZSzDr2wCDxTAXBpsvrP+C3xsEhegUThg3V94lX8D/BSOlgoohA8n965ATIwPxHIZDdNUppR3J2jPpykPnBVHCWFPXik+7nEqDhCE5krG8w2s2ydjkWqA0+3GisXVlPxfnANgON0b4teThGfBOxrn5SeH9ulN7txyLF1WTbime+eAD+pjiHwpk/iOW7HjnlQ==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=microsoft.com;
+ s=arcselector10001;
+ h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-AntiSpam-MessageData-ChunkCount:X-MS-Exchange-AntiSpam-MessageData-0:X-MS-Exchange-AntiSpam-MessageData-1;
+ bh=a0y/fKU2Ifrp4Fac4Ji+NMyyN41o2L8MsOiUCwLE9Nw=;
+ b=jR7dYoBrF1N1jb2m/DK3k8eNF0pKrTM5rEhGuWCaKvjWyxG/y9GmjFfZarRngtFF8m2exhpCtColrJA2g1pviVQEpDEMhEpNV8oLUMP+PXRDOvC0hDPaChzMLDBfNtprAGYxMl0fryFusTY56Lst1WnyktnuvNL8eiyVajkQVtrSGug1K3BOYG5umyFoQAz9o7EXkvIv8jY2Ejd7DxdyrJ9ENfV8eXkAkeDWYNqlzW0iW72Xl23n6nN1Mbz8zeUSCicdiweKVFgiBbaNODDXw0/B6OZR+geO77sgKiI7uEeX496btgTgeMBrJ5f7NO8UTEJdXMOIhgacNadWGdWdAw==
+ARC-Authentication-Results: i=1; mx.microsoft.com 1; spf=pass
+ smtp.mailfrom=nvidia.com; dmarc=pass action=none header.from=nvidia.com;
+ dkim=pass header.d=nvidia.com; arc=none
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=Nvidia.com;
+ s=selector2;
+ h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck;
+ bh=a0y/fKU2Ifrp4Fac4Ji+NMyyN41o2L8MsOiUCwLE9Nw=;
+ b=lhXqVhdg98abOiPtuXDjPmzBIc6xG6RPBdfiFxWRgWYVx+90KcSY4NEUx6YryAFQwSTDgTQx5FXl/HErmrJiBUKbL1x71XZbsOdePmHdL+N7xPK8xQEkfSbRgIkRwyWAcs/7V0S8YgUlHgRnV2eLZTrbQmgccQqrQxYE2CZoCRde4sB9jTsZLoPNzlUyEruFlkjzODyQvzAU+RFS33kNldvbmVLZVeCgpUxZyESXiiQXLbg77PHSVLifS75Bt1Ad5NZ51B4NqZwZ4lTkBndd2M2jPO86tcadQK1Q1JD4Hc29N+zPe/+fDqpFT56D/M1stq1LfqKltUftDEWmMd6tpQ==
+Authentication-Results: mx.microsoft.com 1; dkim=none (message not signed)
+ header.d=none;dmarc=none action=none header.from=nvidia.com;
+Received: from IA0PR12MB8374.namprd12.prod.outlook.com (2603:10b6:208:40e::7)
+ by DS0PR12MB7607.namprd12.prod.outlook.com (2603:10b6:8:13f::13) with
+ Microsoft SMTP Server (version=TLS1_2,
+ cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) id 15.21.472.15; Wed, 14 Oct
+ 2026 20:57:55 +0000
+Received: from IA0PR12MB8374.namprd12.prod.outlook.com
+ ([fe80::d85f:4c87:ae84:3f16]) by IA0PR12MB8374.namprd12.prod.outlook.com
+ ([fe80::d85f:4c87:ae84:3f16%6]) with mapi id 15.21.0472.016; Wed, 14 Oct 2026
+ 20:57:54 +0000
+From: Zi Yan <ziy@nvidia.com>
+To: Rik van Riel <riel@surriel.com>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+ Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>,
+ Michal Hocko <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>,
+ Johannes Weiner <hannes@cmpxchg.org>, Kairui Song <kasong@tencent.com>,
+ Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt <shakeel.butt@linux.dev>,
+ Barry Song <baohua@kernel.org>, Axel Rasmussen <axelrasmussen@google.com>,
+ Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>,
+ Baoquan He <baoquan.he@linux.dev>,
+ Baolin Wang <baolin.wang@linux.alibaba.com>,
+ David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>,
+ "Liam R. Howlett" <liam@infradead.org>, Mike Rapoport <rppt@kernel.org>,
+ linux-mm@kvack.org, stable@vger.kernel.org
+Subject: Re: [RFC PATCH 1/5] mm/page_alloc: count guard pages as free again
+ when their buddy merges
+Date: Wed, 14 Oct 2026 16:57:45 -0400
+X-Mailer: MailMate (3.0r7032)
+Message-ID: <AD43E3BA-72CF-4066-83C3-9CF554AACEEF@nvidia.com>
+In-Reply-To: <20261007021250.1665929-2-riel@surriel.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-2-riel@surriel.com>
+Content-Type: text/plain
+X-MS-Reactions: disallow
+X-ClientProxiedBy: BY3PR04CA0006.namprd04.prod.outlook.com
+ (2603:10b6:a03:217::11) To IA0PR12MB8374.namprd12.prod.outlook.com
+ (2603:10b6:208:40e::7)
+Precedence: bulk
+X-Mailing-List: stable@vger.kernel.org
+List-Id: <stable.vger.kernel.org>
+List-Subscribe: <mailto:stable+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:stable+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+X-MS-PublicTrafficType: Email
+X-MS-TrafficTypeDiagnostic: IA0PR12MB8374:EE_|DS0PR12MB7607:EE_
+X-MS-Office365-Filtering-Correlation-Id: fb8de088-0032-4609-abd4-08df2a35d064
+X-MS-Exchange-SenderADCheck: 1
+X-MS-Exchange-AntiSpam-Relay: 0
+X-Microsoft-Antispam:
+	BCL:0;ARA:13230040|23010399003|376014|7416014|1800799024|366016|18002099003|22082099003|261009223027099003|10067099003|4143699003|11063799006|56012099006;
+X-Microsoft-Antispam-Message-Info:
+	fRazT/53yoREXeNzCQi59EVG+tCoGWmuvJo5RXL/V4T8fPnHRN6I5ZiKMxJPwdm8Op94xkxoNBxLHfdJvmrJJv8K85NKptU6bbpgEo67urCehG2i7BBEsdMtGahUVKjW8FZH1jexojhd1DL6eamEI4uLsyfXDmRIXd2kzPZdJqx/LqnM9YuHeMjABYXLM/GK/U3s05d2aCR+vjETGTm93Hlr3EBmmtiVzWvfkGLm+Z7Yrr9rHi3USvsjK8wU7WSY4HNHXqNqsInh/xX7Llp5tF1dEpcGXngx+BkDafqfAWsItPsEbV6ChWzxuhU52o9Eit/sfPvzSW4meXMSeQ4Yts4rbstG+1+G42RcUkaiAjxwAHC3hixkKb0vFYo0jfcHIe4+i0cr0KTs94TEJS3FAKI3vg7UQS8/5J9N6rESww7p3cbkkZyiC8vE17Y/FA5JIqpP5QBP4KJApeY0w97SkuIkUgJNh2BcqCdESqRFOUuYfjA6rF5PhbmZFmGeNWT6fPH+f/LK9CS4VPI0riWMgmZWn4GwNQeu+m41O3Xn+CQtQPFf7cANnLMl7UUMUs9CcKNMpsarr5NpN6sblKoLFMSSfYUL+GBKI6CAS6yzWD5/YLFHYT7TquyLTVFLUvVMmRYrj5PpPQx4N1o1QZaP7W1yssH8e85/VSdYX8TPTPY=
+X-Forefront-Antispam-Report:
+	CIP:255.255.255.255;CTRY:;LANG:en;SCL:1;SRV:;IPV:NLI;SFV:NSPM;H:IA0PR12MB8374.namprd12.prod.outlook.com;PTR:;CAT:NONE;SFS:(13230040)(23010399003)(376014)(7416014)(1800799024)(366016)(18002099003)(22082099003)(261009223027099003)(10067099003)(4143699003)(11063799006)(56012099006);DIR:OUT;SFP:1101;
+X-MS-Exchange-AntiSpam-MessageData-ChunkCount: 1
+X-MS-Exchange-AntiSpam-MessageData-0:
+	=?us-ascii?Q?NyosQfoIcR8EfmULEnEuNGI5euzHCcO9W6qEAECwNd83P66SuFqVof6xXpWR?=
+ =?us-ascii?Q?Tt8eWnAcK14tXBDUMUmfbzxqokkTPLUIauvoISg3pG0+UxbNouSdBpqq0hW4?=
+ =?us-ascii?Q?AFTM8VBIgBHbPFVTEEgHoiMzeHpnsXaRpn111DjWfm+f+xWpKadzePRrg1B5?=
+ =?us-ascii?Q?KvlCtdTRBPwLFJU7+sbnxUpfDhMcomsjABYUhePjvwHhPrNU3h0dTpYiRD9M?=
+ =?us-ascii?Q?xpTdeT/TkHiKLWEIyOwqB+DTS1Aw8iRKmPrERj5kuWkERTMVzxFPNx9S1lNX?=
+ =?us-ascii?Q?1PZdX50QrLBXIGJBRPKRVkVzm1me8iMAw3uk3U7mVXVqhhSDb4ewAgQqB6oQ?=
+ =?us-ascii?Q?x0OnLtSIataUvbu0o3ZiUvA9WmFXeNh6tcBGChnX9BAkApm5bX4ZRQLf8O7j?=
+ =?us-ascii?Q?saOOlvLL0HICXOT7xCI6dyPdmhwhA9fWgDyEh8gBIucuayFClkdxeMjYXuJa?=
+ =?us-ascii?Q?z6cYGziAmfEsZf6Ueo7lDQDGbdbL+RRoomA4xXv3E7Zh8toubizJplmYU86l?=
+ =?us-ascii?Q?ctb+f9u4peOk6LM0B3EdXhKG5Fg75MpkWbghYiqAi21O6yXFYK3r/dgW3vbQ?=
+ =?us-ascii?Q?fNNBsx3k3APfjxrYthAqzsCqdbI+59SIsecsa3RmJxPGtaCy/q0JsHj7Np8O?=
+ =?us-ascii?Q?nq4LW9MbXuJ5pmpssz1+2rXJas9DopFZC0PRBXKD0Jf8kkqfUm1eEMY5+D0C?=
+ =?us-ascii?Q?5u2Eh4EvfpnS3MgEipD9G4RRT1iPCBBwCR2iHwNmzNVlRc+bjwSWXfQsL4sK?=
+ =?us-ascii?Q?4SGGM8/2QPxqNrvc8W1UsCzCvcfau6mNw/pNnIlwmrlYHlsPi3JahtX5rFAM?=
+ =?us-ascii?Q?O/q8tk3ZAo+Bbh0/IL70jiPpUibFh3zdRnz/OT+A64NkyF6PYfNJR+gebOlt?=
+ =?us-ascii?Q?nwu60obAAYGROntWj/KkPJ9B/2/0oejAJoEGlkrIsOc9/mHUHJd7EIpSqtW3?=
+ =?us-ascii?Q?rFF6hjz18ggMkiCAZ4gdGn/vfOBb+t2NYpPONAo+z7mQNGUtlJ5N1uuI+15/?=
+ =?us-ascii?Q?AjFkgS3MoP3N4o/0HSiUJb6Vya2Yxhsgjekk+G0aT/1IekoDRKjUFYs2VIOs?=
+ =?us-ascii?Q?/7UKQNpewrB9niUIO/WVo9b1bBG5MIbBaiUkl/7ntX+EOdZ0lR1zYICQPizk?=
+ =?us-ascii?Q?/EXs09lIBaOMVLZlXGTExSdUmozZfPToBV6ZBdUbIKrrUzA0RhGfdxYQLJ35?=
+ =?us-ascii?Q?T4flZc4IEuvM1y7b6aWnJCLr7Lx7loO7eOmbzYdEYxjVkyNdcnUFk9rCDTOJ?=
+ =?us-ascii?Q?sydBQm2E/QDFfzgGLeodJ/wXKR5gpfPE3Tle1gsoptEaZQg//ZoNGbvzZ99C?=
+ =?us-ascii?Q?JqSovFMQVZLESlrobaRwDJBs5vxm6li8kX3n/2r7L4NWWoFKEDNma58As4ap?=
+ =?us-ascii?Q?NLb/VhcHhvel2pJvXmUdTJ8UsK5j29tRDVmsvpNRWQ9osGygmpIX91PoYtRA?=
+ =?us-ascii?Q?82XwvKaNY2X55/mi0qTSrtPbNOkLzwQKkI52+T/hu6dJycbJns7+mn2/hZIo?=
+ =?us-ascii?Q?ube6jZXivx+jTxh7hvXdGJZS0SZYKxxjPbMUIBurCtxMzG3RSYJt08NMo5U3?=
+ =?us-ascii?Q?/S8rN1SS9izv3WFL7qGIU7FT/JGfPls9ONMA47n+a0Td78Zou6fNr53j0+bt?=
+ =?us-ascii?Q?LA4Whh3putd/MRgGG0rzuOsffbYQb2NV4i2tIB+4kAXsKnp3GA+7vkL2lzZd?=
+ =?us-ascii?Q?keBqK3FNb8H9RHCnnpsDnzauTqE57f+RFMtUZJaHNq+KugzD?=
+X-OriginatorOrg: Nvidia.com
+X-MS-Exchange-CrossTenant-Network-Message-Id: fb8de088-0032-4609-abd4-08df2a35d064
+X-MS-Exchange-CrossTenant-AuthSource: IA0PR12MB8374.namprd12.prod.outlook.com
+X-MS-Exchange-CrossTenant-AuthAs: Internal
+X-MS-Exchange-CrossTenant-OriginalArrivalTime: 14 Oct 2026 20:57:53.0550
+ (UTC)
+X-MS-Exchange-CrossTenant-FromEntityHeader: Hosted
+X-MS-Exchange-CrossTenant-Id: 43083d15-7273-40c1-b7db-39efd9ccc17a
+X-MS-Exchange-CrossTenant-MailboxType: HOSTED
+X-MS-Exchange-CrossTenant-UserPrincipalName: UdRfAHv88kMoDpDiAnBpovJRHucKyWAFyrHF2NE8css3sp917R1g+T3VxIQxJtMb
+X-MS-Exchange-Transport-CrossTenantHeadersStamped: DS0PR12MB7607
+
+On 6 Oct 2026, at 22:12, Rik van Riel wrote:
+
+> With debug_guardpage_minorder set, expand() turns the unused halves of a
+> split into guard pages, which page_del_and_expand() leaves out of the free
+> counts. Freeing the allocated half credits only that half, and
+> __free_one_page() then merges the guard buddy with clear_page_guard(),
+> which no longer touches the counters.
+>
+> The merged block goes on a free list with the guard pages never counted,
+> so NR_FREE_PAGES falls behind the free lists by every guard that merges.
+> Before commit e0932b6c1f94 ("mm: page_alloc: consolidate free page
+> accounting"), __set_page_guard() and __clear_page_guard() adjusted the
+> counts themselves; that commit dropped both adjustments but kept the
+> subtraction implicit in expand().
+>
+> Count the guard pages under the merged block's migratetype when the
+> buddy is cleared. account_freepages() skips an isolated block as it does
+> for every other free page, and moving the block off the isolated list
+> counts it then.
+>
+> Booting a 16GB VM with debug_pagealloc=on debug_guardpage_minorder=1,
+> check the difference in free pages reported between /proc/vmstat
+> and /proc/buddyinfo.
+>
+> At three points (idle, after a read and file-creation load, after
+> a second load), check the difference between nr_free_pages and the
+> buddyinfo numbers in the normal zone, as a number of pages:
+>
+>                 idle   after load   after second load
+>     unpatched   -130        79205               99121
+>     patched      -16           45                   0
+>
+> The small remaining difference seems to be due to the numbers
+> not being read at exactly the same time, and is also seen
+> without guard pages.
+>
+> Fixes: e0932b6c1f94 ("mm: page_alloc: consolidate free page accounting")
+> Cc: stable@vger.kernel.org
+> Assisted-by: LLM
+> Signed-off-by: Rik van Riel <riel@surriel.com>
+> ---
+>  mm/page_alloc.c | 6 ++++--
+>  1 file changed, 4 insertions(+), 2 deletions(-)
+>
+Good catch.
+
+Reviewed-by: Zi Yan <ziy@nvidia.com>
+
+Best Regards,
+Yan, Zi
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from foss.arm.com (foss.arm.com [217.140.110.172])
+	by smtp.subspace.kernel.org (Postfix) with ESMTP id 37D354B8296
+	for <linux-kernel@vger.kernel.org>; Thu, 15 Oct 2026 08:20:55 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=217.140.110.172
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792052458; cv=none; b=G296AOgPNxxK+aiZrECZPcM3vFc7WE6zoGqEr+4jKP/TzVK5ySaI6+Bzq+BBPwdAyRxE31jjYfTs63tV8Qzzd9jiWi7yV9SbXQVtSlCtMWwz+wtGWhInU1uH5VaLf3+ubz66FJi4c3qRqzIYd1MKaea6d3N48308GeNylu58Fns=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792052458; c=relaxed/simple;
+	bh=F5wGTE/FgF7+DxZwQR6hrwUobidum0QUlEo4Hxn7PgY=;
+	h=Message-ID:Date:MIME-Version:Subject:To:Cc:References:From:
+	 In-Reply-To:Content-Type; b=RQb8uvz3k3A+SmOte3dwBsobCj9LlHSKBkj1pGKqjDQxA6Nukv0US5eMfqJGBF+GVh4zI4gfpEAgkUlxADM1kwwZihon0Zam4D+q8YJVzdHIxWoLtHWwPv3dZN3duaQwZ/HZmeGhTSPer/EekLE6l0RhRBrsYlbvsHWPSHEwG5g=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com; spf=pass smtp.mailfrom=arm.com; dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b=PfmiqPqt; arc=none smtp.client-ip=217.140.110.172
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=none dis=none) header.from=arm.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=arm.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (1024-bit key) header.d=arm.com header.i=@arm.com header.b="PfmiqPqt"
+Received: from usa-sjc-imap-foss1.foss.arm.com (unknown [10.121.207.14])
+	by usa-sjc-mx-foss1.foss.arm.com (Postfix) with ESMTP id BC0782F;
+	Thu, 15 Oct 2026 01:20:50 -0700 (PDT)
+Received: from [10.164.19.62] (unknown [10.164.19.62])
+	by usa-sjc-imap-foss1.foss.arm.com (Postfix) with ESMTPSA id 4C0883F871;
+	Thu, 15 Oct 2026 01:20:48 -0700 (PDT)
+DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=arm.com; s=foss;
+	t=1792052454; bh=F5wGTE/FgF7+DxZwQR6hrwUobidum0QUlEo4Hxn7PgY=;
+	h=Date:Subject:To:Cc:References:From:In-Reply-To:From;
+	b=PfmiqPqtNGQ2dfYvOxXeKNFpBumxHwD1dnsfs6AQ3si8OoeyswdyPCoLhpbWLXBZB
+	 sn3dTCfmjgXTHQN9NCjTotyUhehm0Hyq39Yd/3y4Ew5HkmxlfSbcTNN0vepn7KKauj
+	 zSfZsJOHcWrwtnsnxm/y3Cu6cc6e6RTEVvd/wrLE=
+Message-ID: <087678bc-41f8-4250-bde9-e9fe9399e67b@arm.com>
+Date: Thu, 15 Oct 2026 13:50:45 +0530
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+User-Agent: Mozilla Thunderbird
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on a
+ non-movable allocation
+To: Rik van Riel <riel@surriel.com>, Johannes Weiner <hannes@cmpxchg.org>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+ Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan <surenb@google.com>,
+ Michal Hocko <mhocko@suse.com>, Brendan Jackman <brendan.jackman@linux.dev>,
+ Zi Yan <ziy@nvidia.com>, Kairui Song <kasong@tencent.com>,
+ Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt <shakeel.butt@linux.dev>,
+ Barry Song <baohua@kernel.org>, Axel Rasmussen <axelrasmussen@google.com>,
+ Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>,
+ Baoquan He <baoquan.he@linux.dev>,
+ Baolin Wang <baolin.wang@linux.alibaba.com>,
+ David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>,
+ "Liam R. Howlett" <liam@infradead.org>, Mike Rapoport <rppt@kernel.org>,
+ linux-mm@kvack.org
+References: <20261007021250.1665929-1-riel@surriel.com>
+ <20261007021250.1665929-4-riel@surriel.com>
+ <20261014204836.GI371161@cmpxchg.org>
+ <5234543d2c1b44706501d2e079b41e95a6a1d200.camel@surriel.com>
+Content-Language: en-US
+From: Dev Jain <dev.jain@arm.com>
+In-Reply-To: <5234543d2c1b44706501d2e079b41e95a6a1d200.camel@surriel.com>
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+
+
+On 15/10/26 2:23 am, Rik van Riel wrote:
+> On Wed, 2026-10-14 at 22:48 +0200, Johannes Weiner wrote:
+>> On Tue, Oct 06, 2026 at 10:12:48PM -0400, Rik van Riel wrote:
+>>> try_to_claim_block() converts a movable pageblock for a non-movable
+>>> allocation only when half its pages are free or compatible.
+>>> Otherwise the steal path takes pages without converting, and
+>>> non-movable content sits in a block still typed movable.
+>>>
+>>> Convert a movable block on any non-movable claim, however few of
+>>> its pages are free, so the block's type matches the allocation it
+>>> serves.
+>>>
+>>> When other pages in the block are freed later, they end up on the
+>>> non-movable free lists, directing more non-movable allocations to
+>>> the already non-movable page blocks.
+>>>
+>>> Converting a non-movable pageblock to movable is made stricter:
+>>> a movable claim takes a non-movable block only when every page
+>>> is free or movable.
+>>>
+>>> Blocks straddling a zone edge are never claimed;
+>>> zone_spans_pageblock() tests for a block wholly inside its zone.
+>>>
+>>> Assisted-by: LLM
+>>> Signed-off-by: Rik van Riel <riel@surriel.com>
+>>
+>> I like this in theory, but wonder how this behaves in practice.
+>>
+>> The block is claimed, but the movable constituents aren't proactively
+>> kicked out.
+> 
+> I have code for that, too, but it seems like
+> it's a lot easier to get things reviewed in
+> small portions.
+> 
+> If you want I can resend this as a larger
+> series, with:
+> 1) the pageblock claiming
+> 2) per migrate type free lists
+> 3) evacuation of movable pages from unmovable 
+>    pageblocks, when the kernel free lists fall 
+>    below a watermark
+> 
+> That would be the full extent of the 2MB granularity
+> fragmentation avoidance stuff I have here.
+
+I think your patch series applied as-is would regress stuff:
+we may have lots of UNMOVABLE pageblocks with lots of
+movable allocations, unable to be rescued, hurting mTHP
+allocations.
+
+> 
+> Just let me know your preference.
+> 
+
+
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from shelob.surriel.com (shelob.surriel.com [96.67.55.147])
+	(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 5A8BE4DA9DB
+	for <linux-kernel@vger.kernel.org>; Thu, 15 Oct 2026 12:53:50 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org; arc=none smtp.client-ip=96.67.55.147
+ARC-Seal:i=1; a=rsa-sha256; d=subspace.kernel.org; s=arc-20240116;
+	t=1792068831; cv=none; b=jBGxsB/pZyhSJABcZCT9Ns53Nih4fFVt0uLdzHbxASUk3+bqg56mR0IiqSh2azoz8UODxU2vkAG9Pd3iPwtochD7DcwK02a1UfR0ziFlRDiAFotV67mtsH5/XdnAqPX9mjMhpAq9u8S3pX+7o3wqRRHfpcZdckNzgJEER6YwOos=
+ARC-Message-Signature:i=1; a=rsa-sha256; d=subspace.kernel.org;
+	s=arc-20240116; t=1792068831; c=relaxed/simple;
+	bh=+aloW1e/2hgj0CG7zlWvi6F85K8Mxq4LgXboRC8EEw4=;
+	h=Message-ID:Subject:From:To:Cc:Date:In-Reply-To:References:
+	 Content-Type:MIME-Version; b=T1rZ1fzWz9Hc1eRnC3Y6vpH6L+x2gzMgsnWYMrAFTJD81QdS8zCzLK2sNzdZSgAKqz2dSP6YXt8BkYWA+JI/eFgfNGQYG8T0xcSE0VNuP745AWbEqHAGPzBlvEyRVRLHTHVS5ta+rmibTAtMhJhWoxnToK71lW1AbwzWjp67dQ8=
+ARC-Authentication-Results:i=1; smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com; spf=pass smtp.mailfrom=surriel.com; dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b=X/k7N6fs; arc=none smtp.client-ip=96.67.55.147
+Authentication-Results: smtp.subspace.kernel.org; dmarc=pass (p=quarantine dis=none) header.from=surriel.com
+Authentication-Results: smtp.subspace.kernel.org; spf=pass smtp.mailfrom=surriel.com
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=surriel.com header.i=@surriel.com header.b="X/k7N6fs"
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=surriel.com
+	; s=mail; h=MIME-Version:Content-Transfer-Encoding:Content-Type:References:
+	In-Reply-To:Date:Cc:To:From:Subject:Message-ID:Sender:Reply-To:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID; bh=+aloW1e/2hgj0CG7zlWvi6F85K8Mxq4LgXboRC8EEw4=; b=X/k7N6
+	fspp5W6e8UAk0tlBTGlLJqt/knJxaZv/HSreyt27UeqP/L+ZLYrf4L+Uf3gy7wgOBVXAiXzHY1zvH
+	S5CWn586QQqCpePLdGEMgqCZ32XhhO3x3sEqWffk/P/+z+qjkHFRDScxg7b5tIb0cu6F01Ha48jYi
+	L30Hi7WKktwyrERXAwwRlVBA+GCW/RMWdy3IBISq0OcHnsRMb5LTGwTIdABSgRX1O7sPD4eQKsFiR
+	y5lb+J09Kz4B0swsv7QTJetgGBZgSNnKM8t8MKnCn/rH/nU5DQASnncdwnJQ4egOKPfT/drJ0aXsg
+	ktn+E1H/oKdhqOf5Txf/J68dvdZg==;
+Received: from [2601:18c:8100:a0e0:2541:b86e:2586:d219]
+	by shelob.surriel.com with esmtpsa  (TLS1.3) tls TLS_AES_256_GCM_SHA384
+	(Exim 4.99.5)
+	(envelope-from <riel@surriel.com>)
+	id 1xHKxH-00000008Tlo-4A2G;
+	Thu, 15 Oct 2026 12:53:08 +0000
+Message-ID: <a9c30209e1fc024a11664f959d4c1b697ceab5a5.camel@surriel.com>
+Subject: Re: [RFC PATCH 3/5] mm/page_alloc: convert any movable pageblock on
+ a non-movable allocation
+From: Rik van Riel <riel@surriel.com>
+To: Dev Jain <dev.jain@arm.com>, Johannes Weiner <hannes@cmpxchg.org>
+Cc: linux-kernel@vger.kernel.org, Andrew Morton <akpm@linux-foundation.org>,
+  Vlastimil Babka <vbabka@kernel.org>, Suren Baghdasaryan
+ <surenb@google.com>, Michal Hocko <mhocko@suse.com>,  Brendan Jackman
+ <brendan.jackman@linux.dev>, Zi Yan <ziy@nvidia.com>, Kairui Song
+ <kasong@tencent.com>, Qi Zheng	 <qi.zheng@linux.dev>, Shakeel Butt
+ <shakeel.butt@linux.dev>, Barry Song	 <baohua@kernel.org>, Axel Rasmussen
+ <axelrasmussen@google.com>, Yuanchu Xie	 <yuanchu@google.com>, Wei Xu
+ <weixugc@google.com>, Baoquan He	 <baoquan.he@linux.dev>, Baolin Wang
+ <baolin.wang@linux.alibaba.com>, David Hildenbrand <david@kernel.org>,
+ Lorenzo Stoakes <ljs@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
+ Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org
+Date: Thu, 15 Oct 2026 08:53:07 -0400
+In-Reply-To: <087678bc-41f8-4250-bde9-e9fe9399e67b@arm.com>
+References: <20261007021250.1665929-1-riel@surriel.com>
+	 <20261007021250.1665929-4-riel@surriel.com>
+	 <20261014204836.GI371161@cmpxchg.org>
+	 <5234543d2c1b44706501d2e079b41e95a6a1d200.camel@surriel.com>
+	 <087678bc-41f8-4250-bde9-e9fe9399e67b@arm.com>
+Autocrypt: addr=riel@surriel.com; prefer-encrypt=mutual;
+ keydata=mQENBFIt3aUBCADCK0LicyCYyMa0E1lodCDUBf6G+6C5UXKG1jEYwQu49cc/gUBTTk33A
+ eo2hjn4JinVaPF3zfZprnKMEGGv4dHvEOCPWiNhlz5RtqH3SKJllq2dpeMS9RqbMvDA36rlJIIo47
+ Z/nl6IA8MDhSqyqdnTY8z7LnQHqq16jAqwo7Ll9qALXz4yG1ZdSCmo80VPetBZZPw7WMjo+1hByv/
+ lvdFnLfiQ52tayuuC1r9x2qZ/SYWd2M4p/f5CLmvG9UcnkbYFsKWz8bwOBWKg1PQcaYHLx06sHGdY
+ dIDaeVvkIfMFwAprSo5EFU+aes2VB2ZjugOTbkkW2aPSWTRsBhPHhV6dABEBAAG0HlJpayB2YW4gU
+ mllbCA8cmllbEByZWRoYXQuY29tPokBHwQwAQIACQUCW5LcVgIdIAAKCRDOed6ShMTeg05SB/986o
+ gEgdq4byrtaBQKFg5LWfd8e+h+QzLOg/T8mSS3dJzFXe5JBOfvYg7Bj47xXi9I5sM+I9Lu9+1XVb/
+ r2rGJrU1DwA09TnmyFtK76bgMF0sBEh1ECILYNQTEIemzNFwOWLZZlEhZFRJsZyX+mtEp/WQIygHV
+ WjwuP69VJw+fPQvLOGn4j8W9QXuvhha7u1QJ7mYx4dLGHrZlHdwDsqpvWsW+3rsIqs1BBe5/Itz9o
+ 6y9gLNtQzwmSDioV8KhF85VmYInslhv5tUtMEppfdTLyX4SUKh8ftNIVmH9mXyRCZclSoa6IMd635
+ Jq1Pj2/Lp64tOzSvN5Y9zaiCc5FucXtB9SaWsgdmFuIFJpZWwgPHJpZWxAc3VycmllbC5jb20+iQE
+ +BBMBAgAoBQJSLd2lAhsjBQkSzAMABgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAAKCRDOed6ShMTe
+ g4PpB/0ZivKYFt0LaB22ssWUrBoeNWCP1NY/lkq2QbPhR3agLB7ZXI97PF2z/5QD9Fuy/FD/jddPx
+ KRTvFCtHcEzTOcFjBmf52uqgt3U40H9GM++0IM0yHusd9EzlaWsbp09vsAV2DwdqS69x9RPbvE/Ne
+ fO5subhocH76okcF/aQiQ+oj2j6LJZGBJBVigOHg+4zyzdDgKM+jp0bvDI51KQ4XfxV593OhvkS3z
+ 3FPx0CE7l62WhWrieHyBblqvkTYgJ6dq4bsYpqxxGJOkQ47WpEUx6onH+rImWmPJbSYGhwBzTo0Mm
+ G1Nb1qGPG+mTrSmJjDRxrwf1zjmYqQreWVSFEt26tBpSaWsgdmFuIFJpZWwgPHJpZWxAZmIuY29tP
+ okBPgQTAQIAKAUCW5LbiAIbIwUJEswDAAYLCQgHAwIGFQgCCQoLBBYCAwECHgECF4AACgkQznneko
+ TE3oOUEQgAsrGxjTC1bGtZyuvyQPcXclap11Ogib6rQywGYu6/Mnkbd6hbyY3wpdyQii/cas2S44N
+ cQj8HkGv91JLVE24/Wt0gITPCH3rLVJJDGQxprHTVDs1t1RAbsbp0XTksZPCNWDGYIBo2aHDwErhI
+ omYQ0Xluo1WBtH/UmHgirHvclsou1Ks9jyTxiPyUKRfae7GNOFiX99+ZlB27P3t8CjtSO831Ij0Ip
+ QrfooZ21YVlUKw0Wy6Ll8EyefyrEYSh8KTm8dQj4O7xxvdg865TLeLpho5PwDRF+/mR3qi8CdGbkE
+ c4pYZQO8UDXUN4S+pe0aTeTqlYw8rRHWF9TnvtpcNzZw==
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+User-Agent: Evolution 3.60.2 (3.60.2-1.fc44) 
+Precedence: bulk
+X-Mailing-List: linux-kernel@vger.kernel.org
+List-Id: <linux-kernel.vger.kernel.org>
+List-Subscribe: <mailto:linux-kernel+subscribe@vger.kernel.org>
+List-Unsubscribe: <mailto:linux-kernel+unsubscribe@vger.kernel.org>
+MIME-Version: 1.0
+
+On Thu, 2026-10-15 at 13:50 +0530, Dev Jain wrote:
+>=20
+> >=20
+> > I have code for that, too, but it seems like
+> > it's a lot easier to get things reviewed in
+> > small portions.
+> >=20
+> > If you want I can resend this as a larger
+> > series, with:
+> > 1) the pageblock claiming
+> > 2) per migrate type free lists
+> > 3) evacuation of movable pages from unmovable=C2=A0
+> > =C2=A0=C2=A0 pageblocks, when the kernel free lists fall=C2=A0
+> > =C2=A0=C2=A0 below a watermark
+> >=20
+> > That would be the full extent of the 2MB granularity
+> > fragmentation avoidance stuff I have here.
+>=20
+> I think your patch series applied as-is would regress stuff:
+> we may have lots of UNMOVABLE pageblocks with lots of
+> movable allocations, unable to be rescued, hurting mTHP
+> allocations.
+
+How should we move forward with this?
+
+Do do guys want to review this series first,
+and then I post an update with the other
+stuff, before any gets merged?
+
+Or do you want me to post a larger series
+all at once?
+
+Before I move on, do the combined policy
+changes from patches 3, 4, and 5 make sense
+to you (with or without evacuation) ?
+
+Patch 1 from this series can be merged all
+by itself as a separate thing.
+
+--=20
+All Rights Reversed.
+

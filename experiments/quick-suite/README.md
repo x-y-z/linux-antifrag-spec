@@ -1,10 +1,14 @@
 # Quick unmovable-fragmentation regression suite
 
-Runs the quick suite of `findings/05-experiments.md` in the `qemu-img/` VM (v7.3 dev kernel) and
-aggregates the results. Results and interpretation: `findings/06-quick-suite-results.md`.
+Runs the quick suite of `findings/05-experiments.md` in the `qemu-img/` VM (v7.3 dev kernel, or a
+patched build selected by the arm name) and aggregates the results.
+The `tfc` kernel is Rik van Riel's 2026-10-06 "keep non-movable pages out of movable pageblocks" RFC
+(branch `tfc-oct2026` of repos/linux, worktree /raid/ziy/src/linux-tfc, build /raid/ziy/build/linux-tfc;
+`KSRC=/raid/ziy/src/linux-tfc KBUILD=/raid/ziy/build/linux-tfc qemu-img/build-kernel.sh`). Results and interpretation: `findings/06-quick-suite-results.md`.
 
 ```
-host/run-all.sh REPS SCALE      # arms in $ARMS (default "base defrag"); suffix -3g/-4g = guest RAM; REP0, PORT0
+host/run-all.sh REPS SCALE      # arms in $ARMS (default "base defrag"); REP0, PORT0.  Arm = [<kernel>][defrag][-<N>g]:
+                                #   <kernel> picks /raid/ziy/build/linux-<kernel>/.../Image (e.g. tfc), defrag = vm.defrag_mode=1, -3g = 3 GiB guest
 host/run-arm.sh ARM REP [SCALE] # one VM on a private qcow2 overlay (/raid/ziy/vmrun), suite detached in the guest
 host/summarize.py results [glob]# markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread)
 guest/suite.sh ARM OUT [SCALE]  # phases p0–p6; writes OUT/{suite.log,snap/,probe/,extfrag_events.txt,extfrag.raw.gz,
