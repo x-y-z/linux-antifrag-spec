@@ -1,0 +1,103 @@
+#!/bin/bash
+# Quick unmovable-fragmentation regression suite (findings/05, research/workloads.md §4a).
+#   suite.sh ARM OUTDIR [SCALE]      ARM = base | defrag ; SCALE scales phase durations (default 1)
+set -u
+ARM=$1; OUT=$2; SCALE=${3:-1}
+G=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"; exec >> "$OUT/suite.log" 2>&1   # plain redirect: a tee process substitution makes bare `wait` hang (bash 5.2)
+dur() { python3 -I -c "import sys; print(max(5, int($1*$SCALE)))"; }
+say() { echo "=== [$(date +%T) up=$(cut -d. -f1 /proc/uptime)s] $*"; }
+WORK=/var/tmp/fragwork; mkdir -p $WORK
+
+say "suite start arm=$ARM scale=$SCALE kernel=$(uname -r)"
+{ uname -a; cat /proc/cmdline; sysctl vm.defrag_mode vm.min_free_kbytes vm.extfrag_threshold vm.compaction_proactiveness 2>/dev/null
+  cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag; nproc; free -m; } > "$OUT/env.txt"
+case "$ARM" in
+  defrag*) sysctl -w vm.defrag_mode=1 ;;
+  *)      sysctl -w vm.defrag_mode=0 ;;
+esac
+sysctl vm.defrag_mode >> "$OUT/env.txt"
+# page_owner stacks: lower the threshold for attribution later
+echo 1000 > /sys/kernel/debug/page_owner_stacks/count_threshold 2>/dev/null
+# extfrag tracing for the whole run via tracefs (trace-cmd record did not survive the detached session).
+# The reader is started inside a command substitution so it is not a job of this shell: the bare `wait`s below must not wait for it.
+TR=/sys/kernel/tracing
+echo 2048 > $TR/buffer_size_kb; echo > $TR/trace; echo 1 > $TR/events/kmem/mm_page_alloc_extfrag/enable
+TRACEPID=$( cat $TR/trace_pipe > $WORK/extfrag.raw 2>/dev/null & echo $! )
+sleep 2
+
+say "phase 0: baseline"
+"$G/snap.sh" "$OUT" p0-boot
+"$G/probe.sh" "$OUT" p0-boot
+"$G/snap.sh" "$OUT" p0-after-probe
+
+T=$(dur 240); say "phase 1: slab/dentry storm ${T}s"
+mkdir -p $WORK/files
+( for i in $(seq 1 200); do d=$WORK/files/d$i; mkdir -p $d; for j in $(seq 1 1000); do : > $d/f$j; done; done ) &
+stress-ng --temp-path $WORK --dentry 4 --dentries 50000 --getdent 2 -t $T -q &   # 4x50k + 200k files below: image has ~815k free inodes
+( end=$((SECONDS+T)); while [ $SECONDS -lt $end ]; do find / -xdev -type f -print0 2>/dev/null | xargs -0 stat >/dev/null 2>&1; done ) &
+wait
+rm -rf $WORK/files &
+"$G/snap.sh" "$OUT" p1-slab
+
+T=$(dur 300); say "phase 2: process churn ${T}s"
+stress-ng --fork 4 --exec 2 --pthread 2 --vfork 1 -t $T -q &
+( end=$((SECONDS+T)); i=0; while [ $SECONDS -lt $end ]; do
+    printf 'int main(){return %d;}\n' $i > $WORK/t.c; gcc -O1 -o $WORK/t $WORK/t.c 2>/dev/null; $WORK/t; i=$((i+1)); done; echo "compiles: $i" ) &
+wait
+"$G/snap.sh" "$OUT" p2-proc
+
+T=$(dur 120); say "phase 3: network buffers ${T}s"
+iperf3 -s -D -p 5201 >/dev/null 2>&1; sleep 1
+iperf3 -c 127.0.0.1 -p 5201 -P 8 -t $T -J > "$OUT/iperf.json" 2>&1 &
+stress-ng --sock 4 --udp 2 -t $T -q &
+wait
+pkill iperf3
+"$G/snap.sh" "$OUT" p3-net
+
+T=$(dur 300); say "phase 4: page-cache churn under memcg pressure ${T}s"
+MEMM=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))
+LIM=$(( MEMM * 70 / 100 )); [ $LIM -gt 3072 ] && LIM=3072                 # memcg limit: 3G, or 70 % of RAM on small guests
+ANON=$(( LIM * 90 / 100 ))                                                # anon working set just under the limit; 64K-file cache (512M) overflows it
+echo "memcg limit ${LIM}M anon ${ANON}M"
+mkdir -p /sys/fs/cgroup/fragcg && echo ${LIM}M > /sys/fs/cgroup/fragcg/memory.max
+mkdir -p $WORK/fio
+( echo $BASHPID > /sys/fs/cgroup/fragcg/cgroup.procs
+  fio --name=churn --directory=$WORK/fio --rw=randread --bs=4k --ioengine=psync --direct=0 \
+      --numjobs=4 --nrfiles=2048 --filesize=64k --openfiles=128 --file_service_type=random \
+      --time_based --runtime=$T --group_reporting --output-format=json --output="$OUT/fio.json" >/dev/null 2>&1 ) &
+( echo $BASHPID > /sys/fs/cgroup/fragcg/cgroup.procs
+  stress-ng --vm 2 --vm-bytes ${ANON}M --vm-keep -t $T -q ) &
+wait
+{ echo "## memory.events"; cat /sys/fs/cgroup/fragcg/memory.events; echo "## memory.stat"; cat /sys/fs/cgroup/fragcg/memory.stat; } > "$OUT/fragcg.txt"
+rm -rf $WORK/fio &
+"$G/snap.sh" "$OUT" p4-cache
+
+say "phase 5: probes before/after compaction"
+"$G/probe.sh" "$OUT" p5-before
+"$G/snap.sh" "$OUT" p5-before
+echo 1 > /proc/sys/vm/compact_memory
+"$G/probe.sh" "$OUT" p5-after-compact
+"$G/snap.sh" "$OUT" p5-after-compact
+
+say "phase 6: attribution"
+cat /sys/kernel/debug/page_owner_stacks/show_stacks > "$OUT/page_owner_stacks.txt" 2>/dev/null
+# full page_owner dump: which allocation sites own non-movable pages, and in which kind of pageblock they sit
+cat /sys/kernel/debug/page_owner > $WORK/page_owner.dump 2>/dev/null
+python3 -I "$G/pageowner_agg.py" $WORK/page_owner.dump > "$OUT/page_owner_agg.json" 2>"$OUT/page_owner_agg.err"
+echo "page_owner: $(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["pages_by_pagetype_blocktype"])' "$OUT/page_owner_agg.json" 2>/dev/null | cut -c1-300)"
+slabtop -o -s c 2>/dev/null | head -40 > "$OUT/slabtop.txt"
+echo 0 > $TR/events/kmem/mm_page_alloc_extfrag/enable; sleep 2; kill $TRACEPID 2>/dev/null
+echo "extfrag raw lines: $(wc -l < $WORK/extfrag.raw)"; head -3 $WORK/extfrag.raw
+gzip -c $WORK/extfrag.raw > "$OUT/extfrag.raw.gz"
+# change_ownership=1: the pageblock label now matches the allocation (a claim); =0: the label stays (a steal that
+# pollutes the block). fragmenting=1: the buddy taken was smaller than a pageblock. migratetypes: 0 U 1 M 2 R 3 HA 4 CMA
+awk '/mm_page_alloc_extfrag/ {
+  for (i=1;i<=NF;i++) { split($i,kv,"="); v[kv[1]]=kv[2] }
+  key = (v["change_ownership"]==1 ? "claim" : "steal") (v["fragmenting"]==1 ? "-partial" : "-wholeblock") "[" v["alloc_migratetype"] "<-" v["fallback_migratetype"] "] order" v["alloc_order"]
+  c[key]++ } END { for (k in c) print c[k], k }' $WORK/extfrag.raw | sort -rn > "$OUT/extfrag_events.txt"
+echo "extfrag events: $(awk '{s+=$1} END{print s+0}' "$OUT/extfrag_events.txt") (top: $(head -3 "$OUT/extfrag_events.txt" | tr '\n' ';'))"
+dmesg | grep -iE 'oom|warn|bug|error' | tail -20 > "$OUT/dmesg-issues.txt"
+rm -rf $WORK
+say "suite done"
+touch "$OUT/DONE"

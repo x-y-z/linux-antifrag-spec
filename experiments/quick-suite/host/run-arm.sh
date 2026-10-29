@@ -1,0 +1,40 @@
+#!/bin/bash
+# run-arm.sh ARM REP [SCALE]  — boot a VM on a private qcow2 overlay, run the guest suite detached,
+# poll for its DONE marker, collect results.   ARM = base | defrag
+#   results in experiments/quick-suite/results/<ARM>/run<REP>/
+# Env: PORT (ssh forward, default 2222), KERNEL (default: dev kernel via kdev.env), VMDIR, OVLDIR, MAXT (s)
+set -euo pipefail
+ARM=$1; REP=$2; SCALE=${3:-1}
+HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$HERE")
+VMDIR=${VMDIR:-$HOME/workspace1/qemu-img}
+OVLDIR=${OVLDIR:-/raid/ziy/vmrun}
+PORT=${PORT:-2222}
+MAXT=${MAXT:-10800}
+RES=$ROOT/results/$ARM/run$REP; rm -rf "$RES"; mkdir -p "$RES"
+KEY=$HERE/id_vmkey
+SSH="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $PORT root@localhost"
+log() { echo "[host $(date +%T) $ARM/run$REP] $*"; }
+
+mkdir -p "$OVLDIR"; OVL=$OVLDIR/$ARM-run$REP.qcow2
+qemu-img create -q -f qcow2 -b "$VMDIR/debian-trixie-arm64.img" -F raw "$OVL"
+cd "$VMDIR"
+case "$ARM" in *-[0-9]g|*-[0-9][0-9]g) MEM=${ARM##*-}; MEM=${MEM%g}G ;; *) MEM=${MEM:-8G} ;; esac   # arm suffix -4g => 4 GiB guest
+log "booting VM port=$PORT mem=$MEM overlay=$OVL share=$ROOT"
+( MEM=$MEM IMG=$OVL SHARE=$ROOT SSH_PORT=$PORT timeout $((MAXT+600)) ./run.sh "${KERNEL:-}" page_owner=on transparent_hugepage=madvise </dev/null > "$RES/console.log" 2>&1 || true ) &
+QPID=$!
+cleanup() { kill $QPID 2>/dev/null || true; rm -f "$OVL"; }
+trap cleanup EXIT
+for i in $(seq 1 60); do $SSH true 2>/dev/null && break; sleep 3; done
+$SSH true || { log "ssh never came up"; exit 1; }
+log "guest up; starting suite detached (scale=$SCALE)"
+$SSH "cd /root && nohup setsid bash /mnt/host/guest/suite.sh $ARM /mnt/host/results/$ARM/run$REP $SCALE >/dev/null 2>&1 </dev/null &"
+t0=$SECONDS
+while [ ! -f "$RES/DONE" ]; do
+  sleep 30
+  kill -0 $QPID 2>/dev/null || { log "VM exited before suite finished"; exit 1; }
+  [ $((SECONDS-t0)) -lt $MAXT ] || { log "suite timed out after ${MAXT}s"; $SSH "dmesg > /mnt/host/results/$ARM/run$REP/dmesg.txt" || true; exit 1; }
+done
+log "suite finished in $((SECONDS-t0))s; collecting dmesg and powering off"
+$SSH "dmesg > /mnt/host/results/$ARM/run$REP/dmesg.txt; poweroff" 2>/dev/null || true
+wait $QPID || true
+log "done: $RES"

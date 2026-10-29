@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Aggregate quick-suite results into markdown tables.
+Usage: summarize.py RESULTS_DIR [run-glob]   (default glob: run[0-9]*)"""
+import json, sys, glob, os, statistics, re, collections
+root = sys.argv[1]
+pat = sys.argv[2] if len(sys.argv) > 2 else 'run[0-9]*'
+TAGS = ['p0-boot', 'p0-after-probe', 'p1-slab', 'p2-proc', 'p3-net', 'p4-cache', 'p5-before', 'p5-after-compact']
+PROBES = ['p0-boot', 'p5-before', 'p5-after-compact']
+
+def load(p):
+    try:
+        return json.load(open(p))
+    except Exception:
+        return None
+
+def med(xs):
+    xs = [x for x in xs if x is not None]
+    if not xs: return None
+    return statistics.median(xs)
+
+def fmt(x, nd=3):
+    if x is None: return '—'
+    if isinstance(x, float): return f'{x:.{nd}f}'
+    return str(x)
+
+def vmstat_val(run, tag, key):
+    p = os.path.join(run, 'snap', tag + '.txt')
+    try:
+        for line in open(p):
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == key:
+                return int(parts[1])
+    except Exception:
+        pass
+    return None
+
+arms = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+out = []
+for arm in arms:
+    runs = sorted(glob.glob(os.path.join(root, arm, pat)))
+    runs = [r for r in runs if os.path.isdir(os.path.join(r, 'snap'))]
+    if not runs: continue
+    out.append(f'\n### arm `{arm}` — {len(runs)} run(s): {", ".join(os.path.basename(r) for r in runs)}\n')
+    out.append('| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |')
+    out.append('|---|---|---|---|---|---|---|---|---|')
+    for tag in TAGS:
+        b2 = [load(os.path.join(r, 'snap', tag + '.blocks2m.json')) for r in runs]
+        b1 = [load(os.path.join(r, 'snap', tag + '.blocks1g.json')) for r in runs]
+        f2 = [load(os.path.join(r, 'snap', tag + '.free2m.json')) for r in runs]
+        b2 = [x for x in b2 if x]; b1 = [x for x in b1 if x]; f2 = [x for x in f2 if x]
+        if not b2: continue
+        free2m = [sum(v for k, v in d.items() if k.startswith('free2M_')) for d in f2]
+        nfpb = [vmstat_val(r, tag, 'nr_free_pages_blocks') for r in runs]
+        out.append('| %s | %s | %s | %s | %s | %s | %s / %s / %s | %s | %s |' % (
+            tag, fmt(med([d.get('U') for d in b2])), fmt(med([d.get('A_now') for d in b2])),
+            fmt(med([d.get('A_after_compaction') for d in b2])),
+            fmt(med([d['unmovable_pages'] for d in b2]), 0), fmt(med([d.get('scatter') for d in b2]), 1),
+            fmt(med([d['HAS_UNMOVABLE'] for d in b1]), 0), fmt(med([d['MOVABLE_ONLY'] for d in b1]), 0),
+            fmt(med([d['FREE'] for d in b1]), 0), fmt(med(free2m), 0), fmt(med(nfpb), 0)))
+    # page_owner view per phase: allocated non-movable pages only (pcp-held free pages excluded)
+    po_any = any(os.path.exists(os.path.join(r, 'snap', 'p0-boot.po.json')) for r in runs)
+    if po_any:
+        out.append('')
+        out.append('| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |')
+        out.append('|---|---|---|---|---|')
+        for tag in TAGS:
+            pos = [load(os.path.join(r, 'snap', tag + '.po.json')) for r in runs]
+            b2 = [load(os.path.join(r, 'snap', tag + '.blocks2m.json')) for r in runs]
+            pairs = [(p_['nonmovable_alloc'], b) for p_, b in zip(pos, b2) if p_ and b]
+            if not pairs: continue
+            out.append('| %s | %s | %s | %s | %s / %s / %s |' % (
+                tag, fmt(med([n['blocks'] / b['blocks'] for n, b in pairs])), fmt(med([n['pages'] for n, _ in pairs]), 0),
+                fmt(med([n['regions_1g'] for n, _ in pairs]), 0),
+                fmt(med([n['blocks_by_block_label'].get('Movable', 0) for n, _ in pairs]), 0),
+                fmt(med([n['blocks_by_block_label'].get('Unmovable', 0) for n, _ in pairs]), 0),
+                fmt(med([n['blocks_by_block_label'].get('Reclaimable', 0) for n, _ in pairs]), 0)))
+    # pageblock labels from /proc/pagetypeinfo ("Number of blocks type")
+    def block_types(run, tag):
+        p = os.path.join(run, 'snap', tag + '.txt'); hdr = None; tot = {}
+        try:
+            for line in open(p):
+                if line.startswith('Number of blocks type'):
+                    hdr = line.split()[4:]
+                elif hdr and line.startswith('Node') and 'zone' in line:
+                    for k, v in zip(hdr, line.split()[4:]): tot[k] = tot.get(k, 0) + int(v)
+        except Exception: pass
+        return tot or None
+    out.append('')
+    out.append('| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |')
+    out.append('|---|---|---|---|---|---|')
+    for tag in TAGS:
+        bts = [b for b in (block_types(r, tag) for r in runs) if b]
+        if not bts: continue
+        out.append('| %s | %s | %s | %s | %s | %s |' % (tag, *[fmt(med([b.get(k, 0) for b in bts]), 0) for k in ['Unmovable', 'Reclaimable', 'Movable', 'HighAtomic', 'CMA']]))
+    out.append('')
+    out.append('| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |')
+    out.append('|---|---|---|---|---|---|---|---|')
+    for tag in PROBES:
+        th = [load(os.path.join(r, 'probe', tag + '.thp.json')) for r in runs]
+        hg = [load(os.path.join(r, 'probe', tag + '.hugetlb.json')) for r in runs]
+        th = [x for x in th if x]; hg = [x for x in hg if x]
+        if not th: continue
+        g1 = []
+        for d in hg:
+            try: g1.append(int(d['hugetlb_1g_got_of_4']))
+            except Exception: pass
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s |' % (
+            tag, fmt(med([d.get('thp_success') for d in th])),
+            fmt(med([d['fault_ns_p50'] / 1000 for d in th]), 1), fmt(med([d['fault_ns_p99'] / 1000 for d in th]), 1),
+            fmt(med([d['thp_fault_alloc_d'] for d in hg]), 0), fmt(med([d['thp_fault_fallback_d'] for d in hg]), 0),
+            '%s/%s' % (fmt(med([d['hugetlb_2m_got_of_512'] for d in hg]), 0), fmt(med([d.get('hugetlb_2m_asked', 512) for d in hg]), 0)),
+            '%s/%s' % (fmt(med(g1), 0), fmt(med([d.get('hugetlb_1g_asked', 4) for d in hg]), 0))))
+    # extfrag events
+    out.append('')
+    tot = {}
+    for r in runs:
+        p = os.path.join(r, 'extfrag_events.txt')
+        if not os.path.exists(p): continue
+        for line in open(p):
+            m = re.match(r'\s*(\d+)\s+(.*)', line)
+            if m:
+                tot.setdefault(m.group(2), []).append(int(m.group(1)))
+    if tot:
+        out.append('| extfrag event (median count per run) | count |')
+        out.append('|---|---|')
+        for k, v in sorted(tot.items(), key=lambda kv: -statistics.median(kv[1]))[:12]:
+            out.append(f'| {k} | {fmt(med(v), 0)} |')
+    # activity counters: deltas between the boot snapshot and the last snapshot, PSI, memcg events
+    def psi_full_total(run, tag):
+        p = os.path.join(run, 'snap', tag + '.txt')
+        try:
+            for line in open(p):
+                if line.startswith('full '):
+                    m = re.search(r'total=(\d+)', line)
+                    if m: return int(m.group(1))
+        except Exception: pass
+        return None
+    def fragcg(run, key):
+        try:
+            for line in open(os.path.join(run, 'fragcg.txt')):
+                parts = line.split()
+                if len(parts) == 2 and parts[0] == key: return int(parts[1])
+        except Exception: pass
+        return None
+    out.append('')
+    out.append('| activity (boot → p5-after-compact unless noted; median per run) | value |')
+    out.append('|---|---|')
+    def delta(key, a='p0-boot', b='p5-after-compact'):
+        vs = []
+        for r in runs:
+            x, y = vmstat_val(r, a, key), vmstat_val(r, b, key)
+            if x is not None and y is not None: vs.append(y - x)
+        return med(vs)
+    for key in ['compact_stall', 'compact_success', 'compact_fail', 'compact_daemon_wake', 'pgmigrate_success', 'pgmigrate_fail',
+                'allocstall_normal', 'allocstall_movable', 'pgsteal_kswapd', 'pgsteal_direct', 'pgsteal_khugepaged',
+                'thp_fault_alloc', 'thp_fault_fallback']:
+        out.append(f'| Δ {key} | {fmt(delta(key), 0)} |')
+    out.append(f'| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | {fmt(delta("compact_success", "p5-before", "p5-after-compact"), 0)} |')
+    out.append(f'| Δ pgmigrate_success p5-before → p5-after-compact | {fmt(delta("pgmigrate_success", "p5-before", "p5-after-compact"), 0)} |')
+    for tag in ['p1-slab', 'p4-cache', 'p5-before']:
+        out.append(f'| nr_slab_unreclaimable @ {tag} (pages) | {fmt(med([vmstat_val(r, tag, "nr_slab_unreclaimable") for r in runs]), 0)} |')
+        out.append(f'| nr_slab_reclaimable @ {tag} (pages) | {fmt(med([vmstat_val(r, tag, "nr_slab_reclaimable") for r in runs]), 0)} |')
+    out.append(f'| PSI memory full total @ p5-before (µs) | {fmt(med([psi_full_total(r, "p5-before") for r in runs]), 0)} |')
+    out.append(f'| PSI memory full accrued during p4 (µs) | {fmt(med([(psi_full_total(r, "p4-cache") or 0) - (psi_full_total(r, "p3-net") or 0) for r in runs if psi_full_total(r, "p4-cache") is not None]), 0)} |')
+    out.append(f'| fragcg memory.events max / oom_kill | {fmt(med([fragcg(r, "max") for r in runs]), 0)} / {fmt(med([fragcg(r, "oom_kill") for r in runs]), 0)} |')
+    # per-run spread of the key endpoints
+    out.append('')
+    out.append('| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |')
+    out.append('|---|---|---|---|---|---|---|---|---|---|')
+    for r in runs:
+        def u(tag):
+            d = load(os.path.join(r, 'snap', tag + '.blocks2m.json')); return fmt(d.get('U')) if d else '—'
+        b1 = load(os.path.join(r, 'snap', 'p5-before.blocks1g.json'))
+        th = load(os.path.join(r, 'probe', 'p5-before.thp.json'))
+        hb = load(os.path.join(r, 'probe', 'p5-before.hugetlb.json')); ha = load(os.path.join(r, 'probe', 'p5-after-compact.hugetlb.json'))
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
+            os.path.basename(r), u('p0-boot'), u('p1-slab'), u('p4-cache'), u('p5-before'), u('p5-after-compact'),
+            b1['HAS_UNMOVABLE'] if b1 else '—', fmt(th.get('thp_success')) if th else '—',
+            hb['hugetlb_1g_got_of_4'] if hb else '—', ha['hugetlb_1g_got_of_4'] if ha else '—'))
+    # page_owner attribution (median pages per run), when the full dump was aggregated
+    po = [load(os.path.join(r, 'page_owner_agg.json')) for r in runs]; po = [x for x in po if x]
+    if po:
+        out.append('')
+        out.append('| page_owner @ end of run: page type in block type | pages (median) |')
+        out.append('|---|---|')
+        keys = sorted({k for d in po for k in d['pages_by_pagetype_blocktype']}, key=lambda k: -med([d['pages_by_pagetype_blocktype'].get(k, 0) for d in po]))
+        for k in keys[:10]:
+            out.append(f'| {k} | {fmt(med([d["pages_by_pagetype_blocktype"].get(k, 0) for d in po]), 0)} |')
+        out.append('')
+        out.append('| top non-movable allocation sites (first run) | pages | allocs |')
+        out.append('|---|---|---|')
+        for e in po[0]['top_nonmovable_sites'][:15]:
+            out.append(f'| `{e["site"]}` | {e["pages"]} | {e["allocs"]} |')
+    # extfrag events per phase (claim = label changed, steal = label unchanged), from the raw trace + phase boundaries
+    import gzip
+    def phase_bounds(run):
+        bounds = []
+        try:
+            for line in open(os.path.join(run, 'suite.log')):
+                m = re.match(r'=== \[\S+ up=(\d+)s\] (phase \d|suite done)', line)
+                if m: bounds.append((int(m.group(1)), m.group(2)))
+        except Exception: pass
+        return bounds
+    def events_by_phase(run):
+        p = os.path.join(run, 'extfrag.raw.gz'); bounds = phase_bounds(run)
+        if not os.path.exists(p) or not bounds: return None
+        cnt = collections.defaultdict(collections.Counter)
+        for line in gzip.open(p, 'rt', errors='replace'):
+            if 'mm_page_alloc_extfrag' not in line: continue
+            m = re.search(r'\s(\d+)\.\d+:\s+mm_page_alloc_extfrag', line)
+            co = re.search(r'change_ownership=(\d)', line); fr = re.search(r'fragmenting=(\d)', line)
+            am = re.search(r'alloc_migratetype=(\d)', line)
+            if not (m and co and fr and am): continue
+            t = int(m.group(1)); ph = 'p0'
+            for b, name in bounds:
+                if t >= b: ph = name.replace('phase ', 'p').replace('suite done', 'end')
+            kind = ('claim' if co.group(1) == '1' else 'steal') + ('-partial' if fr.group(1) == '1' else '')
+            cnt[ph][kind + (' by non-movable' if am.group(1) in ('0', '2', '3') else ' by movable')] += 1
+        return cnt
+    ebp = [e for e in (events_by_phase(r) for r in runs) if e]
+    if ebp:
+        kinds = sorted({k for e in ebp for c in e.values() for k in c})
+        out.append('')
+        out.append('| extfrag events per phase (median per run) | ' + ' | '.join(kinds) + ' |')
+        out.append('|---|' + '---|' * len(kinds))
+        for ph in ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6']:
+            vals = [fmt(med([e.get(ph, {}).get(k, 0) for e in ebp]), 0) for k in kinds]
+            if any(v not in ('0', '—') for v in vals):
+                out.append(f'| {ph} | ' + ' | '.join(vals) + ' |')
+    # workload sanity
+    comp = []
+    for r in runs:
+        try:
+            for line in open(os.path.join(r, 'suite.log')):
+                if line.startswith('compiles:'):
+                    comp.append(int(line.split()[1]))
+        except Exception: pass
+    if comp:
+        out.append(f'\nworkload sanity: compiles in phase 2 median {fmt(med(comp),0)}')
+print('\n'.join(out))

@@ -1,0 +1,25 @@
+=== [08:30:32 up=3s] suite start arm=defrag scale=1 kernel=7.3.0-kdev
+vm.defrag_mode = 1
+=== [08:30:34 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.0784 A_now=0.8933 A_comp=0.9216 unm_pages=131367 scatter=1.25  1G: FREE=4 MOV=0 UNM=4 of 8
+[probe p0-boot] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109728, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 88288, "fault_ns_p90": 93952, "fault_ns_p99": 110144, "total_ms": 130} hugetlb: 2M 512/512 1G 4/4 (vmstat thp alloc +1025 fallback +0)
+[snap p0-after-probe] 2M: U=0.0798 A_now=0.8926 A_comp=0.9202 unm_pages=131491 scatter=1.27  1G: FREE=3 MOV=0 UNM=5 of 8
+=== [08:30:36 up=7s] phase 1: slab/dentry storm 240s
+[snap p1-slab] 2M: U=0.2188 A_now=0.748 A_comp=0.7812 unm_pages=239697 scatter=1.91  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:34:48 up=259s] phase 2: process churn 300s
+stress-ng: info:  [8011] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [7977] fork: WARNING: finished prematurely after just 0.50 sec
+compiles: 11051
+[snap p2-proc] 2M: U=0.2095 A_now=0.7517 A_comp=0.7905 unm_pages=166725 scatter=2.64  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:39:48 up=559s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.2092 A_now=0.752 A_comp=0.7908 unm_pages=167647 scatter=2.62  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:41:50 up=681s] phase 4: page-cache churn under memcg pressure 300s
+[snap p4-cache] 2M: U=0.2183 A_now=0.7346 A_comp=0.7817 unm_pages=168107 scatter=2.72  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:47:53 up=1044s] phase 5: probes before/after compaction
+[probe p5-before] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109732, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 49600, "fault_ns_p90": 51008, "fault_ns_p99": 76480, "total_ms": 52} hugetlb: 2M 512/512 1G 1/4 (vmstat thp alloc +1025 fallback +0)
+[snap p5-before] 2M: U=0.2065 A_now=0.7349 A_comp=0.7935 unm_pages=167199 scatter=2.59  1G: FREE=1 MOV=0 UNM=7 of 8
+[probe p5-after-compact] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109716, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 49760, "fault_ns_p90": 51232, "fault_ns_p99": 77024, "total_ms": 52} hugetlb: 2M 512/512 1G 1/4 (vmstat thp alloc +1025 fallback +0)
+[snap p5-after-compact] 2M: U=0.2073 A_now=0.7463 A_comp=0.7927 unm_pages=167487 scatter=2.6  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:47:55 up=1046s] phase 6: attribution
+extfrag events: 0 (top: )
+=== [08:48:26 up=1076s] suite done

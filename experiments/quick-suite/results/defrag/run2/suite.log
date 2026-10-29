@@ -1,0 +1,28 @@
+=== [08:30:48 up=2s] suite start arm=defrag scale=1 kernel=7.3.0-kdev
+vm.defrag_mode = 1
+=== [08:30:50 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.0784 A_now=0.8943 A_comp=0.9216 unm_pages=134245 scatter=1.22  1G: FREE=4 MOV=0 UNM=4 of 8
+[probe p0-boot] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109728, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 91232, "fault_ns_p90": 96736, "fault_ns_p99": 118240, "total_ms": 134} hugetlb: 2M 512/512 1G 4/4 (vmstat thp alloc +1025 fallback +0)
+[snap p0-after-probe] 2M: U=0.0791 A_now=0.8936 A_comp=0.9209 unm_pages=131027 scatter=1.27  1G: FREE=3 MOV=0 UNM=5 of 8
+=== [08:30:52 up=7s] phase 1: slab/dentry storm 240s
+[snap p1-slab] 2M: U=0.2317 A_now=0.7334 A_comp=0.7683 unm_pages=245116 scatter=1.98  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:35:04 up=258s] phase 2: process churn 300s
+stress-ng: info:  [7702] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [7683] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7682] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7684] fork: WARNING: finished prematurely after just 0.50 sec
+compiles: 11002
+[snap p2-proc] 2M: U=0.2292 A_now=0.7332 A_comp=0.7708 unm_pages=167352 scatter=2.87  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:40:04 up=559s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.228 A_now=0.7332 A_comp=0.772 unm_pages=167591 scatter=2.85  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:42:06 up=681s] phase 4: page-cache churn under memcg pressure 300s
+/mnt/host/guest/suite.sh: line 62: 73806 Killed                  fio --name=churn --directory=$WORK/fio --rw=randread --bs=4k --ioengine=psync --direct=0 --numjobs=4 --nrfiles=2048 --filesize=64k --openfiles=128 --file_service_type=random --time_based --runtime=$T --group_reporting --output-format=json --output="$OUT/fio.json" > /dev/null 2>&1
+[snap p4-cache] 2M: U=0.2319 A_now=0.7209 A_comp=0.7681 unm_pages=167896 scatter=2.9  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:47:07 up=982s] phase 5: probes before/after compaction
+[probe p5-before] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109728, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 52672, "fault_ns_p90": 59104, "fault_ns_p99": 75136, "total_ms": 55} hugetlb: 2M 512/512 1G 1/4 (vmstat thp alloc +1025 fallback +0)
+[snap p5-before] 2M: U=0.231 A_now=0.7249 A_comp=0.769 unm_pages=167375 scatter=2.89  1G: FREE=1 MOV=0 UNM=7 of 8
+[probe p5-after-compact] thp: {"regions_2m": 1025, "anon_huge_kb": 2099200, "rss_kb": 2109728, "thp_regions": 1025, "thp_success": 1.0, "fault_ns_p50": 52192, "fault_ns_p90": 56608, "fault_ns_p99": 72256, "total_ms": 55} hugetlb: 2M 512/512 1G 1/4 (vmstat thp alloc +1025 fallback +0)
+[snap p5-after-compact] 2M: U=0.2322 A_now=0.7375 A_comp=0.7678 unm_pages=167540 scatter=2.91  1G: FREE=1 MOV=0 UNM=7 of 8
+=== [08:47:10 up=984s] phase 6: attribution
+extfrag events: 0 (top: )
+=== [08:47:40 up=1014s] suite done

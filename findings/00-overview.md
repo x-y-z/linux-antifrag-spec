@@ -28,6 +28,19 @@
    (pack densely), while the aging lesson — it is the *usage pattern*, not
    fullness, that ages a layout — argues for lifetime-aware placement and for
    evaluation by aging runs, not by utilisation sweeps.
+6. **Measured on v7.3 (quick suite, `06-quick-suite-results.md`).** One slab/dentry
+   storm at ≤ 25 % utilisation raises the share of 2 MiB blocks holding unmovable
+   pages from 0.08 to 0.22 and taints 7 of 8 one-gigabyte regions; compaction cannot
+   undo it and the 1 GiB hugetlb probe drops from 4/4 to 1/4 while 2 MiB THP still
+   succeeds 100 %. `defrag_mode` is a no-op on any guest with a populated zone below
+   `ZONE_NORMAL` (the common server layout: `ALLOC_NOFRAGMENT` is already implied), and
+   on a single-zone guest it eliminates steals (0 vs 294 k events, 0.5 k vs 36 k
+   non-movable pages in Movable blocks) and restores 2 MiB THP (100 %/74 µs p99 vs
+   89.5 %/2.5 ms) at the price of 6× more kswapd reclaim and 28× more allocation
+   stalls — but it leaves every 1 GiB region tainted in both guests. Residue is mostly
+   reclaimable slab (ext4 inodes, dentries) and ext4's deliberately unmovable metadata
+   buffers, and whole-block claims of order-10 buddies spread it over 2.7× more blocks
+   than its volume needs (`scatter`).
 
 ## Where each piece lives
 
@@ -38,6 +51,7 @@
 | Farach-Colton et al. | `research/farach-colton-antifragmentation.md`, `research/papers/` | `FarachColton.lean` | `03-farach-colton-mapping.md` |
 | Proposed algorithm + hooks | — | `Proposal.lean` | `04-proposed-algorithm.md` |
 | Workloads / metrics | `research/workloads.md` | — | `05-experiments.md` |
+| Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`) | `experiments/quick-suite/` | — | `06-quick-suite-results.md` |
 
 ## Proof status
 
