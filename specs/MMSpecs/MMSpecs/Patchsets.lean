@@ -106,18 +106,53 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
 /-- **Goal property of the series** (cover letter: "keeps new placements to
 their own type and stops polluting movable blocks"): through the buddy paths,
 a non-movable request never lands in a block that is labelled MOVABLE
-afterwards — *without* needing `ALLOC_NOFRAGMENT`.  Under v7.3 this only held
+afterwards — *without* needing `ALLOC_NOFRAGMENT`.  Under v7.3 this only holds
 with `defrag_mode` (`Linux.nofragment_alloc_label`), and `Linux.steal_can_pollute`
-shows it fails without.  TODO(proof): shares the lemmas of
-`Linux.nofragment_alloc_label`; the `steal` case uses
-`firstStealFallback_not_movable` + hygiene. -/
+shows it fails without. -/
 theorem nonmovable_alloc_not_in_movable_block {fl : AllocFlags}
     {z z' : Zone g} {p o : Nat} {mt : MT} (hmt : mt ≠ .movable)
     (hwf : WF z) (hh : Hygiene z)
     (hs : Step fl z (.alloc p o mt) z')
     (hnotpcp : ∀ lmt, (p, o, lmt) ∉ z.pcp) :
     ∀ q, p ≤ q → q < p + 2 ^ o → z'.label (g.blockOf q) ≠ .movable := by
-  sorry
+  intro q h1 h2
+  cases hs with
+  | base hs' hcond =>
+    cases hs' with
+    | smallest hsm =>
+      obtain ⟨hoc, hmem, -⟩ := hsm
+      rw [mem_freeList] at hmem
+      simp only [allocate_label, expand_label]
+      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; exact hmt
+    | fromReserve _ hsm =>
+      obtain ⟨hoc, hmem, -⟩ := hsm
+      rw [mem_freeList] at hmem
+      simp only [allocate_label, expand_label]
+      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; decide
+    | claimBig _ hmin _ hc _ _ hmem =>
+      rw [mem_freeList] at hmem
+      have hoc := le_trans (le_claimMinOrder g o fl) hmin
+      rw [claimBig_label hwf hmem.2.1 hc hoc q h1 h2]; exact hmt
+    | claimBlock _ _ hc _ _ hmem _ hsm =>
+      rw [mem_freeList] at hmem
+      simp only [allocate_label, expand_label]
+      rw [claimBlock_label hwf hh hmem.2.1 hc hsm q h1 h2]; exact hmt
+    | steal hnf _ hoc hff hmem _ =>
+      rw [mem_freeList] at hmem
+      simp only [allocate_label, expand_label]
+      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]
+      intro hmov
+      exact hcond p o mt rfl ⟨_, _, hnf, hoc, hff, hmov, hmt⟩
+    | pcpAlloc hmem => exact absurd hmem (hnotpcp _)
+  | claimBlock _ _ hc _ _ hmem _ hsm =>
+    rw [mem_freeList] at hmem
+    simp only [allocate_label, expand_label]
+    rw [claimBlock_label hwf hh hmem.2.1 hc hsm q h1 h2]; exact hmt
+  | steal _ _ hoc hff hmem =>
+    rw [mem_freeList] at hmem
+    simp only [allocate_label, expand_label]
+    rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]
+    exact firstStealFallback_not_movable z _ mt _ hmt hff
 
 end TypeFollowsContent
 

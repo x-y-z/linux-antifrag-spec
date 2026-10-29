@@ -360,18 +360,188 @@ theorem movable_alloc_preserves_thpCapable {fl : AllocFlags} {z z' : Zone g} {p 
   simp only [Finset.mem_filter] at hq ⊢
   exact ⟨hq.1, key q hq.2⟩
 
+/-! ### Label lemmas -/
+
+@[simp] theorem expand_label (z : Zone g) p c o mt : (expand z p c o mt).label = z.label := rfl
+@[simp] theorem allocate_label (z : Zone g) p o mt : (allocate z p o mt).label = z.label := rfl
+@[simp] theorem setLabelRange_label (z : Zone g) p c mt b :
+    (setLabelRange z p c mt).label b =
+      if g.blockOf p ≤ b ∧ b < g.blockOf p + 2 ^ c / g.blockPages then mt else z.label b := rfl
+theorem relabelBlock_label (z : Zone g) b mt b' :
+    (relabelBlock z b mt).label b' = if b' = b then mt else z.label b' := by
+  simp [relabelBlock, setLabel, moveBlockFree, Function.update_apply]
+theorem relabelBlock_freeMT (z : Zone g) b mt p :
+    (relabelBlock z b mt).freeMT p =
+      if g.blockOf p = b ∧ (z.page p).isFree = true then mt else z.freeMT p := rfl
+@[simp] theorem relabelBlock_page' (z : Zone g) b mt p : (relabelBlock z b mt).page p = z.page p := by
+  simp
+
+theorem mem_freeList {z : Zone g} {p c : Nat} {mt : MT} :
+    p ∈ z.freeList c mt ↔ p < g.nrPages ∧ z.page p = .free c ∧ z.freeMT p = mt := by
+  unfold freeList allFreeHeads
+  simp only [Finset.mem_filter, Finset.mem_range]
+  constructor
+  · rintro ⟨⟨h1, _⟩, h2, h3⟩; exact ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, by simp [h2, PageState.isFree]⟩, h2, h3⟩
+
+/-- Alignment transfers to smaller orders. -/
+theorem aligned_of_le {p a b : Nat} (h : a ≤ b) (hp : p % 2 ^ b = 0) : p % 2 ^ a = 0 :=
+  Nat.mod_eq_zero_of_dvd (dvd_trans (Nat.pow_dvd_pow 2 h) (Nat.dvd_of_mod_eq_zero hp))
+
+/-- A sub-block buddy lies inside one pageblock. -/
+theorem blockOf_eq_within (g : Geometry) {p q o : Nat} (ho : o ≤ g.pageblockOrder)
+    (hal : p % 2 ^ o = 0) (h1 : p ≤ q) (h2 : q < p + 2 ^ o) : g.blockOf q = g.blockOf p := by
+  unfold Geometry.blockOf Geometry.blockPages
+  have hpos : 0 < 2 ^ o := Nat.two_pow_pos o
+  obtain ⟨m, hm⟩ : ∃ m, 2 ^ g.pageblockOrder = 2 ^ o * m :=
+    ⟨2 ^ (g.pageblockOrder - o), by rw [← pow_add, Nat.add_sub_of_le ho]⟩
+  rw [hm, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
+  congr 1
+  obtain ⟨a, rfl⟩ : ∃ a, p = 2 ^ o * a :=
+    ⟨p / 2 ^ o, (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hal)).symm⟩
+  rw [Nat.mul_div_cancel_left a hpos]
+  obtain ⟨r, hr, rfl⟩ : ∃ r, r < 2 ^ o ∧ q = 2 ^ o * a + r := ⟨q - 2 ^ o * a, by omega, by omega⟩
+  rw [Nat.mul_add_div hpos, Nat.div_eq_of_lt hr, Nat.add_zero]
+
+/-- A buddy of order ≥ `pageblockOrder` covers exactly the blocks
+`[blockOf p, blockOf p + 2^c / blockPages)`. -/
+theorem blockOf_range_big (g : Geometry) {p q c : Nat} (hc : g.pageblockOrder ≤ c)
+    (hal : p % 2 ^ c = 0) (h1 : p ≤ q) (h2 : q < p + 2 ^ c) :
+    g.blockOf p ≤ g.blockOf q ∧ g.blockOf q < g.blockOf p + 2 ^ c / g.blockPages := by
+  have hB : 0 < g.blockPages := g.blockPages_pos
+  have hdvd : g.blockPages ∣ 2 ^ c := Nat.pow_dvd_pow 2 hc
+  have hdp : g.blockPages ∣ p := dvd_trans hdvd (Nat.dvd_of_mod_eq_zero hal)
+  refine ⟨Nat.div_le_div_right h1, ?_⟩
+  have hk : 2 ^ c = 2 ^ c / g.blockPages * g.blockPages := (Nat.div_mul_cancel hdvd).symm
+  have hlt : q / g.blockPages < (p + 2 ^ c) / g.blockPages :=
+    Nat.div_lt_div_of_lt_of_dvd (dvd_add hdp hdvd) h2
+  unfold Geometry.blockOf
+  calc q / g.blockPages < (p + 2 ^ c) / g.blockPages := hlt
+    _ = p / g.blockPages + 2 ^ c / g.blockPages := by
+      conv_lhs => rw [hk]
+      rw [Nat.add_mul_div_right _ _ hB]
+
+/-- The head of a free buddy on list `mt` lies in a block labelled `mt`, and so
+does every frame of any sub-buddy of it (hygiene + alignment / big-buddy
+uniformity). -/
+theorem label_of_head {z : Zone g} (hwf : WF z) (hh : Hygiene z) {p c o : Nat} {mt : MT}
+    (hp : z.page p = .free c) (hmt : z.freeMT p = mt) (hoc : o ≤ c) :
+    ∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = mt := by
+  intro q h1 h2
+  have hal := hwf.head_aligned p c hp
+  have hlab : z.label (g.blockOf p) = mt := by rw [← hmt]; exact (hh.list_eq_label p c hp).symm
+  by_cases ho : o ≤ g.pageblockOrder
+  · rw [blockOf_eq_within g ho (aligned_of_le hoc hal) h1 h2]; exact hlab
+  · have hc : g.pageblockOrder ≤ c := by omega
+    have h2' : q < p + 2 ^ c := lt_of_lt_of_le h2 (Nat.add_le_add_left (Nat.pow_le_pow_right (by norm_num) hoc) p)
+    rw [hh.big_buddy_uniform p c hp hc q h1 h2']; exact hlab
+
+/-- `min_order` never drops below the requested order. -/
+theorem le_claimMinOrder (g : Geometry) (o : Nat) (fl : AllocFlags) : o ≤ claimMinOrder g o fl := by
+  unfold claimMinOrder; split_ifs <;> omega
+
+/-- Labels after a whole-block claim of a big buddy. -/
+theorem claimBig_label {z : Zone g} (hwf : WF z) {p c o : Nat} {mt : MT}
+    (hp : z.page p = .free c) (hc : g.pageblockOrder ≤ c) (hoc : o ≤ c) :
+    ∀ q, p ≤ q → q < p + 2 ^ o →
+      (allocate (expand (setLabelRange z p c mt) p c o mt) p o mt).label (g.blockOf q) = mt := by
+  intro q h1 h2
+  have hal := hwf.head_aligned p c hp
+  have h2' : q < p + 2 ^ c := lt_of_lt_of_le h2 (Nat.add_le_add_left (Nat.pow_le_pow_right (by norm_num) hoc) p)
+  have := blockOf_range_big g hc hal h1 h2'
+  simp only [allocate_label, expand_label, setLabelRange_label, if_pos this]
+
+/-- Labels after a sub-block claim: `relabelBlock` then `__rmqueue_smallest`. -/
+theorem claimBlock_label {z : Zone g} (hwf : WF z) (hh : Hygiene z) {p c : Nat} {mt : MT}
+    (hp : z.page p = .free c) (hc : c < g.pageblockOrder) {o c' p' : Nat}
+    (hs : smallestAt (relabelBlock z (g.blockOf p) mt) o c' mt p') :
+    ∀ q, p' ≤ q → q < p' + 2 ^ o → (relabelBlock z (g.blockOf p) mt).label (g.blockOf q) = mt := by
+  obtain ⟨hoc, hmem, -⟩ := hs
+  rw [mem_freeList] at hmem
+  obtain ⟨-, hp', hfm⟩ := hmem
+  rw [relabelBlock_page'] at hp'
+  rw [relabelBlock_freeMT] at hfm
+  have hal := hwf.head_aligned p' c' hp'
+  set b := g.blockOf p with hb
+  -- the label of p's own block after the claim is `mt`
+  have hlab : (relabelBlock z b mt).label (g.blockOf p') = mt := by
+    rw [relabelBlock_label]
+    split_ifs with heq
+    · rfl
+    · split_ifs at hfm with hcond
+      · exact absurd hcond.1 heq
+      · rw [← hfm]; exact (hh.list_eq_label p' c' hp').symm
+  intro q h1 h2
+  by_cases ho : o ≤ g.pageblockOrder
+  · rw [blockOf_eq_within g ho (aligned_of_le hoc hal) h1 h2]; exact hlab
+  · -- big sub-buddy: p' is a head of order ≥ pageblockOrder, which cannot sit in
+    -- block `b` (that block holds the small head `p`), so hygiene of `z` applies
+    have hc' : g.pageblockOrder ≤ c' := by omega
+    have hne : g.blockOf p' ≠ b := by
+      intro heq
+      have hB : 0 < g.blockPages := g.blockPages_pos
+      have hdp' : g.blockPages ∣ p' := dvd_trans (Nat.pow_dvd_pow 2 hc') (Nat.dvd_of_mod_eq_zero hal)
+      have hstart : p' = b * g.blockPages := by
+        rw [← heq]; unfold Geometry.blockOf; exact (Nat.div_mul_cancel hdp').symm
+      have hpin : b * g.blockPages ≤ p ∧ p < b * g.blockPages + g.blockPages := by
+        rw [hb]; unfold Geometry.blockOf
+        exact ⟨Nat.div_mul_le_self _ _, Nat.lt_div_mul_add hB⟩
+      have hBle : g.blockPages ≤ 2 ^ c' := Nat.pow_le_pow_right (by norm_num) hc'
+      rcases Nat.lt_or_ge p' p with hlt | hge
+      · have := hwf.tails p' c' hp' p hlt (by omega)
+        rw [hp] at this; exact absurd this (by simp)
+      · have hpp : p = p' := by omega
+        subst hpp
+        rw [hp] at hp'
+        have : c = c' := by simpa using hp'
+        omega
+    have hfm' : z.freeMT p' = mt := by
+      split_ifs at hfm with hcond
+      · exact absurd hcond.1 hne
+      · exact hfm
+    have h2' : q < p' + 2 ^ c' := lt_of_lt_of_le h2 (Nat.add_le_add_left (Nat.pow_le_pow_right (by norm_num) hoc) p')
+    have hz : z.label (g.blockOf q) = mt := by
+      rw [hh.big_buddy_uniform p' c' hp' hc' q h1 h2', ← hfm']
+      exact (hh.list_eq_label p' c' hp').symm
+    rw [relabelBlock_label]
+    split_ifs
+    · rfl
+    · exact hz
+
 /-- **Label discipline under `ALLOC_NOFRAGMENT`** (defrag_mode): a non-movable
 request served through the buddy paths (not the pcp cache) lands in blocks
-labelled with its own type — the allocator refuses to steal single pages, and
-claiming relabels before handing out.  Requires freelist hygiene of the start
-state.  TODO(proof): needs the hygiene-of-relabelBlock and alignment lemmas. -/
+labelled with its own type (or HIGHATOMIC when served from the reserve) — the
+allocator refuses to steal single pages, and claiming relabels before handing
+out.  Requires freelist hygiene of the start state. -/
 theorem nofragment_alloc_label {fl : AllocFlags} (hnf : fl.nofragment = true)
-    {z z' : Zone g} {p o : Nat} {mt : MT} (hmt : mt ≠ .movable)
+    {z z' : Zone g} {p o : Nat} {mt : MT}
     (hwf : WF z) (hh : Hygiene z)
     (hs : Step fl z (.alloc p o mt) z')
     (hnotpcp : ∀ lmt, (p, o, lmt) ∉ z.pcp) :
-    ∀ q, p ≤ q → q < p + 2 ^ o → z'.label (g.blockOf q) = mt ∨ z'.label (g.blockOf q) = .highatomic := by
-  sorry
+    ∀ q, p ≤ q → q < p + 2 ^ o →
+      z'.label (g.blockOf q) = mt ∨ z'.label (g.blockOf q) = .highatomic := by
+  intro q h1 h2
+  cases hs with
+  | smallest hsm =>
+    obtain ⟨hoc, hmem, -⟩ := hsm
+    rw [mem_freeList] at hmem
+    left; simp only [allocate_label, expand_label]
+    exact label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2
+  | fromReserve _ hsm =>
+    obtain ⟨hoc, hmem, -⟩ := hsm
+    rw [mem_freeList] at hmem
+    right; simp only [allocate_label, expand_label]
+    exact label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2
+  | claimBig _ hmin hcmax hc _ _ hmem =>
+    rw [mem_freeList] at hmem
+    have hoc := le_trans (le_claimMinOrder g o fl) hmin
+    left; exact claimBig_label hwf hmem.2.1 hc hoc q h1 h2
+  | claimBlock _ _ hc _ _ hmem _ hsm =>
+    rw [mem_freeList] at hmem
+    left; simp only [allocate_label, expand_label]
+    exact claimBlock_label hwf hh hmem.2.1 hc hsm q h1 h2
+  | steal hnf' => rw [hnf] at hnf'; exact absurd hnf' (by decide)
+  | pcpAlloc hmem => exact absurd hmem (hnotpcp _)
 
 /-- **Freelist hygiene is an invariant of v7.3** (the content of the 6.10 series).
 TODO(proof): case analysis over `Step`; the delicate cases are `freeOne` with
