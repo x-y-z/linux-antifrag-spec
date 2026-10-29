@@ -135,11 +135,29 @@ cannot cause unbounded taint; they can only trade *which* regions are tainted an
 * Compared with `defrag_mode` alone: defrag_mode achieves R2 but not R3 (it does not
   choose *which* clean block to convert), hence no bound on tainted regions.
 
-## 7. Open items
+## 7. Why R3/R5 are not optional: the reviewers' objection, formalised
+
+Johannes Weiner's objection to the October "convert any movable block" patch
+("the next unmovable request might well claim another mostly movable block … a
+flurry of short-lived unmovable allocations might explode the unmovable blocks")
+and Dev Jain's ("lots of UNMOVABLE pageblocks with lots of movable allocations,
+unable to be rescued") describe an allocator that satisfies R2 but not R3/R5. In
+the bin model that allocator is `BaseStep` at block granularity: each claim event
+may open a new block, so the number of non-movable blocks tracks the number of
+*events*, not the live volume (`base_can_scatter`). The contract of §4 forbids it:
+a claim may open a fresh block/region only when no tainted one has capacity, and
+evacuation keeps that capacity available. That is the precise sense in which the
+proposal answers the review thread rather than restating the patch.
+
+## 8. Open items
 
 1. Prove `TypeFollowsContent.nonmovable_alloc_not_in_movable_block` and
    `Linux.hygiene_invariant` in Lean (block-level correctness of R2).
 2. Extend the bin model with movable content inside tainted regions and an
-   evacuation step, to make K dynamic and bound it from below.
-3. Quantify `peak` under DCPerf-like workloads (see `05-experiments.md`) to turn the
+   evacuation step, to make K dynamic and bound it from below; model the
+   block-granularity version to state the reviewers' scenario as a theorem.
+3. Model pcp ownership together with partly-used block conversion (research
+   report §D.14: PCPBuddy pages merging under a stale list index after a
+   HIGHATOMIC/isolation/October-style conversion).
+4. Quantify `peak` under DCPerf-like workloads (see `05-experiments.md`) to turn the
    bound into an expected number of 1 GB ranges per machine size.

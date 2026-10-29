@@ -1,0 +1,85 @@
+# Findings overview (2026-10-29)
+
+## Headline results
+
+1. **The v7.3 allocator has no bound on how far unmovable memory spreads.**
+   Without `ALLOC_NOFRAGMENT`, `__rmqueue_steal` places non-movable pages in
+   MOVABLE blocks without relabelling, and `rmqueue_bulk` caches whole batches of
+   such pages so later requests never reach the claim path. In the abstract bin
+   model, `n` non-movable pages can taint `n` distinct 1 GB regions
+   (`BinModel.base_can_scatter`, proved). This is the formal shadow of van Riel's
+   "0 of 754 ranges free after 53 days".
+2. **Packing yields a provable bound.** Under the discipline "fill a tainted region
+   that still has capacity before opening a clean one", the number of tainted
+   regions never exceeds ⌈peak non-movable pages / K⌉ (`BinModel.taint_bound`,
+   proved by an inductive invariant), hence at least `regions − ⌈peak/K⌉` regions
+   stay 1 GB-capable (`gigaCapable_bound`).
+3. **The bound is policy-independent.** Any placement policy satisfying the
+   admissibility contract — including every eBPF tie-breaker — inherits the bound
+   (`Proposal.taint_bound_policy`, `admissible_choice`). The contract is the only
+   thing the kernel must enforce; the hook may pick *which* admissible region and
+   *whether to refuse*.
+4. **Movable allocations are harmless; non-movable placement is everything.**
+   `Linux.movable_alloc_preserves_thpCapable` (proved) and
+   `Realloc.impure_persists` (proved): an unmovable page pins its block until it
+   dies, and nothing (not compaction) can undo it.
+5. **Farach-Colton's lesson transfers inverted.** PMAs keep gaps everywhere to make
+   moves cheap; for unmovable content the right invariant is the opposite
+   (pack densely), while the aging lesson — it is the *usage pattern*, not
+   fullness, that ages a layout — argues for lifetime-aware placement and for
+   evaluation by aging runs, not by utilisation sweeps.
+
+## Where each piece lives
+
+| topic | research | spec | findings |
+|---|---|---|---|
+| Linux v7.3 mechanisms | kernel source | `Linux.lean` | `01-linux-v7.3-model.md` |
+| 2026 patchsets (Weiner pcp buddy, van Riel SPB/GigaBlocks, type-follows-content, defrag_mode fixes) | `research/linux-mm-patchsets.md`, `research/mail/` | `Patchsets.lean` | `02-patchsets.md` |
+| Farach-Colton et al. | `research/farach-colton-antifragmentation.md`, `research/papers/` | `FarachColton.lean` | `03-farach-colton-mapping.md` |
+| Proposed algorithm + hooks | — | `Proposal.lean` | `04-proposed-algorithm.md` |
+| Workloads / metrics | `research/workloads.md` | — | `05-experiments.md` |
+
+## Proof status
+
+Proved (no `sorry`): `MT.fallbacks_*`, `Geometry.two_halfBlock`,
+`Zone.thpCapable_iff_no_pinned`, `polluted_not_thpCapable`, `movable_le_block`,
+`pinned_le_block`; `Linux.claim_leaves_at_most_half_movable`, `allocate_movable_pinned`,
+`expand_pinned`, `movable_alloc_preserves_thpCapable`; `PMA.τ_mono`, `ρ_anti`,
+`free_cells_lower`; `Aging.layoutScore_le_one`; `Realloc.impure_persists`;
+`TypeFollowsContent.firstStealFallback_not_movable`; `PcpOwnership.owned_block_label_stable`;
+`SPB.clean_gigaCapable`, `taint_only_when_unavoidable`; `BinModel.total_eq_sum_tainted`,
+`total_of_all_full`, `inv_init`, `total_update`, `tainted_update_*`, `inv_step`,
+`inv_steps`, `taint_bound`, `gigaCapable_bound`, `base_can_scatter`;
+`Proposal.pstep_sub_step`, `psteps_sub_steps`, `taint_bound_policy`,
+`admissible_choice`, `refuse_admissible`, `canonical_admissible`.
+
+Open (`TODO(proof)`): `Linux.hygiene_invariant`, `Linux.nofragment_alloc_label`,
+`Linux.steal_can_pollute` (witness), `TypeFollowsContent.nonmovable_alloc_not_in_movable_block`.
+
+Imported from papers (`PAPER`, stated with `sorry` by design):
+`PMA.pma_amortized_moves`, `ContiguousObjects.classsort_O1_moves`,
+`Realloc.folklore_inv_eps`, `Realloc.lower_bound_log_inv_eps`.
+
+## Points of contact with the live review threads
+
+* The October 2026 objections (Weiner, Dev Jain) to "convert any movable block"
+  are the R2-without-R3/R5 scenario; see `02-patchsets.md` §3 and
+  `04-proposed-algorithm.md` §7.
+* Research report §D lists 27 invariants (8 enforced in v7.3, 7 for the pcp buddy
+  allocator, 9 for gigablocks, 3 compaction interactions); the Lean files cover
+  D.1 (hygiene), D.2 (homogeneous large buddies), D.6 (fallback policy),
+  D.9/D.12 (ownership, routing — abstractly), D.16/D.17 (placement follows
+  content, strict movable conversion), D.22 (no placement-induced failure =
+  refusal), and the packing bound that the report's §E open problems ask for.
+  Not yet covered: D.3–D.5 (locking/accounting), D.14 (pcp vs conversion),
+  D.20–D.21 (bounded hot-path work, supply headroom), D.23 (evacuation epoch
+  liveness).
+
+## Method notes
+
+* All mailing-list facts were retrieved with `semcode` against the complete
+  linux-mm archive (604,163 messages); message-ids are recorded in
+  `research/linux-mm-patchsets.md` and the raw threads in `research/mail/`.
+* The Lean models over-approximate the kernel (nondeterministic choice of free
+  pages and claim orders); every safety property proved about them holds for
+  the kernel, but liveness/performance claims do not follow from them.

@@ -42,11 +42,25 @@ variable {g : Geometry}
 /-! ## Part A — "type follows content" (van Riel, 2026-10-06) -/
 namespace TypeFollowsContent
 
-/-- Patch 3/5: *convert any movable pageblock on a non-movable allocation*.
-The 50 % compatibility threshold only remains for the other type pairs. -/
+/-- Patch 3/5, `should_claim_used_block()` (replaces the `free + alike ≥ half`
+rule for every type pair; zone-straddling blocks never change type):
+```
+if (is_migrate_movable(start_type)) return free_pages + movable_pages == pageblock_nr_pages;
+if (is_migrate_movable(block_type)) return true;
+return free_pages >= (1 << (pageblock_order - 1));
+```
+i.e. *non-movable → movable only if no non-movable page is present*,
+*movable → non-movable always*, *UNMOVABLE ↔ RECLAIMABLE at half free*. -/
 def claimThresholdMet' (g : Geometry) (mt blockMt : MT) (freePages movablePages : Nat) : Prop :=
-  if mt ≠ .movable ∧ blockMt = .movable then True
-  else Linux.claimThresholdMet g mt blockMt freePages movablePages
+  if mt = .movable then freePages + movablePages = g.blockPages
+  else if blockMt = .movable then True
+  else g.halfBlock ≤ freePages
+
+/-- Strictness of the movable direction (invariant D.17 of the research
+report): a block only becomes MOVABLE when it holds no pinned page at all. -/
+theorem claim_to_movable_strict (g : Geometry) (blockMt : MT) (fp mp : Nat)
+    (h : claimThresholdMet' g .movable blockMt fp mp) : fp + mp = g.blockPages := by
+  simpa [claimThresholdMet'] using h
 
 /-- Patch 4/5: *skip movable blocks during non-movable steals*: the fallback
 list consulted by `__rmqueue_steal` drops MOVABLE for non-movable requests. -/

@@ -380,16 +380,90 @@ theorem hygiene_invariant {fl : AllocFlags} {z z' : Zone g} {e : Event}
     (hwf : WF z) (hh : Hygiene z) (hs : Step fl z e z') : Hygiene z' := by
   sorry
 
-/-- **Stealing pollutes**: without `ALLOC_NOFRAGMENT` there is a reachable,
-well-formed, hygienic state in which a single order-0 unmovable request turns a
-THP-capable movable block into a polluted one.  (Witness: a two-block zone
-whose unmovable block is full and whose movable block is entirely free.)
-TODO(proof): construct the witness and discharge `Step.steal`. -/
+/-! ### Witness for the stealing hazard
+
+A zone of two pageblocks of two pages each (`pageblockOrder = 1`,
+`MAX_PAGE_ORDER = 1`): block 0 is UNMOVABLE and full, block 1 is MOVABLE and
+entirely free.  One order-0 UNMOVABLE request has no free page of its own type,
+its first fallback with a non-empty list is MOVABLE, and without
+`ALLOC_NOFRAGMENT` the steal path hands out page 2 without relabelling block 1,
+which is now polluted. -/
+
+/-- Two blocks of two frames. -/
+def gW : Geometry := ⟨1, 1, 2, le_rfl, Nat.one_pos⟩
+
+/-- Frames 0,1 pinned in block 0; frames 2,3 free order-0 heads in block 1. -/
+def zW : Zone gW where
+  page := fun p => if p < 2 then .used .unmovable else if p < 4 then .free 0 else .used .unmovable
+  label := fun b => if b = 0 then .unmovable else .movable
+  freeMT := fun _ => .movable
+  pcp := []
+
+/-- Case split on a frame of `zW`: pinned, or a free order-0 head in `{2,3}`. -/
+theorem zW_page_free {p o : Nat} (h : zW.page p = .free o) : o = 0 ∧ 2 ≤ p ∧ p < 4 := by
+  simp only [zW] at h
+  split_ifs at h with h1 h2 <;> simp only [reduceCtorEq, PageState.free.injEq] at h <;> omega
+
+theorem zW_no_tail (q : Nat) : zW.page q ≠ .tail := by
+  simp only [zW]; split_ifs <;> simp
+
+theorem zW_wf : WF zW := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro p o h
+    obtain ⟨rfl, -, -⟩ := zW_page_free h
+    simp [Nat.mod_one]
+  · intro p o h
+    obtain ⟨rfl, -, -⟩ := zW_page_free h
+    simp [gW]
+  · intro p o h
+    obtain ⟨rfl, -, h4⟩ := zW_page_free h
+    simp only [gW, Geometry.nrPages, Geometry.blockPages]
+    omega
+  · intro p o h q hpq hq
+    obtain ⟨rfl, -, -⟩ := zW_page_free h
+    simp at hq
+    omega
+  · intro q h
+    exact absurd h (zW_no_tail q)
+
+theorem zW_hygiene : Hygiene zW := by
+  refine ⟨?_, ?_⟩
+  · intro p o h
+    obtain ⟨rfl, h2, h4⟩ := zW_page_free h
+    have hb : gW.blockOf p = 1 := by
+      simp only [gW, Geometry.blockOf, Geometry.blockPages]; omega
+    simp [zW, hb]
+  · intro p o h ho
+    obtain ⟨rfl, -, -⟩ := zW_page_free h
+    simp [gW] at ho
+
+theorem zW_clean : zW.nrPolluted = 0 := by decide
+
+theorem zW_noFree : noFreeOfType zW 0 .unmovable := by
+  intro c _
+  apply Finset.filter_eq_empty_iff.mpr
+  intro p _
+  simp [zW]
+
+/-- The polluted successor state. -/
+def zW' : Zone gW := allocate (expand zW 2 0 0 .movable) 2 0 .unmovable
+
+theorem zW_step : Step AllocFlags.default zW (.alloc 2 0 .unmovable) zW' := by
+  refine Step.steal rfl zW_noFree le_rfl ?_ ?_ ?_
+  · decide
+  · decide
+  · intro c' _ hc'; omega
+
+theorem zW'_polluted : 0 < zW'.nrPolluted := by decide
+
+/-- **Stealing pollutes**: without `ALLOC_NOFRAGMENT` there is a well-formed,
+hygienic state with no polluted block in which a single order-0 UNMOVABLE
+request pollutes a THP-capable MOVABLE block. -/
 theorem steal_can_pollute :
     ∃ (g : Geometry) (z z' : Zone g) (p : Nat),
       WF z ∧ Hygiene z ∧ z.nrPolluted = 0 ∧
-      Step AllocFlags.default z (.alloc p 0 .unmovable) z' ∧ 0 < z'.nrPolluted := by
-  sorry
+      Step AllocFlags.default z (.alloc p 0 .unmovable) z' ∧ 0 < z'.nrPolluted :=
+  ⟨gW, zW, zW', 2, zW_wf, zW_hygiene, zW_clean, zW_step, zW'_polluted⟩
 
 end Properties
 
