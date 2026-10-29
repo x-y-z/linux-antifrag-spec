@@ -17,11 +17,18 @@ guest/snap.sh, probe.sh         # one snapshot / one THP+hugetlb probe
 guest/blockscan.py              # kpageflags block classifier (FREE / MOVABLE_ONLY / HAS_UNMOVABLE), --order 18 for 1 GiB
 guest/pageowner_agg.py          # page_owner dump → pages by (page type, block type), blocks/regions with non-movable, call sites
 guest/thp_probe.py              # mmap N GiB + MADV_HUGEPAGE, fault timing, AnonHugePages
+host/leak_analyze.py RESULTS/arm/runX > report.md   # for a run made with SUITE_ENV=LEAK=1 (relabel kprobe trace with
+                                #   stacks + raw page_owner dumps in po/): which non-movable pages sit in Movable-labelled
+                                #   blocks, migrated vs allocated in place, label history of each block
 ```
+Example: `sg kvm -c 'SUITE_ENV=LEAK=1 PORT=2222 ./host/run-arm.sh tfc-3g leak1 1'` (findings/06 §3.7, "The leak").
 The guest is reached with `host/id_vmkey` (gitignored; the public key is in the image's
 `/root/.ssh/authorized_keys`). Needs the `kvm` group (`sg kvm -c ...`).
 
 Pitfalls met while building it: a `>(tee …)` process substitution makes bash 5.2's bare `wait` hang;
 `trace-cmd record` dies with a detached session (tracefs is read directly instead); the image has
 ~815 k free inodes; a large `buffer_size_kb` is itself a scattered unmovable allocation (keep it small);
-`ALLOC_NOFRAGMENT` is implied for `ZONE_NORMAL` whenever a lower zone is populated (`-3g` arms avoid that).
+`ALLOC_NOFRAGMENT` is implied for `ZONE_NORMAL` whenever a lower zone is populated (`-3g` arms avoid that);
+page_owner's page "type" is the allocation gfp's migratetype and travels with the record across migration, so
+"Unmovable in Movable block" includes LRU pages compaction moved there (look for "last migrate reason";
+`pageowner_agg.py` reports them separately); `gzip -c` on a debugfs file writes an empty archive — `cat` it through a pipe.

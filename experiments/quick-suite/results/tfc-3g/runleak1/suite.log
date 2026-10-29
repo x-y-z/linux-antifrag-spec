@@ -1,0 +1,39 @@
+=== [14:40:14 up=3s] suite start arm=tfc-3g scale=1 kernel=7.3.0-kdev-00006-g7befada45d50
+vm.defrag_mode = 0
+/mnt/host/guest/suite.sh: line 32: echo: write error: Invalid argument
+/mnt/host/guest/suite.sh: line 34: /sys/kernel/tracing/events/kprobes/relabel_pfn/enable: No such file or directory
+/mnt/host/guest/suite.sh: line 36: /sys/kernel/tracing/events/kprobes/pfnmap/enable: No such file or directory
+/mnt/host/guest/suite.sh: line 36: /sys/kernel/tracing/events/kprobes/pfnmap/enable: No such file or directory
+=== [14:40:16 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.11 A_now=0.8158 A_comp=0.89 unm_pages=67446 scatter=1.28  1G: FREE=1 MOV=0 UNM=2 of 3  po: nm_pages=35355 nm_blocks=78 nm_regions=2 by_label={'Unmovable': 66, 'Reclaimable': 11, 'CMA': 1}
+[probe p0-boot] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061124, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 88416, "fault_ns_p90": 94720, "fault_ns_p99": 110720, "total_ms": 64} hugetlb: 2M 128/128 1G 1/1 (vmstat thp alloc +513 fallback +0)
+[snap p0-after-probe] 2M: U=0.1211 A_now=0.8112 A_comp=0.8789 unm_pages=66227 scatter=1.44  1G: FREE=1 MOV=0 UNM=2 of 3  po: nm_pages=35033 nm_blocks=78 nm_regions=2 by_label={'Unmovable': 66, 'Reclaimable': 11, 'CMA': 1}
+=== [14:40:20 up=9s] phase 1: slab/dentry storm 240s
+[snap p1-slab] 2M: U=0.7389 A_now=0.2051 A_comp=0.2611 unm_pages=188829 scatter=3.08  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=95664 nm_blocks=1037 nm_regions=3 by_label={'Unmovable': 173, 'Reclaimable': 835, 'Movable': 28, 'CMA': 1}
+=== [14:44:29 up=258s] phase 2: process churn 300s
+stress-ng: info:  [7588] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [7569] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7567] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7568] fork: WARNING: finished prematurely after just 0.50 sec
+compiles: 12621
+[snap p2-proc] 2M: U=0.7363 A_now=0.1901 A_comp=0.2637 unm_pages=107326 scatter=5.4  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=94588 nm_blocks=1028 nm_regions=3 by_label={'Unmovable': 173, 'Reclaimable': 826, 'Movable': 28, 'CMA': 1}
+=== [14:49:31 up=560s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.7363 A_now=0.1901 A_comp=0.2637 unm_pages=108495 scatter=5.34  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=95530 nm_blocks=1028 nm_regions=3 by_label={'Unmovable': 173, 'Reclaimable': 826, 'Movable': 28, 'CMA': 1}
+=== [14:51:35 up=683s] phase 4: page-cache churn under memcg pressure 300s
+memcg limit 2063M anon 1856M
+/mnt/host/guest/suite.sh: line 82: 83410 Killed                  fio --name=churn --directory=$WORK/fio --rw=randread --bs=4k --ioengine=psync --direct=0 --numjobs=4 --nrfiles=2048 --filesize=64k --openfiles=128 --file_service_type=random --time_based --runtime=$T --group_reporting --output-format=json --output="$OUT/fio.json" > /dev/null 2>&1
+[snap p4-cache] 2M: U=0.6562 A_now=0.2031 A_comp=0.3438 unm_pages=75872 scatter=6.8  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=62755 nm_blocks=875 nm_regions=3 by_label={'Unmovable': 213, 'Reclaimable': 633, 'Movable': 28, 'CMA': 1}
+=== [14:56:39 up=987s] phase 5: probes before/after compaction
+[probe p5-before] thp(1G): {"regions_2m": 513, "anon_huge_kb": 878592, "rss_kb": 889428, "thp_regions": 429, "thp_success": 0.8363, "fault_ns_p50": 50112, "fault_ns_p90": 179072, "fault_ns_p99": 2740704, "total_ms": 82} hugetlb: 2M 128/128 1G 0/1 (vmstat thp alloc +429 fallback +84)
+[snap p5-before] 2M: U=0.6491 A_now=0.2799 A_comp=0.3509 unm_pages=75701 scatter=6.74  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=62773 nm_blocks=914 nm_regions=3 by_label={'Unmovable': 212, 'Reclaimable': 633, 'Movable': 65, 'CMA': 4}
+[probe p5-after-compact] thp(1G): {"regions_2m": 513, "anon_huge_kb": 886784, "rss_kb": 897608, "thp_regions": 433, "thp_success": 0.8441, "fault_ns_p50": 48896, "fault_ns_p90": 58400, "fault_ns_p99": 446816, "total_ms": 35} hugetlb: 2M 128/128 1G 0/1 (vmstat thp alloc +433 fallback +80)
+[snap p5-after-compact] 2M: U=0.6243 A_now=0.2826 A_comp=0.3757 unm_pages=75727 scatter=6.48  1G: FREE=0 MOV=0 UNM=3 of 3  po: nm_pages=62774 nm_blocks=922 nm_regions=3 by_label={'Unmovable': 211, 'Reclaimable': 633, 'Movable': 71, 'CMA': 7}
+=== [14:56:47 up=995s] phase 6: attribution
+page_owner: {'Movable in Movable block': 98356, 'Movable in Reclaimable block': 57426, 'Unmovable in Unmovable block': 50793, 'Movable in Unmovable block': 26255, 'Reclaimable in Reclaimable block': 9866, 'Movable in CMA block': 6440, 'Unmovable in Movable block': 2014, 'Unmovable in CMA block': 271, 'Reclaimab
+/mnt/host/guest/suite.sh: line 106: /sys/kernel/tracing/events/kprobes/relabel_pfn/enable: No such file or directory
+extfrag raw lines: 6244772
+           <...>-387     [001] d..3.     9.671316: relabel: (set_pageblock_migratetype+0x0/0x118) page=0xfffffdffc1f80000 mt=0x2
+           <...>-387     [001] d..3.     9.671324: <stack trace>
+ => kprobe_trace_func
+extfrag events: 6185096 (top: 5396365 steal-partial[1<-2] order0;781766 steal-partial[1<-0] order0;3906 steal-partial[2<-0] order0;)
+=== [14:57:21 up=1029s] suite done

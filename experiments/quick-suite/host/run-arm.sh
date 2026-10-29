@@ -6,7 +6,7 @@
 #     "defrag" makes the guest set vm.defrag_mode=1; -<N>g sets the guest RAM (default 8G).
 #   results in experiments/quick-suite/results/<ARM>/run<REP>/
 # Env: PORT (ssh forward, default 2222), KERNEL (overrides the arm's kernel), KBUILDS (default /raid/ziy/build),
-#      VMDIR, OVLDIR, MAXT (s)
+#      VMDIR, OVLDIR, MAXT (s), SUITE_ENV (extra VAR=val for the guest suite, e.g. LEAK=1)
 set -euo pipefail
 ARM=$1; REP=$2; SCALE=${3:-1}
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$HERE")
@@ -37,7 +37,7 @@ trap cleanup EXIT
 for i in $(seq 1 60); do $SSH true 2>/dev/null && break; sleep 3; done
 $SSH true || { log "ssh never came up"; exit 1; }
 log "guest up; starting suite detached (scale=$SCALE)"
-$SSH "cd /root && nohup setsid bash /mnt/host/guest/suite.sh $ARM /mnt/host/results/$ARM/run$REP $SCALE >/dev/null 2>&1 </dev/null &"
+$SSH "cd /root && nohup setsid env ${SUITE_ENV:-} bash /mnt/host/guest/suite.sh $ARM /mnt/host/results/$ARM/run$REP $SCALE >/dev/null 2>&1 </dev/null &"
 t0=$SECONDS
 while [ ! -f "$RES/DONE" ]; do
   sleep 30

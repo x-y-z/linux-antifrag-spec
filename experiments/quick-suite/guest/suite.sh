@@ -23,6 +23,18 @@ echo 1000 > /sys/kernel/debug/page_owner_stacks/count_threshold 2>/dev/null
 # The reader is started inside a command substitution so it is not a job of this shell: the bare `wait`s below must not wait for it.
 TR=/sys/kernel/tracing
 echo 2048 > $TR/buffer_size_kb; echo > $TR/trace; echo 1 > $TR/events/kmem/mm_page_alloc_extfrag/enable
+if [ "${LEAK:-0}" = 1 ]; then
+  # Leak hunt (findings/06 §3.7): trace every pageblock relabel (set_pageblock_migratetype is the only runtime
+  # writer of the label; the kprobe gets a stack) and every unreserve_highatomic_pageblock call, and keep raw
+  # page_owner dumps (snap.sh, phase 6) for host/leak_analyze.py.  struct page pointers are mapped to pfns on the
+  # host by pairing claim relabels with the mm_page_alloc_extfrag event that follows (__free_one_page cannot be probed).
+  echo 'p:relabel set_pageblock_migratetype page=$arg1 mt=$arg2' >> $TR/kprobe_events
+  echo 'p:unres unreserve_highatomic_pageblock' >> $TR/kprobe_events
+  echo stacktrace > $TR/events/kprobes/relabel/trigger
+  echo 1 > $TR/events/kprobes/relabel/enable; echo 1 > $TR/events/kprobes/unres/enable
+  mkdir -p "$OUT/po"
+fi
+export LEAK
 TRACEPID=$( cat $TR/trace_pipe > $WORK/extfrag.raw 2>/dev/null & echo $! )
 sleep 2
 
@@ -84,10 +96,13 @@ say "phase 6: attribution"
 cat /sys/kernel/debug/page_owner_stacks/show_stacks > "$OUT/page_owner_stacks.txt" 2>/dev/null
 # full page_owner dump: which allocation sites own non-movable pages, and in which kind of pageblock they sit
 cat /sys/kernel/debug/page_owner > $WORK/page_owner.dump 2>/dev/null
+[ "${LEAK:-0}" = 1 ] && gzip -c $WORK/page_owner.dump > "$OUT/po/p6-end.dump.gz"
 python3 -I "$G/pageowner_agg.py" $WORK/page_owner.dump > "$OUT/page_owner_agg.json" 2>"$OUT/page_owner_agg.err"
 echo "page_owner: $(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["pages_by_pagetype_blocktype"])' "$OUT/page_owner_agg.json" 2>/dev/null | cut -c1-300)"
 slabtop -o -s c 2>/dev/null | head -40 > "$OUT/slabtop.txt"
-echo 0 > $TR/events/kmem/mm_page_alloc_extfrag/enable; sleep 2; kill $TRACEPID 2>/dev/null
+echo 0 > $TR/events/kmem/mm_page_alloc_extfrag/enable
+if [ "${LEAK:-0}" = 1 ]; then for e in relabel unres; do echo 0 > $TR/events/kprobes/$e/enable; done; fi
+sleep 2; kill $TRACEPID 2>/dev/null
 echo "extfrag raw lines: $(wc -l < $WORK/extfrag.raw)"; head -3 $WORK/extfrag.raw
 gzip -c $WORK/extfrag.raw > "$OUT/extfrag.raw.gz"
 # change_ownership=1: the pageblock label now matches the allocation (a claim); =0: the label stays (a steal that

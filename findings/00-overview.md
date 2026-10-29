@@ -41,8 +41,10 @@
    reclaimable slab (ext4 inodes, dentries) and ext4's deliberately unmovable metadata
    buffers, and whole-block claims of order-10 buddies spread it over 2.7× more blocks
    than its volume needs (`scatter`). Rik van Riel's October type-follows-content RFC, run on
-   the same guest (H3), removes the label pollution (683 → 5 Movable-labelled blocks
-   with residue) but changes nothing about tainted regions or how many blocks the
+   the same guest (H3), removes the label pollution (667 → 4 Movable-labelled blocks
+   with residue after the page-cache phase; what remains at the end is page cache that
+   compaction migrated in, which page_owner still types by its allocation gfp — not a
+   leak) but changes nothing about tainted regions or how many blocks the
    residue touches, and strands 73 k movable pages under non-movable labels with
    116× more kcompactd wakeups: label hygiene without packing/evacuation moves the
    problem rather than solving it.

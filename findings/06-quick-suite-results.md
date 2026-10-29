@@ -72,7 +72,8 @@ memcg phase stayed inside its 3 GiB limit (no global reclaim: `pgsteal_kswapd = 
 | allocated non-movable pages after p1 / at end | 94 k / 93 k | 93 k / 38 k |
 | scatter after p1 / at end | 3.0 / 4.7 | 2.4 / 4.3 |
 | non-movable pages sitting in **Movable-labelled** blocks at end (page_owner) | 19.2 k Unmovable + 17.2 k Reclaimable | 0.46 k + 0 |
-| blocks with residue that are labelled Movable at end | 683 | 8 |
+| blocks with residue that are labelled Movable after p4 (page-cache churn) | 667 | 8 |
+| … after the explicit `compact_memory` of p5 † | 677 | 25 |
 | extfrag events: steals (`change_ownership=0`) / claims | ≈ 294 k steals (10.5 k by non-movable in p1, 283 k by movable in p4) / ≈ 1.3 k | **0 steals** / ≈ 1.3 k claims |
 | THP 2 MiB probe at end: success, fault p99 | 0.895, 2.47 ms | 1.000, 74 µs |
 | after `compact_memory`: success, p99 | 0.984, 0.59 ms | 1.000, 77 µs |
@@ -94,8 +95,9 @@ Same guest and workload as 2.2; `tfc-*` arms run the RFC kernel. Medians of thre
 | `U_po` boot → after p1 → end | 0.052 → 0.600 → 0.607 | 0.053 → 0.466 → 0.276 | 0.052 → 0.590 → 0.497 | 0.053 → 0.476 → 0.281 |
 | allocated non-movable pages after p1 / at end | 94 k / 93 k | 93 k / 38 k | 94 k / 62 k | 93 k / 38 k |
 | scatter after p1 / at end | 3.0 / 4.7 | 2.4 / 4.3 | 2.8 / 6.2 | 2.4 / 4.4 |
-| **non-movable pages in Movable-labelled blocks at end** (page_owner) | 36.3 k | 0.46 k | **3.7 k** | 0.63 k |
-| **blocks with non-movable residue that are labelled Movable at end** | 683 | 8 | **5** | 1 |
+| **non-movable pages in Movable-labelled blocks at end** (page_owner) † | 36.3 k | 0.46 k | **3.7 k** | 0.63 k |
+| **blocks with non-movable residue that are labelled Movable after p4** | 667 | 8 | **4** | 1 |
+| … after the explicit `compact_memory` of p5 † | 677 | 25 | 35 | 18 |
 | movable pages stranded in Unmovable/Reclaimable-labelled blocks at end | 0.4 k | 0 | **73 k** (58 k R + 15 k U) | 0 |
 | pageblock labels U / R / M after p1 | 193 / 1174 / 229 | 170 / 1138 / 265 | 168 / 1171 / 222 | 170 / 1145 / 235 |
 | pageblock labels U / R / M at end | 190 / 144 / 1969 | 170 / 257 / 1110 | **361 / 1095 / 827** | 169 / 257 / 1107 |
@@ -114,6 +116,12 @@ Per-run `U_2M` at the end: `tfc-3g` 0.493–0.607, `tfcdefrag-3g` 0.372–0.413.
 counts of `tfc-3g` vary 3× between runs but are an order of magnitude above `base-3g` in
 every run.
 
+† page_owner types a page by the migratetype of its allocation gfp and keeps that type
+across migration, so these counts include LRU pages that compaction *moved into*
+Movable blocks. In the instrumented `tfc-3g` repeat all of them are such pages (§3.7,
+"The leak"); the p4 → p5 jumps in the three hygienic arms are compaction, not a
+leak. `base-3g`'s figure is real (283 k traced non-movable steals).
+
 ### 2.4 Hypotheses
 
 | id | verdict | evidence |
@@ -121,7 +129,7 @@ every run.
 | H1 pollution grows with unmovable churn even at low utilisation (v7.3 base) | **confirmed** | at ≤ 25 % utilisation `U_2M` 0.08 → 0.22 and tainted 1 GiB regions 4 → 7 of 8 after one slab storm; scatter 1.2 → 2.7, i.e. the residue occupies 2.7× more blocks than its volume needs. Only one churn level was run, so "linear" is untested; "independent of fullness" holds between the 8 GiB (25 %) and 3 GiB (≈ 90 %) guests in direction, not magnitude. |
 | H2a `defrag_mode=1` removes steal pollution | **confirmed on a single-zone guest**; **vacuous on a two-zone guest** | `defrag-3g`: 0 steals, 0.46 k non-movable pages in Movable blocks vs 36 k for `base-3g`; `U_po` 0.28 vs 0.61. At 8 GiB both arms already run with `ALLOC_NOFRAGMENT` (§3.1) and are identical. |
 | H2b `defrag_mode=1` does not bound the number of tainted 1 GiB regions | **confirmed** | 7 of 8 (8 GiB) and 3 of 3 (3 GiB) regions tainted in both arms; 1 GiB hugetlb 1/4 and 0/1 in both. |
-| H3 type-follows-content RFC cuts polluted blocks > 10× | **confirmed for pollution, at a cost that was not in the hypothesis** | `tfc-3g` vs `base-3g`: Movable-labelled blocks with non-movable residue 683 → 5 (137×), such pages 36.3 k → 3.7 k (9.8×); no non-movable steal from a Movable block in any run. But the dual pollution explodes: 73 k movable pages end up in blocks labelled Unmovable/Reclaimable (0.4 k in base), 1456 of the blocks keep a non-movable label at the end (334 in base), kcompactd is woken 116× more often and p4 steals by movable allocations rise 24×. Against `defrag-3g` the RFC buys nothing measurable (8 → 5 blocks); with `defrag_mode` on top it costs 69× the PSI `full` time of `defrag-3g`. §3.7. |
+| H3 type-follows-content RFC cuts polluted blocks > 10× | **confirmed for pollution, at a cost that was not in the hypothesis** | `tfc-3g` vs `base-3g`: Movable-labelled blocks with non-movable residue 667 → 4 after p4 (and 677 → 35 after the explicit compaction), such pages 36.3 k → 3.7 k at the end; no non-movable steal from a Movable block in any run, and the instrumented repeat shows the remaining 3.7 k are compaction-migrated page cache that page_owner still types by its gfp — the real label leak is 0 (§3.7). But the dual pollution explodes: 73 k movable pages end up in blocks labelled Unmovable/Reclaimable (0.4 k in base), 1456 of the blocks keep a non-movable label at the end (334 in base), kcompactd is woken 116× more often and p4 steals by movable allocations rise 24×. Against `defrag-3g` the RFC buys nothing measurable (8 → 4 blocks); with `defrag_mode` on top it costs 69× the PSI `full` time of `defrag-3g`. §3.7. |
 | H4 superpageblock steering keeps `tainted ≤ ⌈peak/K⌉` | not run (needs the SPB series) | the bound to beat on the 8 GiB guest: 114 k non-movable pages ≈ 0.45 GiB ⇒ ⌈peak/K⌉ = 1 region at K = 0.5 GiB; v7.3 taints 7 |
 | H5 lifetime-aware `pick_tainted` reduces peak-driven residue | not run | residue after the storm is 35–55 k pages in 870 blocks (8 GiB) — the quantity a lifetime-aware policy would have to shrink |
 
@@ -177,7 +185,7 @@ Reading the traces together with `mm/page_alloc.c` at v7.3:
   memcg limit plus global pressure, movable page-cache allocations stole 283 k times from
   Reclaimable/Unmovable blocks — harmless for THP-capability by itself, but it fills
   non-movable blocks with movable content (the R5 failure: K shrinks) and, together
-  with claims of residue-holding blocks back to Movable, ends with 683 Movable-labelled
+  with claims of residue-holding blocks back to Movable, ends with 667 Movable-labelled
   blocks that contain non-movable residue. `defrag-3g` shows zero steals and 8 such
   blocks: the label discipline of `Linux.nofragment_alloc_label` holds in practice.
 * **What it does not buy.** All three 1 GiB regions are tainted in both arms, and
@@ -204,9 +212,10 @@ at all. Compaction capture by a non-movable request now claims the captured bloc
 
 * **What it fixes.** The 10.5 k p1 steals of `base-3g` are gone and the label
   discipline that `defrag_mode` enforces through `ALLOC_NOFRAGMENT` is now enforced by
-  the fallback policy itself, without the sysctl: 5 Movable-labelled blocks with residue
-  instead of 683. This is the property `TypeFollowsContent.nonmovable_alloc_not_in_movable_block`
-  describes, and it holds in practice up to a 3.7 k-page leak (below).
+  the fallback policy itself, without the sysctl: 4 Movable-labelled blocks with residue
+  instead of 667 after p4. This is the property `TypeFollowsContent.nonmovable_alloc_not_in_movable_block`
+  describes, and the instrumented repeat finds no exception to it: the apparent
+  3.7 k-page leak is a measurement artefact (below).
 * **What it does not fix.** The number of blocks the non-movable residue *touches*
   is unchanged — `U_po` after p1 is 0.590 against 0.600, scatter 2.8 against 3.0 — and
   the three 1 GiB regions are tainted exactly as before. The RFC decides which label a
@@ -229,13 +238,38 @@ at all. Compaction capture by a non-movable request now claims the captured bloc
   `full` in p4 (0.16 s), three memcg OOM kills (one). One of the three runs shows 246 k
   steals in p4: that is v7.3's own escape hatch (`__alloc_pages_slowpath` drops
   `ALLOC_NOFRAGMENT` once reclaim and compaction have failed), not the RFC.
-* **The leak.** 3.7 k non-movable pages sit in 4–5 Movable-labelled blocks from p1 on,
-  although no steal from a Movable block was traced and the zone edges of the 3 GiB
-  guest are block-aligned. Candidate paths that the series does not cover: a
-  `MIGRATE_HIGHATOMIC` block unreserved by a *movable* allocation is relabelled with
-  that allocation's type while still holding its unmovable pages
-  (`unreserve_highatomic_pageblock`), and pcp lists keyed by a block's old label.
-  Not verified; it needs a pfn-level dump of those blocks (a follow-up run).
+* **The "leak" that was not one.** The 3.7 k non-movable pages in Movable-labelled
+  blocks were chased in a repeat run with every `set_pageblock_migratetype` call traced
+  (kprobe with stack trace, 1865 events — it is the only runtime writer of the label),
+  every `unreserve_highatomic_pageblock` call traced (661) and raw page_owner dumps kept
+  (`results/tfc-3g/runleak1`, `SUITE_ENV=LEAK=1`, report `leak_report.md` from
+  `host/leak_analyze.py`). At the end of that run 2014 such pages sit in 71 blocks, and
+  every record carries page_owner's "Page has been migrated, last migrate reason:
+  compaction". They are order-0 block-device page cache — ext4 metadata buffers read
+  through `bdev_getblk → __getblk_slow → __filemap_get_folio` by `find`,
+  `stress-ng-dentr` and systemd at boot and at suite start (1941 of 2014; the rest
+  readahead and `ext4_mb_init_group`), allocated with `GFP_NOWAIT` or
+  `GFP_NOFS|__GFP_NOFAIL`, i.e. without `__GFP_MOVABLE`, so page_owner types them
+  Unmovable. But they are LRU folios with buffer heads, which
+  `buffer_migrate_folio_norefs` moves, and compaction moved them: between the p0 and
+  p1 snapshots the count of such blocks goes 0 → 28 while kcompactd migrates 18.1 k
+  pages and the trace records *no* relabel to Movable at all in p1 (the storm's 1162
+  Reclaimable and 120 Unmovable claims are all captured), and the explicit
+  `compact_memory` of p5 takes it 28 → 71 with 7 k more migrations. page_owner copies
+  the allocation-time type with the record (`__folio_copy_owner`), so these pages read
+  as non-movable content wherever compaction's free-page scanner — which fills Movable
+  blocks by design — puts them. Neither suspected path is involved: no
+  `unreserve_highatomic_pageblock` relabel happened, and a pcp-list path would need a
+  label flip of a block that still holds pcp pages, which the trace excludes.
+  Consequences: the metric counts by allocation gfp and is only an upper bound on
+  label pollution; for `tfc-3g` the measured leak is 0 pages, and the p4 → p5 jumps in
+  `defrag-3g` (8 → 25 blocks) and `tfcdefrag-3g` (1 → 18) are the same artefact.
+  `base-3g`'s 667 blocks are real: they come with 283 k traced non-movable steals.
+  The kernel's own content test (`PageLRU || page_has_movable_ops` in
+  `__move_freepages_block`) and page_owner's gfp test disagree on exactly this class —
+  the block device's GFP_USER/GFP_NOFS page cache and ext4's buddy cache, ≈ 2 k pages
+  here — and the kernel is right. `guest/pageowner_agg.py` now reports migrated pages
+  separately (`nonmovable_alloc_excl_migrated`); later batches should quote that.
 * **THP.** The modest gain Rik reported reproduces: 96.5 % / 1.09 ms p99 against
   89.5 % / 2.47 ms for `base-3g`, and a better post-compaction state (98.8 %, 0.23 ms
   against 98.4 %, 0.59 ms). `defrag_mode` alone still does better (100 %, 74 µs) at a
@@ -299,7 +333,11 @@ corresponding theorem.
   pages as unmovable; `U_po` (page_owner) does not. The proofs reason about *allocated*
   non-movable pages (`Zone.pinned`), so `U_po` is the quantity the theorems bound;
   the difference between the two is the pcp "pseudo-taint" that an implementation
-  of R3 must either drain or account for.
+  of R3 must either drain or account for. page_owner's type is in turn the allocation
+  gfp and survives migration, so after compaction it diverges from both the kpageflags
+  view and the kernel's content test (§3.7, "The leak"): `Zone.pinned` has to be read
+  as *pinned content* — pages that neither migrate nor are free — for which the gfp
+  label is only a proxy.
 * **Label hygiene is necessary, not sufficient (H3).** The RFC gives the strongest
   label invariant of the four arms without touching `defrag_mode`, and it leaves the
   tainted-region count, `U_po` after the storm and the 1 GiB probe unchanged while
@@ -323,7 +361,9 @@ sg kvm -c './host/run-all.sh 3 1'                       # base, defrag × 3 at 8
 sg kvm -c 'ARMS="base-3g defrag-3g" ./host/run-all.sh 3 1'  # single-zone guest
 sg kvm -c 'ARMS="tfc-3g tfcdefrag-3g" ./host/run-all.sh 3 1'  # H3: RFC kernel (build it first, see experiments/quick-suite/README.md)
 python3 -I host/summarize.py results                     # markdown tables
+sg kvm -c 'SUITE_ENV=LEAK=1 PORT=2222 ./host/run-arm.sh tfc-3g leak1 1'   # relabel-trace + raw page_owner run (§3.7)
+python3 -I host/leak_analyze.py results/tfc-3g/runleak1 > results/tfc-3g/runleak1/leak_report.md
 ```
 Scripts: `guest/suite.sh` (phases), `guest/snap.sh`, `guest/probe.sh`, `guest/blockscan.py`,
 `guest/thp_probe.py`, `guest/pageowner_agg.py`, `host/run-arm.sh`, `host/run-all.sh`,
-`host/summarize.py`. Raw results of every run are kept under `experiments/quick-suite/results/`.
+`host/summarize.py`, `host/leak_analyze.py`. Raw results of every run are kept under `experiments/quick-suite/results/`.
