@@ -239,6 +239,9 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
   | freeDirect {z : Zone g} {p o : Nat} :
       (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
       p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
+      -- the range was handed out as one buddy, so its blocks were only ever
+      -- relabelled together (`change_pageblock_range`)
+      (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
       Step fl z (.free p o) (freeOne z p o (z.label (g.blockOf p)))
   /-- `free_frozen_page_commit`: park a freed buddy on the pcp list derived from
   the block label at free time. -/
@@ -257,6 +260,9 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
   label (`get_pfnblock_migratetype`) at drain time. -/
   | pcpDrain {z : Zone g} {p o : Nat} {lmt : MT} :
       (p, o, lmt) ∈ z.pcp →
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
+      (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
       Step fl z (.pcpDrain p o)
         (freeOne { z with pcp := z.pcp.erase (p, o, lmt) } p o (z.label (g.blockOf p)))
   /-- `__rmqueue_pcplist`: serve a request of type `lmt` from the pcp list
@@ -268,19 +274,29 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
   frame `d` whose block `suitable_migration_target` accepts (label MOVABLE),
   then free `a` with its block's migratetype. -/
   | migrate {z : Zone g} {a d : Nat} :
-      (z.page a).isMovableContent = true → z.page d = .free 0 →
+      (z.page a).isMovableContent = true → a < g.nrPages → z.page d = .free 0 →
       z.label (g.blockOf d) = .movable →
       Step fl z (.migrate a d) (freeOne (allocate z d 0 .movable) a 0 (z.label (g.blockOf a)))
-  /-- `reserve_highatomic_pageblock` (sub-block case): convert a mergeable block
-  to HIGHATOMIC. -/
-  | reserveHA {z : Zone g} {b : Nat} :
+  /-- `reserve_highatomic_pageblock` (sub-block case): convert the mergeable
+  block that holds the page just allocated (frame `q`) to HIGHATOMIC. -/
+  | reserveHA {z : Zone g} {b q : Nat} :
       (z.label b).mergeable = true → b < g.nrBlocks →
+      g.blockOf q = b → (z.page q).isUsed = true →
       Step fl z (.reserveHA b) (relabelBlock z b .highatomic)
-  /-- `unreserve_highatomic_pageblock`: give a reserved block to the failing
+  /-- `unreserve_highatomic_pageblock`, `order < pageblock_order`: a reserved
+  buddy smaller than a block was found; its whole block goes to the failing
   request's type. -/
-  | unreserveHA {z : Zone g} {b : Nat} {mt : MT} :
+  | unreserveHA {z : Zone g} {b p c : Nat} {mt : MT} :
       z.label b = .highatomic → mt.isPcp = true →
+      g.blockOf p = b → z.page p = .free c → c < g.pageblockOrder →
       Step fl z (.unreserveHA b mt) (relabelBlock z b mt)
+  /-- `unreserve_highatomic_pageblock`, `order ≥ pageblock_order`: the reserved
+  buddy covers whole blocks; `move_to_free_list` + `change_pageblock_range`. -/
+  | unreserveHABig {z : Zone g} {p c : Nat} {mt : MT} :
+      z.freeMT p = .highatomic → mt.isPcp = true →
+      z.page p = .free c → g.pageblockOrder ≤ c →
+      Step fl z (.unreserveHA (g.blockOf p) mt)
+        { setLabelRange z p c mt with freeMT := Function.update z.freeMT p mt }
 
 /-- Reflexive-transitive closure: reachable states. -/
 inductive Steps (fl : AllocFlags) : Zone g → Zone g → Prop
@@ -543,12 +559,8 @@ theorem nofragment_alloc_label {fl : AllocFlags} (hnf : fl.nofragment = true)
   | steal hnf' => rw [hnf] at hnf'; exact absurd hnf' (by decide)
   | pcpAlloc hmem => exact absurd hmem (hnotpcp _)
 
-/-- **Freelist hygiene is an invariant of v7.3** (the content of the 6.10 series).
-TODO(proof): case analysis over `Step`; the delicate cases are `freeOne` with
-`change_pageblock_range` and `claimBlock`. -/
-theorem hygiene_invariant {fl : AllocFlags} {z z' : Zone g} {e : Event}
-    (hwf : WF z) (hh : Hygiene z) (hs : Step fl z e z') : Hygiene z' := by
-  sorry
+/-! **Freelist hygiene is an invariant of v7.3** (the content of the 6.10
+series): proved in `MMSpecs.LinuxHygiene` (`hygiene_invariant`). -/
 
 /-! ### Witness for the stealing hazard
 

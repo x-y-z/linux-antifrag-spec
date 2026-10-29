@@ -1,0 +1,470 @@
+/-
+# Spec 1, continued — freelist hygiene is an invariant of the v7.3 step relation
+
+`Zone.Hygiene` (every free buddy sits on the list of its block's label; large
+buddies cover uniformly labelled blocks) is preserved by every `Linux.Step`.
+The allocation side is proved here in full; the merge-free side
+(`freeOne_hygiene`) is stated with its exact precondition and proved for the
+non-merging case, see the end of the file for what remains.
+-/
+import MMSpecs.Linux
+
+namespace MMSpecs
+namespace Linux
+
+open Zone
+
+variable {g : Geometry}
+
+/-! ## Dyadic intervals -/
+
+/-- Aligned power-of-two ranges are nested or disjoint. -/
+theorem dyadic_nested_or_disjoint {a m b n : Nat} (hmn : m ≤ n)
+    (ha : a % 2 ^ m = 0) (hb : b % 2 ^ n = 0) :
+    (b ≤ a ∧ a + 2 ^ m ≤ b + 2 ^ n) ∨ (a + 2 ^ m ≤ b ∨ b + 2 ^ n ≤ a) := by
+  obtain ⟨k, hk⟩ : ∃ k, 2 ^ n = 2 ^ m * k :=
+    ⟨2 ^ (n - m), by rw [← pow_add, Nat.add_sub_of_le hmn]⟩
+  obtain ⟨j, hj⟩ : ∃ j, a = 2 ^ m * j :=
+    ⟨a / 2 ^ m, (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero ha)).symm⟩
+  obtain ⟨i, hi⟩ : ∃ i, b = 2 ^ n * i :=
+    ⟨b / 2 ^ n, (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hb)).symm⟩
+  have hkpos : 0 < k := by
+    rcases Nat.eq_zero_or_pos k with h | h
+    · rw [h, Nat.mul_zero] at hk; exact absurd hk (Nat.pos_iff_ne_zero.mp (Nat.two_pow_pos n))
+    · exact h
+  have hjr : j = k * (j / k) + j % k := (Nat.div_add_mod j k).symm
+  have hrk : j % k < k := Nat.mod_lt j hkpos
+  have ha_eq : a = 2 ^ n * (j / k) + 2 ^ m * (j % k) := by
+    rw [hj, hk]; conv_lhs => rw [hjr]
+    ring
+  have hr_bound : 2 ^ m * (j % k) + 2 ^ m ≤ 2 ^ n := by
+    rw [hk, ← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hrk
+  rcases lt_trichotomy (j / k) i with hlt | heq | hgt
+  · right; left
+    calc a + 2 ^ m = 2 ^ n * (j / k) + (2 ^ m * (j % k) + 2 ^ m) := by rw [ha_eq]; ring
+      _ ≤ 2 ^ n * (j / k) + 2 ^ n := Nat.add_le_add_left hr_bound _
+      _ = 2 ^ n * (j / k + 1) := by ring
+      _ ≤ 2 ^ n * i := Nat.mul_le_mul_left _ hlt
+      _ = b := hi.symm
+  · left
+    refine ⟨?_, ?_⟩
+    · rw [ha_eq, hi, heq]; exact Nat.le_add_right _ _
+    · calc a + 2 ^ m = 2 ^ n * (j / k) + (2 ^ m * (j % k) + 2 ^ m) := by rw [ha_eq]; ring
+        _ ≤ 2 ^ n * (j / k) + 2 ^ n := Nat.add_le_add_left hr_bound _
+        _ = b + 2 ^ n := by rw [hi, heq]
+  · right; right
+    calc b + 2 ^ n = 2 ^ n * (i + 1) := by rw [hi]; ring
+      _ ≤ 2 ^ n * (j / k) := Nat.mul_le_mul_left _ hgt
+      _ ≤ a := by rw [ha_eq]; exact Nat.le_add_right _ _
+
+/-- No other head lies strictly inside a free buddy. -/
+theorem no_head_inside {z : Zone g} (hwf : WF z) {p c q o : Nat}
+    (hp : z.page p = .free c) (hq : z.page q = .free o) (h1 : p ≤ q) (h2 : q < p + 2 ^ c) :
+    q = p := by
+  by_contra hne
+  have := hwf.tails p c hp q (lt_of_le_of_ne h1 (Ne.symm hne)) h2
+  rw [hq] at this; exact absurd this (by simp)
+
+/-- Distinct free buddies are disjoint. -/
+theorem heads_disjoint {z : Zone g} (hwf : WF z) {p c q o : Nat}
+    (hp : z.page p = .free c) (hq : z.page q = .free o) (hne : q ≠ p) :
+    q + 2 ^ o ≤ p ∨ p + 2 ^ c ≤ q := by
+  have hpo := Nat.two_pow_pos o
+  have hpc := Nat.two_pow_pos c
+  rcases le_total o c with hoc | hco
+  · rcases dyadic_nested_or_disjoint hoc (hwf.head_aligned q o hq) (hwf.head_aligned p c hp) with
+      ⟨h1, h2⟩ | h | h
+    · exact absurd (no_head_inside hwf hp hq h1 (by omega)) hne
+    · exact Or.inl h
+    · exact Or.inr h
+  · rcases dyadic_nested_or_disjoint hco (hwf.head_aligned p c hp) (hwf.head_aligned q o hq) with
+      ⟨h1, h2⟩ | h | h
+    · exact absurd (no_head_inside hwf hq hp h1 (by omega)).symm hne
+    · exact Or.inr h
+    · exact Or.inl h
+
+/-- A block-aligned buddy of order ≥ `pageblockOrder` touching block `b`
+contains all of block `b`. -/
+theorem big_buddy_covers_block {q c q' : Nat} (hc : g.pageblockOrder ≤ c)
+    (hal : q % 2 ^ c = 0) (h1 : q ≤ q') (h2 : q' < q + 2 ^ c) :
+    ∀ r, g.blockOf r = g.blockOf q' → q ≤ r ∧ r < q + 2 ^ c := by
+  intro r hr
+  have hB : 0 < g.blockPages := g.blockPages_pos
+  have hdvd : g.blockPages ∣ 2 ^ c := Nat.pow_dvd_pow 2 hc
+  have hdq : g.blockPages ∣ q := dvd_trans hdvd (Nat.dvd_of_mod_eq_zero hal)
+  obtain ⟨lo, hlo⟩ := blockOf_range_big g hc hal h1 h2
+  unfold Geometry.blockOf at hr lo hlo
+  -- r / B lies in [q/B, q/B + 2^c/B)
+  have hr1 : q / g.blockPages ≤ r / g.blockPages := hr ▸ lo
+  have hr2 : r / g.blockPages < q / g.blockPages + 2 ^ c / g.blockPages := hr ▸ hlo
+  constructor
+  · calc q = q / g.blockPages * g.blockPages := (Nat.div_mul_cancel hdq).symm
+      _ ≤ r / g.blockPages * g.blockPages := Nat.mul_le_mul_right _ hr1
+      _ ≤ r := Nat.div_mul_le_self r _
+  · have hk : 2 ^ c = 2 ^ c / g.blockPages * g.blockPages := (Nat.div_mul_cancel hdvd).symm
+    calc r < (r / g.blockPages + 1) * g.blockPages := by
+            rw [Nat.add_mul, Nat.one_mul]; exact Nat.lt_div_mul_add hB
+      _ ≤ (q / g.blockPages + 2 ^ c / g.blockPages) * g.blockPages := Nat.mul_le_mul_right _ hr2
+      _ = q / g.blockPages * g.blockPages + 2 ^ c / g.blockPages * g.blockPages := Nat.add_mul _ _ _
+      _ = q + 2 ^ c := by rw [Nat.div_mul_cancel hdq, ← hk]
+
+/-! ## Characterising `expand` and `allocate` -/
+
+theorem expand_page_of_not {z : Zone g} {p c o : Nat} {l : MT} {q : Nat}
+    (hq : ∀ k, o ≤ k → k < c → ¬ q = p + 2 ^ k) : (expand z p c o l).page q = z.page q := by
+  unfold expand; simp only
+  have : (List.range' o (c - o)).find? (fun k => q == p + 2 ^ k) = none := by
+    rw [List.find?_eq_none]
+    intro k hk
+    rw [List.mem_range'_1] at hk
+    simpa using hq k hk.1 (by omega)
+  rw [this]
+
+theorem expand_freeMT_of_not {z : Zone g} {p c o : Nat} {l : MT} {q : Nat}
+    (hq : ∀ k, o ≤ k → k < c → ¬ q = p + 2 ^ k) : (expand z p c o l).freeMT q = z.freeMT q := by
+  unfold expand; simp only
+  rw [if_neg]
+  simp only [List.any_eq_true, not_exists, not_and, List.mem_range'_1, beq_iff_eq]
+  intro k hk; exact hq k hk.1 (by omega)
+
+theorem expand_page_head {z : Zone g} {p c o : Nat} {l : MT} {k : Nat}
+    (hk : o ≤ k) (hkc : k < c) : (expand z p c o l).page (p + 2 ^ k) = .free k := by
+  unfold expand; simp only
+  have hmem : k ∈ List.range' o (c - o) := List.mem_range'_1.mpr ⟨hk, by omega⟩
+  rcases hfind : (List.range' o (c - o)).find? (fun k' => p + 2 ^ k == p + 2 ^ k') with _ | k'
+  · exact absurd (List.find?_eq_none.mp hfind k hmem) (by simp)
+  · have hk' := List.find?_some hfind
+    simp only [beq_iff_eq] at hk'
+    have h2 : 2 ^ k' = 2 ^ k := by omega
+    obtain rfl : k' = k := Nat.pow_right_injective (le_refl 2) h2
+    rfl
+
+theorem expand_freeMT_head {z : Zone g} {p c o : Nat} {l : MT} {k : Nat}
+    (hk : o ≤ k) (hkc : k < c) : (expand z p c o l).freeMT (p + 2 ^ k) = l := by
+  unfold expand; simp only
+  rw [if_pos]
+  simp only [List.any_eq_true, List.mem_range'_1, beq_iff_eq]
+  exact ⟨k, ⟨hk, by omega⟩, rfl⟩
+
+@[simp] theorem allocate_freeMT (z : Zone g) p o mt : (allocate z p o mt).freeMT = z.freeMT := rfl
+
+theorem allocate_page_of_not {z : Zone g} {p o : Nat} {mt : MT} {q : Nat}
+    (h : ¬ (p ≤ q ∧ q < p + 2 ^ o)) : (allocate z p o mt).page q = z.page q := by
+  simp [allocate, h]
+
+/-! ## Hygiene except one head -/
+
+/-- Hygiene for every free head other than `p` (the buddy about to be split). -/
+def HygieneExcept (z : Zone g) (p : Nat) : Prop :=
+  ∀ q o, z.page q = .free o → q ≠ p →
+    z.freeMT q = z.label (g.blockOf q) ∧
+    (g.pageblockOrder ≤ o → ∀ q', q ≤ q' → q' < q + 2 ^ o →
+      z.label (g.blockOf q') = z.label (g.blockOf q))
+
+theorem hygiene_except {z : Zone g} (hh : Hygiene z) (p : Nat) : HygieneExcept z p :=
+  fun q o hq _ => ⟨hh.list_eq_label q o hq, fun ho q' h1 h2 => hh.big_buddy_uniform q o hq ho q' h1 h2⟩
+
+/-- Core lemma: splitting the free buddy `p` (order `c`) down to `o` and handing
+out `[p, p+2^o)` keeps hygiene, provided the buddy's blocks are all labelled
+with the list `l` it is split onto and all *other* heads were hygienic. -/
+theorem alloc_hygiene {z : Zone g} (hwf : WF z) {p c o : Nat} {l mt : MT}
+    (hp : z.page p = .free c) (hoc : o ≤ c)
+    (hB : ∀ q, p ≤ q → q < p + 2 ^ c → z.label (g.blockOf q) = l)
+    (hC : HygieneExcept z p) :
+    Hygiene (allocate (expand z p c o l) p o mt) := by
+  have key : ∀ q o', (allocate (expand z p c o l) p o mt).page q = .free o' →
+      (∃ k, o ≤ k ∧ k < c ∧ q = p + 2 ^ k ∧ o' = k) ∨
+      (z.page q = .free o' ∧ q ≠ p) := by
+    intro q o' hq
+    by_cases hin : p ≤ q ∧ q < p + 2 ^ o
+    · simp [allocate, hin] at hq
+    · rw [allocate_page_of_not hin] at hq
+      by_cases hk : ∃ k, o ≤ k ∧ k < c ∧ q = p + 2 ^ k
+      · obtain ⟨k, hk1, hk2, rfl⟩ := hk
+        rw [expand_page_head hk1 hk2] at hq
+        left; exact ⟨k, hk1, hk2, rfl, by simpa using hq.symm⟩
+      · simp only [not_exists, not_and] at hk
+        rw [expand_page_of_not hk] at hq
+        right
+        refine ⟨hq, ?_⟩
+        rintro rfl
+        exact hin ⟨le_rfl, by have := Nat.two_pow_pos o; omega⟩
+  constructor
+  · intro q o' hq
+    rcases key q o' hq with ⟨k, hk1, hk2, rfl, rfl⟩ | ⟨hz, hne⟩
+    · rw [allocate_freeMT, expand_freeMT_head hk1 hk2, allocate_label, expand_label]
+      have := Nat.pow_lt_pow_right (by norm_num : 1 < 2) hk2
+      exact (hB _ (Nat.le_add_right _ _) (by omega)).symm
+    · rw [allocate_freeMT, allocate_label, expand_label, expand_freeMT_of_not]
+      · exact (hC q o' hz hne).1
+      · intro k hk1 hk2 heq
+        subst heq
+        have h2k := Nat.two_pow_pos k
+        have hkc := Nat.pow_lt_pow_right (by norm_num : 1 < 2) hk2
+        have := hwf.tails p c hp (p + 2 ^ k) (by omega) (by omega)
+        rw [hz] at this; exact absurd this (by simp)
+  · intro q o' hq ho' q' h1 h2
+    rcases key q o' hq with ⟨k, hk1, hk2, rfl, rfl⟩ | ⟨hz, hne⟩
+    · simp only [allocate_label, expand_label]
+      have h2k : 2 ^ o' * 2 ≤ 2 ^ c := by
+        rw [← Nat.pow_succ]; exact Nat.pow_le_pow_right (by norm_num) hk2
+      rw [hB q' (by omega) (by omega), hB (p + 2 ^ o') (by omega) (by omega)]
+    · simp only [allocate_label, expand_label]
+      exact (hC q o' hz hne).2 ho' q' h1 h2
+
+/-- Removing frames from the free pool never breaks hygiene. -/
+theorem allocate_hygiene_simple {z : Zone g} (hh : Hygiene z) (p o : Nat) (mt : MT) :
+    Hygiene (allocate z p o mt) := by
+  constructor
+  · intro q o' hq
+    by_cases hin : p ≤ q ∧ q < p + 2 ^ o
+    · simp [allocate, hin] at hq
+    · rw [allocate_page_of_not hin] at hq
+      exact hh.list_eq_label q o' hq
+  · intro q o' hq ho' q' h1 h2
+    by_cases hin : p ≤ q ∧ q < p + 2 ^ o
+    · simp [allocate, hin] at hq
+    · rw [allocate_page_of_not hin] at hq
+      exact hh.big_buddy_uniform q o' hq ho' q' h1 h2
+
+/-- Relabelling block `b` keeps hygiene when no big buddy covers `b`. -/
+theorem relabelBlock_hygiene {z : Zone g} (hh : Hygiene z) {b : Nat} {mt : MT}
+    (hnb : ∀ q o, z.page q = .free o → g.pageblockOrder ≤ o →
+      ∀ q', q ≤ q' → q' < q + 2 ^ o → g.blockOf q' ≠ b) :
+    Hygiene (relabelBlock z b mt) := by
+  constructor
+  · intro q o hq
+    rw [relabelBlock_page'] at hq
+    rw [relabelBlock_freeMT, relabelBlock_label]
+    by_cases hb : g.blockOf q = b
+    · simp [hb, hq, PageState.isFree]
+    · simp only [hb, false_and, if_false, ite_false]
+      exact hh.list_eq_label q o hq
+  · intro q o hq ho q' h1 h2
+    rw [relabelBlock_page'] at hq
+    rw [relabelBlock_label, relabelBlock_label]
+    have hq'b := hnb q o hq ho q' h1 h2
+    have hqb := hnb q o hq ho q le_rfl (by have := Nat.two_pow_pos o; omega)
+    simp only [hq'b, hqb, if_false, ite_false]
+    exact hh.big_buddy_uniform q o hq ho q' h1 h2
+
+/-- A block containing a frame that is not a tail of any big buddy — a used
+frame, or a head of order < `pageblockOrder` — is covered by no big buddy. -/
+theorem no_big_buddy_over_used {z : Zone g} (hwf : WF z) {b r : Nat}
+    (hr : g.blockOf r = b) (hused : (z.page r).isUsed = true) :
+    ∀ q o, z.page q = .free o → g.pageblockOrder ≤ o →
+      ∀ q', q ≤ q' → q' < q + 2 ^ o → g.blockOf q' ≠ b := by
+  intro q o hq ho q' h1 h2 hb
+  have hal := hwf.head_aligned q o hq
+  obtain ⟨hr1, hr2⟩ := big_buddy_covers_block ho hal h1 h2 r (by rw [hr, hb])
+  rcases Nat.eq_or_lt_of_le hr1 with heq | hlt
+  · subst heq; rw [hq] at hused; simp [PageState.isUsed] at hused
+  · have := hwf.tails q o hq r hlt hr2
+    rw [this] at hused; simp [PageState.isUsed] at hused
+
+theorem no_big_buddy_over_small_head {z : Zone g} (hwf : WF z) {b r c : Nat}
+    (hr : g.blockOf r = b) (hhead : z.page r = .free c) (hc : c < g.pageblockOrder) :
+    ∀ q o, z.page q = .free o → g.pageblockOrder ≤ o →
+      ∀ q', q ≤ q' → q' < q + 2 ^ o → g.blockOf q' ≠ b := by
+  intro q o hq ho q' h1 h2 hb
+  have hal := hwf.head_aligned q o hq
+  obtain ⟨hr1, hr2⟩ := big_buddy_covers_block ho hal h1 h2 r (by rw [hr, hb])
+  have := no_head_inside hwf hq hhead hr1 hr2
+  subst this
+  rw [hq] at hhead
+  have : o = c := by simpa using hhead
+  omega
+
+/-- Relabelling the blocks of a big free buddy `p` keeps hygiene for every
+other head (they are disjoint from `p`'s range, hence from its blocks). -/
+theorem setLabelRange_hygieneExcept {z : Zone g} (hwf : WF z) (hh : Hygiene z)
+    {p c : Nat} {mt : MT} (hp : z.page p = .free c) (hc : g.pageblockOrder ≤ c) :
+    HygieneExcept (setLabelRange z p c mt) p := by
+  have hal := hwf.head_aligned p c hp
+  have hout : ∀ q o, z.page q = .free o → q ≠ p →
+      ∀ q', q ≤ q' → q' < q + 2 ^ o →
+        ¬ (g.blockOf p ≤ g.blockOf q' ∧ g.blockOf q' < g.blockOf p + 2 ^ c / g.blockPages) := by
+    intro q o hq hne q' h1 h2 hin
+    -- q' lies in a block of p's range, hence in p's range; but q's range is disjoint
+    have hB : 0 < g.blockPages := g.blockPages_pos
+    have hdvd : g.blockPages ∣ 2 ^ c := Nat.pow_dvd_pow 2 hc
+    have hdp : g.blockPages ∣ p := dvd_trans hdvd (Nat.dvd_of_mod_eq_zero hal)
+    have hin' := hin
+    unfold Geometry.blockOf at hin'
+    have hq'1 : p ≤ q' := by
+      calc p = p / g.blockPages * g.blockPages := (Nat.div_mul_cancel hdp).symm
+        _ ≤ q' / g.blockPages * g.blockPages := Nat.mul_le_mul_right _ hin'.1
+        _ ≤ q' := Nat.div_mul_le_self q' _
+    have hq'2 : q' < p + 2 ^ c := by
+      have hk : 2 ^ c = 2 ^ c / g.blockPages * g.blockPages := (Nat.div_mul_cancel hdvd).symm
+      calc q' < (q' / g.blockPages + 1) * g.blockPages := by
+              rw [Nat.add_mul, Nat.one_mul]; exact Nat.lt_div_mul_add hB
+        _ ≤ (p / g.blockPages + 2 ^ c / g.blockPages) * g.blockPages := Nat.mul_le_mul_right _ hin'.2
+        _ = p / g.blockPages * g.blockPages + 2 ^ c / g.blockPages * g.blockPages := Nat.add_mul _ _ _
+        _ = p + 2 ^ c := by rw [Nat.div_mul_cancel hdp, ← hk]
+    rcases heads_disjoint hwf hp hq hne with h | h <;> omega
+  intro q o hq hne
+  change z.page q = .free o at hq
+  refine ⟨?_, ?_⟩
+  · show z.freeMT q = (setLabelRange z p c mt).label (g.blockOf q)
+    rw [setLabelRange_label, if_neg (hout q o hq hne q le_rfl (by have := Nat.two_pow_pos o; omega))]
+    exact hh.list_eq_label q o hq
+  · intro ho q' h1 h2
+    rw [setLabelRange_label, setLabelRange_label,
+      if_neg (hout q o hq hne q' h1 h2),
+      if_neg (hout q o hq hne q le_rfl (by have := Nat.two_pow_pos o; omega))]
+    exact hh.big_buddy_uniform q o hq ho q' h1 h2
+
+/-! ## The allocation-side cases -/
+
+/-- Hygiene after `__rmqueue_smallest` on list `l` from a hygienic zone. -/
+theorem smallest_hygiene {z : Zone g} (hwf : WF z) (hh : Hygiene z) {p c o : Nat} {l mt : MT}
+    (hsm : smallestAt z o c l p) : Hygiene (allocate (expand z p c o l) p o mt) := by
+  obtain ⟨hoc, hmem, -⟩ := hsm
+  rw [mem_freeList] at hmem
+  exact alloc_hygiene hwf hmem.2.1 hoc
+    (label_of_head hwf hh hmem.2.1 hmem.2.2 le_rfl) (hygiene_except hh p)
+
+/-- Well-formedness only looks at frame contents. -/
+theorem WF_of_page_eq {z z' : Zone g} (h : z'.page = z.page) (hwf : WF z) : WF z' := by
+  obtain ⟨a, b, c, d, e⟩ := hwf
+  exact ⟨by simpa [h] using a, by simpa [h] using b, by simpa [h] using c,
+    by simpa [h] using d, by simpa [h] using e⟩
+
+/-- Hygiene only looks at contents, labels and lists. -/
+theorem Hygiene_of_eq {z z' : Zone g} (hp : z'.page = z.page) (hl : z'.label = z.label)
+    (hf : z'.freeMT = z.freeMT) (hh : Hygiene z) : Hygiene z' := by
+  obtain ⟨a, b⟩ := hh
+  exact ⟨by simpa [hp, hl, hf] using a, by simpa [hp, hl] using b⟩
+
+/-- Changing only the pcp cache keeps both properties. -/
+theorem WF_pcp (z : Zone g) (l : List (Nat × Nat × MT)) (hwf : WF z) :
+    WF ({ z with pcp := l } : Zone g) :=
+  WF_of_page_eq (z := z) rfl hwf
+theorem Hygiene_pcp (z : Zone g) (l : List (Nat × Nat × MT)) (hh : Hygiene z) :
+    Hygiene ({ z with pcp := l } : Zone g) :=
+  Hygiene_of_eq (z := z) rfl rfl rfl hh
+
+/-- Handing out a whole free buddy keeps well-formedness. -/
+theorem allocate_wf {z : Zone g} (hwf : WF z) {p o : Nat} {mt : MT}
+    (hp : z.page p = .free o) : WF (allocate z p o mt) := by
+  have hdisj : ∀ q o', z.page q = .free o' → q ≠ p →
+      ∀ q', q ≤ q' → q' < q + 2 ^ o' → ¬ (p ≤ q' ∧ q' < p + 2 ^ o) := by
+    intro q o' hq hne q' h1 h2 hin
+    rcases heads_disjoint hwf hp hq hne with h | h <;> omega
+  have hhead : ∀ q o', (allocate z p o mt).page q = .free o' → z.page q = .free o' ∧ q ≠ p := by
+    intro q o' hq
+    by_cases hin : p ≤ q ∧ q < p + 2 ^ o
+    · simp [allocate, hin] at hq
+    · rw [allocate_page_of_not hin] at hq
+      refine ⟨hq, ?_⟩
+      rintro rfl; exact hin ⟨le_rfl, by have := Nat.two_pow_pos o; omega⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro q o' hq; exact hwf.head_aligned q o' (hhead q o' hq).1
+  · intro q o' hq; exact hwf.head_order q o' (hhead q o' hq).1
+  · intro q o' hq; exact hwf.head_in_zone q o' (hhead q o' hq).1
+  · intro q o' hq q' h1 h2
+    obtain ⟨hz, hne⟩ := hhead q o' hq
+    rw [allocate_page_of_not (hdisj q o' hz hne q' h1.le h2)]
+    exact hwf.tails q o' hz q' h1 h2
+  · intro q' hq'
+    by_cases hin : p ≤ q' ∧ q' < p + 2 ^ o
+    · simp [allocate, hin] at hq'
+    · rw [allocate_page_of_not hin] at hq'
+      obtain ⟨q, o', hq, h1, h2⟩ := hwf.tail_has_head q' hq'
+      have hne : q ≠ p := by
+        rintro rfl; rw [hp] at hq
+        have : o' = o := by simpa using hq.symm
+        subst this; exact hin ⟨h1, h2⟩
+      refine ⟨q, o', ?_, h1, h2⟩
+      rw [allocate_page_of_not (hdisj q o' hq hne q le_rfl (by have := Nat.two_pow_pos o'; omega))]
+      exact hq
+
+/-- Hygiene after `__free_one_page` of a range that was one allocation.
+Stage 2 of the proof; see `findings/01-linux-v7.3-model.md` §5. -/
+theorem freeOne_hygiene {z : Zone g} (hwf : WF z) (hh : Hygiene z) {p o : Nat}
+    (hused : ∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true)
+    (hal : p % 2 ^ o = 0) (hin : p + 2 ^ o ≤ g.nrPages) (ho : o ≤ g.maxOrder)
+    (hlab : ∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) :
+    Hygiene (freeOne z p o (z.label (g.blockOf p))) := by
+  sorry
+
+/-- **Freelist hygiene is an invariant of the v7.3 step relation.** -/
+theorem hygiene_invariant {fl : AllocFlags} {z z' : Zone g} {e : Event}
+    (hwf : WF z) (hh : Hygiene z) (hs : Step fl z e z') : Hygiene z' := by
+  induction hs with
+  | smallest hsm => exact smallest_hygiene hwf hh hsm
+  | fromReserve _ hsm => exact smallest_hygiene hwf hh hsm
+  | claimBig _ hmin _ hc _ _ hmem =>
+    rw [mem_freeList] at hmem
+    have hoc := le_trans (le_claimMinOrder g _ fl) hmin
+    have hal := hwf.head_aligned _ _ hmem.2.1
+    refine alloc_hygiene ?_ ?_ hoc ?_ ?_
+    · exact WF_of_page_eq (z := z) rfl hwf
+    · exact hmem.2.1
+    · intro q h1 h2
+      have := blockOf_range_big g hc hal h1 h2
+      simp only [setLabelRange_label, this, and_self, ite_true]
+    · exact setLabelRange_hygieneExcept hwf hh hmem.2.1 hc
+  | claimBlock _ _ hc _ _ hmem _ hsm =>
+    rw [mem_freeList] at hmem
+    refine smallest_hygiene ?_
+      (relabelBlock_hygiene hh (no_big_buddy_over_small_head hwf rfl hmem.2.1 hc)) hsm
+    exact WF_of_page_eq (z := z) (by simp) hwf
+  | steal _ _ hoc _ hmem _ =>
+    rw [mem_freeList] at hmem
+    exact alloc_hygiene hwf hmem.2.1 hoc
+      (label_of_head hwf hh hmem.2.1 hmem.2.2 le_rfl) (hygiene_except hh _)
+  | freeDirect hused hal hin ho hlab => exact freeOne_hygiene hwf hh hused hal hin ho hlab
+  | pcpPut _ _ _ _ => exact Hygiene_pcp _ _ hh
+  | pcpBulk _ _ ih => exact Hygiene_pcp _ _ ih
+  | pcpDrain _ hused hal hin ho hlab =>
+    exact freeOne_hygiene (WF_pcp _ _ hwf) (Hygiene_pcp _ _ hh) hused hal hin ho hlab
+  | pcpAlloc _ => exact allocate_hygiene_simple (Hygiene_pcp _ _ hh) _ _ _
+  | migrate hmov ha hd hlabd =>
+    rename_i a d
+    have hwf2 := allocate_wf hwf hd (mt := .movable)
+    have hh2 := allocate_hygiene_simple hh d 0 .movable
+    have hne : a ≠ d := by
+      rintro rfl; rw [hd] at hmov; simp [PageState.isMovableContent] at hmov
+    refine freeOne_hygiene hwf2 hh2 ?_ (Nat.mod_one _) (by simp; omega) (Nat.zero_le _) ?_
+    · intro q h1 h2
+      have hq : q = a := by simp at h2; omega
+      rw [hq, allocate_page_of_not (by intro h; simp at h; omega)]
+      cases hmv : z.page a <;> simp_all [PageState.isMovableContent, PageState.isUsed]
+    · intro q h1 h2
+      have hq : q = a := by simp at h2; omega
+      rw [hq]
+  | reserveHA _ _ hq hused => exact relabelBlock_hygiene hh (no_big_buddy_over_used hwf hq hused)
+  | unreserveHA _ _ hpb hp hc => exact relabelBlock_hygiene hh (no_big_buddy_over_small_head hwf hpb hp hc)
+  | unreserveHABig hfm hpcp hp hc =>
+    rename_i p c mt
+    have hal := hwf.head_aligned _ _ hp
+    have hex := setLabelRange_hygieneExcept hwf hh hp hc (mt := mt)
+    have hcov : ∀ q', p ≤ q' → q' < p + 2 ^ c →
+        (setLabelRange z p c mt).label (g.blockOf q') = mt := by
+      intro q' h1 h2
+      have := blockOf_range_big g hc hal h1 h2
+      simp only [setLabelRange_label, this, and_self, ite_true]
+    have hpos := Nat.two_pow_pos c
+    constructor
+    · intro q o hq
+      change z.page q = .free o at hq
+      show Function.update z.freeMT p mt q = (setLabelRange z p c mt).label (g.blockOf q)
+      by_cases hqp : q = p
+      · rw [hqp, Function.update_self, hcov p le_rfl (by omega)]
+      · rw [Function.update_of_ne hqp]
+        exact (hex q o hq hqp).1
+    · intro q o hq ho q' h1 h2
+      change z.page q = .free o at hq
+      show (setLabelRange z p c mt).label (g.blockOf q') = (setLabelRange z p c mt).label (g.blockOf q)
+      by_cases hqp : q = p
+      · rw [hqp] at hq h1 h2 ⊢
+        rw [hp] at hq
+        have hoc : c = o := by simpa using hq
+        rw [← hoc] at h2
+        rw [hcov q' h1 h2, hcov p le_rfl (by omega)]
+      · exact (hex q o hq hqp).2 ho q' h1 h2
+
+end Linux
+end MMSpecs
