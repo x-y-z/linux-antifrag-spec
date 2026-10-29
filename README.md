@@ -43,12 +43,12 @@ it (DCPerf, mmtests, a quick in-VM regression suite, an aging run).
 cd specs/MMSpecs && lake exe cache get && lake build
 ```
 Modules: `Basic` (zone / pageblock model, hygiene invariant, fragmentation
-indices), `Linux` (v7.3 step relation and properties), `FarachColton` (P1–P8
-models), `Patchsets` (type-follows-content, pcp ownership, superpageblocks,
-bin model with the proved taint bound), `Proposal` (policy-parametric
-guarantee).  Theorems imported from papers are stated with `sorry` and tagged
-`PAPER:`; proof obligations still open are tagged `TODO(proof)` and listed in
-`findings/00-overview.md`.
+indices), `Linux` (v7.3 step relation and properties), `LinuxHygiene` (proof
+that hygiene is an invariant of every step), `FarachColton` (P1–P8 models),
+`Patchsets` (type-follows-content, pcp ownership, superpageblocks, bin model
+with the proved taint bound), `Proposal` (policy-parametric guarantee).  The only
+`sorry`s are theorems imported from papers, tagged `PAPER:`; proof status is
+listed in `findings/00-overview.md`.
 
 ## Tooling used
 

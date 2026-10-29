@@ -58,13 +58,18 @@ under the October 2026 rules); `PcpOwnership.owned_block_label_stable`;
 `Proposal.pstep_sub_step`, `psteps_sub_steps`, **`taint_bound_policy`**,
 `admissible_choice`, `refuse_admissible`, `canonical_admissible`.
 
-Open (`TODO(proof)`): `Linux.hygiene_invariant` only. Its proof needs two model
-refinements first (recorded in `01-linux-v7.3-model.md` §5): the HIGHATOMIC
-reserve/unreserve rules must be restricted to the situations the kernel actually
-reaches (a block containing a just-allocated page; a reserved buddy found on the
-HIGHATOMIC list), and frees of order ≥ `pageblock_order` must carry the fact that
-the freed range was one allocation (uniformly labelled blocks), which the frame
-state does not record.
+Also proved (module `LinuxHygiene`): **`hygiene_invariant`** — freelist hygiene is
+preserved by every `Linux.Step`, including the merge loop of `__free_one_page`
+(`freeOne_hygiene_gen`, by strong induction on the order with the invariant "the
+range being freed is uniformly labelled and every head outside it is hygienic"),
+block claiming, HIGHATOMIC reserve/unreserve, pcp traffic and compaction moves;
+supporting lemmas `dyadic_nested_or_disjoint`, `heads_disjoint`, `alloc_hygiene`,
+`relabelBlock_hygiene`, `setLabelRange_hygieneExcept`, `place_hygiene`,
+`buddyOf_cases`, `allocate_wf`. Two step rules were tightened to what the kernel
+can reach for this (see `01-linux-v7.3-model.md` §5).
+
+Open (`TODO(proof)`): none. Every `sorry` left in the project is a `PAPER` theorem
+imported from the literature (`FarachColton.lean`).
 
 Imported from papers (`PAPER`, stated with `sorry` by design):
 `PMA.pma_amortized_moves`, `ContiguousObjects.classsort_O1_moves`,

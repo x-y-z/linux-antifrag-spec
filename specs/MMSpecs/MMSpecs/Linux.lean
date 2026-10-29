@@ -127,11 +127,18 @@ def place (z : Zone g) (p o : Nat) (mt : MT) : Zone g :=
     page := fun q => if q = p then .free o else if p < q ∧ q < p + 2 ^ o then .tail else z.page q
     freeMT := Function.update z.freeMT p mt }
 
-/-- `__find_buddy_pfn`: the buddy of the order-`o` buddy at `p`. -/
-def buddyOf (p o : Nat) : Nat := p ^^^ 2 ^ o
+/-- `__find_buddy_pfn`: the buddy of the order-`o` buddy at `p`.  The kernel
+computes `pfn ^ (1 << order)`; for `p` aligned to `2^o` that is the right
+sibling when `p` is also aligned to `2^(o+1)` and the left sibling otherwise,
+which is how we state it. -/
+def buddyOf (p o : Nat) : Nat := if p % 2 ^ (o + 1) = 0 then p + 2 ^ o else p - 2 ^ o
 
-/-- `__free_one_page(page, pfn, zone, order, migratetype)`: merge upwards while
-the buddy is free, with the cross-block rules
+/-- `buddy_mt` as computed by `__free_one_page`: the buddy's block label when
+the merge would cross a pageblock boundary, otherwise the freed type. -/
+def buddyMtOf (z : Zone g) (p o : Nat) (mt : MT) : MT :=
+  if g.pageblockOrder ≤ o then z.label (g.blockOf (buddyOf p o)) else mt
+
+/-- The cross-block merge refusal of `__free_one_page`:
 ```
 if (order >= pageblock_order) {
     buddy_mt = get_pfnblock_migratetype(buddy);
@@ -139,20 +146,26 @@ if (order >= pageblock_order) {
         (!migratetype_is_mergeable(migratetype) || !migratetype_is_mergeable(buddy_mt)))
         goto done_merging;
 }
-... if (buddy_mt != migratetype) change_pageblock_range(buddy, order, migratetype);
-```
-then place the merged buddy on list `mt`. -/
+``` -/
+def mergeRefused (z : Zone g) (p o : Nat) (mt : MT) : Prop :=
+  g.pageblockOrder ≤ o ∧ mt ≠ buddyMtOf z p o mt ∧
+    (mt.mergeable = false ∨ (buddyMtOf z p o mt).mergeable = false)
+
+instance (z : Zone g) (p o : Nat) (mt : MT) : Decidable (mergeRefused z p o mt) := by
+  unfold mergeRefused; infer_instance
+
+/-- `__free_one_page(page, pfn, zone, order, migratetype)`: merge upwards while
+the buddy is free (and inside the zone), subject to `mergeRefused`; when the
+buddy's blocks carry another label they are relabelled to the freed type
+(`change_pageblock_range(buddy, order, migratetype)`); finally place the merged
+buddy on list `mt`. -/
 def freeOne (z : Zone g) : Nat → Nat → MT → Zone g
   | p, o, mt =>
     if h : o < g.maxOrder then
-      let b := buddyOf p o
-      let cross := g.pageblockOrder ≤ o
-      let buddyMt := if cross then z.label (g.blockOf b) else mt
-      if cross ∧ mt ≠ buddyMt ∧ (mt.mergeable = false ∨ buddyMt.mergeable = false) then
-        place z p o mt
-      else if z.page b = .free o ∧ b + 2 ^ o ≤ g.nrPages then
-        let z1 := if buddyMt ≠ mt then setLabelRange z b o mt else z
-        freeOne z1 (min p b) (o + 1) mt
+      if mergeRefused z p o mt then place z p o mt
+      else if z.page (buddyOf p o) = .free o ∧ buddyOf p o + 2 ^ o ≤ g.nrPages then
+        freeOne (if buddyMtOf z p o mt ≠ mt then setLabelRange z (buddyOf p o) o mt else z)
+          (min p (buddyOf p o)) (o + 1) mt
       else place z p o mt
     else place z p o mt
 termination_by _ o _ => g.maxOrder - o

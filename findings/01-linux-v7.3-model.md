@@ -66,10 +66,12 @@ Not modelled: zone-straddling blocks, watermark boost, kswapd, CMA balancing,
   `nrThpCapable` (blocks with no pinned content), the quantities van Riel
   measures via `/proc/kpageflags`.
 
-## 5. Known over-approximations that block the hygiene proof
+## 5. Model refinements made for the hygiene proof (done)
 
-Two `Step` rules admit transitions the kernel cannot perform, and those extra
-transitions break `Hygiene.big_buddy_uniform`:
+Two `Step` rules originally admitted transitions the kernel cannot perform, and
+those extra transitions would break `Hygiene.big_buddy_uniform`; they were
+tightened as follows and `hygiene_invariant` is now proved
+(`specs/MMSpecs/MMSpecs/LinuxHygiene.lean`):
 
 1. `Step.reserveHA` / `Step.unreserveHA` relabel *any* mergeable / HIGHATOMIC block.
    The kernel only reserves the block that contains a page it has just allocated
@@ -83,10 +85,13 @@ transitions break `Hygiene.big_buddy_uniform`:
    boundaries, so this must be added as a precondition (or the state extended with
    allocation ids).
 
-With these refinements `hygiene_invariant` reduces to: `expand`/`allocate` keep
-hygiene (new heads inherit the list of the buddy they were split from, whose
-blocks are uniform), `relabelBlock` keeps it when no big buddy covers the block
-(true whenever the block contains a sub-block head — `WF.tails`), and `freeOne`
-keeps it because every cross-block merge relabels the buddy's range to the freed
-type and refuses to merge non-mergeable types. The dyadic-interval lemma "aligned
-power-of-two ranges are nested or disjoint" is the missing arithmetic ingredient.
+With these refinements the proof is: `expand`/`allocate` keep hygiene (new heads
+inherit the list of the buddy they were split from, whose blocks are uniform —
+`alloc_hygiene`), `relabelBlock` keeps it when no big buddy covers the block (true
+whenever the block contains a used frame or a sub-block head — `WF.tails`), and
+`freeOne` keeps it because every cross-block merge relabels the buddy's range to
+the freed type and refuses to merge non-mergeable types (`freeOne_hygiene_gen`).
+The arithmetic ingredient is `dyadic_nested_or_disjoint`: aligned power-of-two
+ranges are nested or disjoint. `buddyOf` is stated as "right sibling if aligned to
+the next order, else left sibling", which coincides with the kernel's
+`pfn ^ (1 << order)` on aligned frames.
