@@ -1,0 +1,375 @@
+From 59a4e0875f8a4a7ff4549e1d6928a74fe3e6ae04 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Thu, 29 Oct 2026 19:43:54 +0000
+Subject: [PATCH 1/2] mm/page_alloc: prototype region steering for non-movable
+ fallbacks
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+MM-specs proposal (findings/04 §3.2) prototype: maintain per-zone counts of
+non-movable-labelled pageblocks per 1 GiB region (plus blocks holding
+memblock-reserved pages, counted once after memblock_free_all), and let
+non-movable claims and steals pick, within a bounded free-list scan, the
+fallback buddy in the most-tainted region, else in the highest clean region.
+vm.steer_nonmovable (bit 0 steer, bit 1 refuse non-movable steals from
+Movable blocks), vm.steer_scan, /sys/kernel/debug/steer.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  14 +++
+ mm/internal.h          |   3 +
+ mm/mm_init.c           |   7 ++
+ mm/page_alloc.c        | 210 ++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 232 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 94f9c3ff5416..235ffcec42c9 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1098,6 +1098,20 @@ struct zone {
+ 	/* free areas of different sizes */
+ 	struct free_area	free_area[NR_PAGE_ORDERS];
+ 
++	/*
++	 * Region steering prototype (MM-specs): non-movable fallbacks are
++	 * steered into 1 GiB regions that already hold non-movable content.
++	 * steer_nm[r] counts, for region r of this zone, the pageblocks whose
++	 * migratetype is UNMOVABLE/RECLAIMABLE/HIGHATOMIC plus (once, at boot)
++	 * the pageblocks that contain memblock-reserved pages. Protected by
++	 * zone->lock. steer_nregions == 0 disables steering for the zone.
++	 */
++#define STEER_REGION_ORDER	(30 - PAGE_SHIFT)	/* 1 GiB */
++#define STEER_MAX_REGIONS	64
++	unsigned int		steer_nregions;
++	unsigned long		steer_first_region;
++	unsigned short		steer_nm[STEER_MAX_REGIONS];
++
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+ 	struct list_head	unaccepted_pages;
+diff --git a/mm/internal.h b/mm/internal.h
+index 38b1165212c9..93986e443ba0 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1654,4 +1654,7 @@ static inline bool can_spin_trylock(void)
+ 	return true;
+ }
+ 
++/* Region steering prototype (mm/page_alloc.c) */
++void steer_init_reserved(void);
++
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 1533aebafb68..8632f6c48dc6 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1389,6 +1389,12 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 			zone_start_pfn, (zone_start_pfn + size));
+ 
+ 	zone_init_free_lists(zone);
++	zone->steer_first_region = zone_start_pfn >> STEER_REGION_ORDER;
++	zone->steer_nregions = size ? ((zone_start_pfn + size - 1) >> STEER_REGION_ORDER)
++				      - zone->steer_first_region + 1 : 0;
++	if (zone->steer_nregions > STEER_MAX_REGIONS)
++		zone->steer_nregions = 0;
++	memset(zone->steer_nm, 0, sizeof(zone->steer_nm));
+ 	zone->initialized = 1;
+ }
+ 
+@@ -2668,6 +2674,7 @@ void __init mm_core_init(void)
+ 	kho_memory_init();
+ 
+ 	memblock_free_all();
++	steer_init_reserved();
+ 	mem_init();
+ 	kmem_cache_init();
+ 	/*
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 12fac9084c48..24d08dbcf8c5 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -45,6 +45,7 @@
+ #include <linux/migrate.h>
+ #include <linux/sched/mm.h>
+ #include <linux/page_owner.h>
++#include <linux/debugfs.h>
+ #include <linux/page_table_check.h>
+ #include <linux/memcontrol.h>
+ #include <linux/ftrace.h>
+@@ -518,6 +519,93 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 	clear_bit(bitidx + pb_bit, bitmap_word);
+ }
+ 
++/*
++ * Region steering prototype (MM-specs, findings/04 §3.2): a non-movable
++ * fallback does not take the head of the fallback free list but, within a
++ * bounded scan, the buddy that lies in the 1 GiB region already holding the
++ * most non-movable blocks; when no scanned candidate lies in a tainted region
++ * the highest clean region is used, so new taint opens regions from the top,
++ * one at a time. This is the "pick_tainted / pick_fresh" policy of the
++ * proposal with the fullest-tainted-region heuristic; the bound
++ * tainted_regions <= ceil(peak_nonmovable / K) (Proposal.taint_bound_policy)
++ * holds for any admissible choice. Movable requests are not steered.
++ *
++ * vm.steer_nonmovable: bit 0 = steer non-movable claims and steals,
++ *                      bit 1 = never let a non-movable request steal a single
++ *                              buddy out of a Movable block (van Riel 4/5).
++ * vm.steer_scan: free-list entries examined per pick.
++ */
++int steer_nonmovable __read_mostly = 1;
++int steer_scan __read_mostly = 64;
++enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
++       STEER_STEAL_FRESH, STEER_STEAL_REFUSED, NR_STEER_STATS };
++static atomic_long_t steer_stat[NR_STEER_STATS];
++static const char * const steer_stat_name[NR_STEER_STATS] = {
++	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused" };
++
++static inline bool steer_mt_nonmovable(int mt)
++{
++	return mt == MIGRATE_UNMOVABLE || mt == MIGRATE_RECLAIMABLE ||
++	       mt == MIGRATE_HIGHATOMIC;
++}
++
++static inline int steer_region_of(struct zone *zone, unsigned long pfn)
++{
++	unsigned long r = (pfn >> STEER_REGION_ORDER) - zone->steer_first_region;
++
++	return r < zone->steer_nregions ? (int)r : -1;
++}
++
++/* Called under zone->lock by every label change. */
++static void steer_account(struct page *page, int old_mt, int new_mt)
++{
++	struct zone *zone = page_zone(page);
++	int r;
++
++	if (!zone->steer_nregions ||
++	    steer_mt_nonmovable(old_mt) == steer_mt_nonmovable(new_mt))
++		return;
++	r = steer_region_of(zone, page_to_pfn(page));
++	if (r < 0)
++		return;
++	if (steer_mt_nonmovable(new_mt))
++		zone->steer_nm[r]++;
++	else if (zone->steer_nm[r])
++		zone->steer_nm[r]--;
++}
++
++/*
++ * Blocks that hold memblock-reserved pages (memmap, kernel image, early
++ * allocations) are non-movable content under a Movable label; count them
++ * once so that steering prefers the regions boot already tainted. Called
++ * right after memblock_free_all(), before the first buddy allocation.
++ */
++void __init steer_init_reserved(void)
++{
++	struct zone *zone;
++
++	for_each_populated_zone(zone) {
++		unsigned long pfn, end = zone_end_pfn(zone);
++
++		if (!zone->steer_nregions)
++			continue;
++		for (pfn = pageblock_start_pfn(zone->zone_start_pfn); pfn < end;
++		     pfn += pageblock_nr_pages) {
++			unsigned long p, bend = min(pfn + pageblock_nr_pages, end);
++			int r = steer_region_of(zone, pfn);
++
++			if (r < 0)
++				continue;
++			for (p = max(pfn, zone->zone_start_pfn); p < bend; p++) {
++				if (pfn_valid(p) && PageReserved(pfn_to_page(p))) {
++					zone->steer_nm[r]++;
++					break;
++				}
++			}
++		}
++	}
++}
++
+ /**
+  * set_pageblock_migratetype - Set the migratetype of a pageblock
+  * @page: The page within the block of interest
+@@ -530,6 +618,8 @@ static void set_pageblock_migratetype(struct page *page,
+ 		     migratetype < MIGRATE_PCPTYPES))
+ 		migratetype = MIGRATE_UNMOVABLE;
+ 
++	steer_account(page, get_pageblock_migratetype(page), migratetype);
++
+ #ifdef CONFIG_MEMORY_ISOLATION
+ 	if (migratetype == MIGRATE_ISOLATE) {
+ 		VM_WARN_ONCE(1,
+@@ -2361,6 +2451,43 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	return NULL;
+ }
+ 
++/*
++ * Choose the fallback buddy for a request of start_mt from the fallback_mt
++ * free list of area. Non-movable requests are steered (see steer_nonmovable);
++ * everything else takes the list head as before.
++ */
++static struct page *steer_pick(struct zone *zone, struct free_area *area,
++			       int fallback_mt, int start_mt, bool *tainted)
++{
++	struct page *page, *best = NULL;
++	long best_score = -1;
++	int scanned = 0;
++
++	*tainted = false;
++	if (!(steer_nonmovable & 1) || !zone->steer_nregions ||
++	    !steer_mt_nonmovable(start_mt))
++		return get_page_from_free_area(area, fallback_mt);
++
++	list_for_each_entry(page, &area->free_list[fallback_mt], buddy_list) {
++		int r = steer_region_of(zone, page_to_pfn(page));
++		long score = 0;
++
++		if (r >= 0)
++			score = zone->steer_nm[r] ?
++				(1L << 20) + ((long)zone->steer_nm[r] << 8) + r : r;
++		if (score > best_score) {
++			best_score = score;
++			best = page;
++		}
++		if (++scanned >= steer_scan)
++			break;
++	}
++	if (!best)
++		return get_page_from_free_area(area, fallback_mt);
++	*tainted = best_score >= (1L << 20);
++	return best;
++}
++
+ /*
+  * Try to allocate from some fallback migratetype by claiming the entire block,
+  * i.e. converting it to the allocation's start migratetype.
+@@ -2378,6 +2505,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	int min_order = order;
+ 	struct page *page;
+ 	int fallback_mt;
++	bool tainted;
+ 
+ 	/*
+ 	 * Do not steal pages from freelists belonging to other pageblocks
+@@ -2406,11 +2534,15 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		if (result == FALLBACK_NOCLAIM)
+ 			break;
+ 
+-		page = get_page_from_free_area(area, fallback_mt);
++		page = steer_pick(zone, area, fallback_mt, start_migratetype,
++				  &tainted);
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+ 		if (page) {
++			if (steer_mt_nonmovable(start_migratetype))
++				atomic_long_inc(&steer_stat[tainted ?
++					STEER_CLAIM_TAINTED : STEER_CLAIM_FRESH]);
+ 			trace_mm_page_alloc_extfrag(page, order, current_order,
+ 						    start_migratetype, fallback_mt);
+ 			return page;
+@@ -2431,6 +2563,7 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 	int current_order;
+ 	struct page *page;
+ 	int fallback_mt;
++	bool tainted;
+ 
+ 	for (current_order = order; current_order < NR_PAGE_ORDERS; current_order++) {
+ 		enum fallback_result result;
+@@ -2441,7 +2574,28 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 		if (result == FALLBACK_EMPTY)
+ 			continue;
+ 
+-		page = get_page_from_free_area(area, fallback_mt);
++		page = steer_pick(zone, area, fallback_mt, start_migratetype,
++				  &tainted);
++
++		/*
++		 * Proposal rule 5 / van Riel 4/5: a non-movable request never
++		 * takes a single buddy out of a Movable block (the block would
++		 * keep a label its content no longer deserves). Blocks that
++		 * straddle the zone cannot be claimed, so they stay stealable.
++		 */
++		if ((steer_nonmovable & 2) && steer_mt_nonmovable(start_migratetype) &&
++		    fallback_mt == MIGRATE_MOVABLE && !page_group_by_mobility_disabled) {
++			unsigned long bpfn = pageblock_start_pfn(page_to_pfn(page));
++
++			if (zone_spans_pfn(zone, bpfn) &&
++			    zone_spans_pfn(zone, bpfn + pageblock_nr_pages - 1)) {
++				atomic_long_inc(&steer_stat[STEER_STEAL_REFUSED]);
++				continue;
++			}
++		}
++		if (steer_mt_nonmovable(start_migratetype))
++			atomic_long_inc(&steer_stat[tainted ?
++				STEER_STEAL_TAINTED : STEER_STEAL_FRESH]);
+ 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
+ 		trace_mm_page_alloc_extfrag(page, order, current_order,
+ 					    start_migratetype, fallback_mt);
+@@ -6968,6 +7122,24 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_nonmovable",
++		.data		= &steer_nonmovable,
++		.maxlen		= sizeof(steer_nonmovable),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_THREE,
++	},
++	{
++		.procname	= "steer_scan",
++		.data		= &steer_scan,
++		.maxlen		= sizeof(steer_scan),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -8072,3 +8244,37 @@ struct page *alloc_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int or
+ 	return page;
+ }
+ EXPORT_SYMBOL_GPL(alloc_pages_nolock_noprof);
++
++/* /sys/kernel/debug/steer: region taint counters and steering statistics. */
++static int steer_show(struct seq_file *m, void *v)
++{
++	struct zone *zone;
++	int i;
++
++	seq_printf(m, "steer_nonmovable %d scan %d region_order %d\n",
++		   steer_nonmovable, steer_scan, STEER_REGION_ORDER);
++	for (i = 0; i < NR_STEER_STATS; i++)
++		seq_printf(m, "%s %ld\n", steer_stat_name[i],
++			   atomic_long_read(&steer_stat[i]));
++	for_each_populated_zone(zone) {
++		unsigned long flags;
++
++		seq_printf(m, "zone %s node %d first_region %lu nregions %u nm_blocks:",
++			   zone->name, zone_to_nid(zone), zone->steer_first_region,
++			   zone->steer_nregions);
++		spin_lock_irqsave(&zone->lock, flags);
++		for (i = 0; i < zone->steer_nregions; i++)
++			seq_printf(m, " %u", zone->steer_nm[i]);
++		spin_unlock_irqrestore(&zone->lock, flags);
++		seq_putc(m, '\n');
++	}
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(steer);
++
++static int __init steer_debugfs_init(void)
++{
++	debugfs_create_file("steer", 0444, NULL, NULL, &steer_fops);
++	return 0;
++}
++late_initcall(steer_debugfs_init);
+-- 
+2.43.0
+

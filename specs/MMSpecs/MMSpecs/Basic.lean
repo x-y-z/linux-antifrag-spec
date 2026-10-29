@@ -135,9 +135,15 @@ inductive PageState
   | free (order : Nat)
   /-- Non-head frame inside a free buddy. -/
   | tail
-  /-- Allocated. `mt` is the migratetype the *allocation* asked for
-  (`gfp_migratetype`), i.e. the true mobility of the content. Frames parked on a
-  per-cpu list are `used` from the zone's point of view (see `Zone.pcp`). -/
+  /-- Allocated. `mt` is the mobility of the *content*: `.movable` iff compaction
+  can migrate the frame (`PageLRU || page_has_movable_ops`, the test of
+  `__move_freepages_block`). The kernel's `gfp_migratetype` of the allocation is
+  only a proxy for this: block-device page cache and ext4's buddy cache are
+  allocated without `__GFP_MOVABLE` yet are LRU folios that compaction moves, and
+  page_owner keeps the gfp type across migration (`findings/06` §3.7, "The leak").
+  Measurements that use page_owner therefore over-count `isPinned` by exactly the
+  migrated share. Frames parked on a per-cpu list are `used` from the zone's point
+  of view (see `Zone.pcp`). -/
   | used (mt : MT)
   deriving DecidableEq, Repr, Inhabited
 
@@ -156,7 +162,9 @@ def isMovableContent : PageState → Bool
   | .used mt => mt.isMovable
   | _ => false
 
-/-- Content that pins the frame: allocated and not migratable. -/
+/-- Content that pins the frame: allocated and not migratable. This is what
+`thpCapable`, `polluted` and the taint bounds are about — pinned *content*, not the
+allocation's gfp label (see `PageState.used`). -/
 def isPinned : PageState → Bool
   | .used mt => !mt.isMovable
   | _ => false

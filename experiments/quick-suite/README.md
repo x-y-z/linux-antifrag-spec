@@ -5,10 +5,15 @@ patched build selected by the arm name) and aggregates the results.
 The `tfc` kernel is Rik van Riel's 2026-10-06 "keep non-movable pages out of movable pageblocks" RFC
 (branch `tfc-oct2026` of repos/linux, worktree /raid/ziy/src/linux-tfc, build /raid/ziy/build/linux-tfc;
 `KSRC=/raid/ziy/src/linux-tfc KBUILD=/raid/ziy/build/linux-tfc qemu-img/build-kernel.sh`). Results and interpretation: `findings/06-quick-suite-results.md`.
+The `steer` kernel is the region-steering prototype of `findings/04` §3.2 (branch `steer-oct2026`, worktree
+/raid/ziy/src/linux-steer, build /raid/ziy/build/linux-steer; patches in `kernels/steer-oct2026/`): non-movable
+fallbacks are steered into the 1 GiB region that already holds the most non-movable blocks (`vm.steer_nonmovable`,
+`/sys/kernel/debug/steer`); the `nosteal` arm token sets bit 2 (no non-movable steal from Movable blocks). `findings/07`.
 
 ```
 host/run-all.sh REPS SCALE      # arms in $ARMS (default "base defrag"); REP0, PORT0.  Arm = [<kernel>][defrag][-<N>g]:
-                                #   <kernel> picks /raid/ziy/build/linux-<kernel>/.../Image (e.g. tfc), defrag = vm.defrag_mode=1, -3g = 3 GiB guest
+                                #   <kernel> picks /raid/ziy/build/linux-<kernel>/.../Image (tfc, steer), defrag = vm.defrag_mode=1,
+                                #   nosteal = vm.steer_nonmovable=3 (steer kernel), -3g = 3 GiB guest
 host/run-arm.sh ARM REP [SCALE] # one VM on a private qcow2 overlay (/raid/ziy/vmrun), suite detached in the guest
 host/summarize.py results [glob]# markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread)
 guest/suite.sh ARM OUT [SCALE]  # phases p0–p6; writes OUT/{suite.log,snap/,probe/,extfrag_events.txt,extfrag.raw.gz,

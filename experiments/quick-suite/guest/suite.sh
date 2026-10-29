@@ -14,6 +14,7 @@ say "suite start arm=$ARM scale=$SCALE kernel=$(uname -r)"
   cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag; nproc; free -m; } > "$OUT/env.txt"
 case "$ARM" in
   *defrag*) sysctl -w vm.defrag_mode=1 ;;
+  *nosteal*) sysctl -w vm.steer_nonmovable=3 ;;   # steer kernel: also refuse non-movable steals from Movable blocks
   *)      sysctl -w vm.defrag_mode=0 ;;
 esac
 sysctl vm.defrag_mode >> "$OUT/env.txt"

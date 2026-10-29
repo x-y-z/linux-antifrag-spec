@@ -114,7 +114,16 @@ theorem refuse_admissible : Admissible (fun _ : State cfg => none) := by
 
 /-- The *canonical* policy of the superpageblock series: prefer the fullest
 tainted region with space (patch 10/11 fullness buckets), else any empty one;
-specified as a choice function given by the caller to keep it computable. -/
+specified as a choice function given by the caller to keep it computable.
+
+The v7.3 prototype `steer-oct2026` (`experiments/quick-suite/kernels/steer-oct2026/`,
+`findings/07`) instantiates this at pageblock granularity: `pickTainted` = the
+region with the most non-movable-labelled blocks among the free buddies scanned
+on the fallback list, `pickEmpty` = the highest region without such blocks. It is
+admissible only up to two approximations the theorem does not cover: the scan is
+bounded (`vm.steer_scan`), so a tainted region with room can be missed, and
+"tainted" is decided by block labels plus boot-reserved blocks, not by content
+(`findings/06` §3.7 on the label/content gap). -/
 def canonical (pickTainted pickEmpty : State cfg → Option (Fin cfg.nrSpb)) : Policy cfg :=
   fun s => if h : taintedHasSpace s then pickTainted s else pickEmpty s
 

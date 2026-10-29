@@ -11,6 +11,7 @@ mkdir -p "$out/snap"
   echo "## vmstat"; grep -E '^(nr_free_pages|nr_free_pages_blocks|nr_zone_|nr_slab_|nr_page_table_pages|nr_kernel_stack|nr_anon_transparent|nr_file_hugepages|nr_file_pages|nr_anon_pages|pgmigrate_|compact_|thp_fault_|thp_collapse_|htlb_buddy_|pgsteal_|pgscan_|allocstall)' /proc/vmstat
   echo "## psi"; cat /proc/pressure/memory 2>/dev/null || echo "n/a (CONFIG_PSI off)"
   echo "## meminfo"; grep -E 'MemFree|MemAvailable|Cached|Slab|SReclaimable|SUnreclaim|HugePages_|AnonHugePages|PageTables|KernelStack' /proc/meminfo
+  echo "## steer"; cat /sys/kernel/debug/steer 2>/dev/null || echo "n/a"
 } > "$out/snap/$tag.txt"
 awk -v tag="$tag" '$1=="Node" && $5=="type" { mt=$6; n=0
        for (i=7; i<=NF; i++) { ord=i-7; if (ord>=9) n += $i * 2^(ord-9) }
