@@ -1,6 +1,6 @@
 # 10 — The two model gaps of the aging run, made explicit in the spec
 
-Date: 2026-10-30 (second pass the same day: §3b). Spec: `specs/MMSpecs/MMSpecs/ModelGaps.lean`
+Date: 2026-10-30 (second pass the same day: §3b; third pass: §3c). Spec: `specs/MMSpecs/MMSpecs/ModelGaps.lean`
 (new, imported from `MMSpecs.lean`; `lake build` clean, no `sorry`). Evidence: `08-aging-run.md` §2.2, §3.2,
 §3.5, §3.6. Design it refines: `04-proposed-algorithm.md` §2 (R5), §3.2–3.4, §4 (hook surface).
 
@@ -173,6 +173,41 @@ kernel implements the escape clause instead of failing movable allocations when 
 clean region is full, count breaches (regions whose free space fell below `r` by a movable
 allocation) and expect the region count to exceed the bound by exactly that number.
 
+## 3c. The conservative reading: a claimed slot is permanent (added 2026-10-30, third pass)
+
+`09` §4.5: the kernel's unit of survival is the slab page, a claimed block stays
+non-movable until the last long-lived object in any of its ≈ 500 pages dies, and after 3 h
+of churn 55 of 55 residue blocks stayed pinned through every reclaim knob. `BinModel.free`
+is therefore an optimistic step the evidence does not exhibit at the hour scale. The spec
+now carries the reading in which it never happens, at both levels:
+
+* **Bin-model level** (`ModelGaps.Conservative`): `CStep` is `BinModel.Step` without `free`,
+  tagged 1 for a fresh open and 0 for a claim into a tainted region; `CSteps` sums the tags.
+  `cstep_step` is the inclusion in `Step`, so `taint_bound` holds unchanged
+  (`taint_bound_conservative`: frees only ever helped). `nrTainted_eq_claims`:
+  **tainted = boot + fresh claims**, exactly, because a region once tainted never goes back;
+  hence `claims_bound`: fresh claims ≤ ⌈peak/K⌉ from an empty zone. The bound of `04` is,
+  under this reading, a bound on the steer counter `claim_fresh` of `08` §2.1.
+* **General level** (`Combined`): non-movable frees are gated by a `FreeGate F`;
+  `freeAlways` is the bin model, `freeNever` the conservative reading, and any `F` in
+  between is a lifetime model ("the slot's last object died"). `GStep` carries a third tag,
+  the fresh claim, and `GTrace` sums it. Every bound of §3b holds for every `F` (the
+  proofs did not change: a free only shrinks the tainted set, `gstep_nrTainted_le`,
+  `gtrace_nrTainted_le`: tainted ≤ boot + fresh claims under *any* `F`). Under `freeNever`
+  it is an equality (`gtrace_nrTainted_eq`), the peak is the running total
+  (`gtrace_peak_eq_total`: no peak probe is needed), and the general bound becomes
+  `fresh_claims_bound`: fresh claims ≤ ⌈peak/r⌉ + misses + breaches.
+
+Why the conservative reading and not a faithful one. A "pinned until an unrelated object
+dies" step would be a free gate `F` that fires when the slot's last object dies; the model
+cannot observe object lifetimes, so such an `F` would be an assumption, not a model, and
+the theorems do not need it: the faithful model's traces sit between `freeNever` and
+`freeAlways` (its frees are a subset of the bin model's), so every bound holds for it by
+the same inclusion. The only property that would distinguish a faithful model from the
+conservative one is regions becoming clean again, which is exactly what `09` did not
+observe. Reading the aging run with it: the steer kernel's 4–5 fresh claims in the first
+seconds are 4–5 regions for the rest of the run, which is the measured 7 of 8.
+
 ## 4. What remains
 
 * ~~The combined statement~~ — done: `Combined.taint_bound_general` and
@@ -188,6 +223,9 @@ allocation) and expect the region count to exceed the bound by exactly that numb
   stated.
 * Block granularity (the reviewers' scenario of `04` §7) and the pcp layer: still open
   items 2–3 of `04` §8.
+* A faithful lifetime model (a free gate driven by object lifetimes) would only matter for
+  recovery claims (regions becoming clean again), which no experiment has observed; not
+  written, see §3c.
 * Kernel side: the per-region free-buddy index of `steer-oct2026` patch 4 (commit
   `c0ade5c`, `steer4` arms) is the `Complete` obligation made concrete — its debugfs check
   against the free lists is the soundness/completeness test of `indexOracle`; the

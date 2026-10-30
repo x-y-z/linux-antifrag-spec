@@ -56,7 +56,16 @@ composed bound; `taint_bound_reserve_policy` with an exact index), under the
 "while a clean region has room" variant `Rules.escape` the breach term stays and
 is tight (`taint_bound_escape`, `escape_bound_fails`), and a breach needs every
 clean region full, i.e. live movable content ≥ (regions − tainted)·K
-(`escape_breach_clean_full`, `clean_full_movable_demand`).
+(`escape_breach_clean_full`, `clean_full_movable_demand`).  Non-movable frees are
+gated by a `FreeGate`; `freeNever` is the conservative reading of `findings/09`
+§4.5 (a claimed slot is permanent), under which tainted = boot + fresh claims
+(`gtrace_nrTainted_eq`) and the bound bounds the kernel's `claim_fresh` counter
+(`fresh_claims_bound`).
+
+§4 (`Conservative`): the same reading at the bin-model level, `CStep` = `Step`
+without `free`, included in `Step` (`cstep_step`), so `taint_bound` holds
+(`taint_bound_conservative`) and is exactly a bound on fresh claims
+(`nrTainted_eq_claims`, `claims_bound`).
 -/
 import MMSpecs.Proposal
 
@@ -864,35 +873,54 @@ starts breached.  `Rules.reserve` and `Rules.escape` forbid it (`openBreach_zero
 def openBreach (r : Nat) (s : MState cfg) (i : Fin cfg.nrSpb) : Nat :=
   if s.live i = 0 ∧ cfg.K < s.mov i + r then 1 else 0
 
+/-- The **free gate** `F s i`: when a non-movable page of region `i` may be returned.
+`freeAlways` is the bin model (a page's content dies when it is freed);
+`freeNever` is the **conservative reading** of `findings/09` §4.5 — the kernel's unit of
+survival is the slab page, a claimed block stays non-movable until the last long-lived
+object in any of its ≈ 500 pages dies, and after 3 h of churn 55 of 55 residue blocks
+stayed pinned through every reclaim knob, so at the time scale of the experiments a
+claimed slot is permanent.  Any `F` in between is a lifetime model ("the slot's last
+object died"); the model cannot observe object lifetimes, and the theorems do not need
+to: every bound below holds for every `F`, because frees only ever shrink the tainted
+set (`gstep_nrTainted_le`), and under `freeNever` the tainted count is *exactly*
+boot + fresh claims (`gtrace_nrTainted_eq`), which is what the kernel's `claim_fresh`
+counter measures. -/
+abbrev FreeGate (cfg : Config) := MState cfg → Fin cfg.nrSpb → Prop
+abbrev freeAlways : FreeGate cfg := fun _ _ => True
+abbrev freeNever : FreeGate cfg := fun _ _ => False
+
 /-- The general step: policy-driven non-movable placement under a sampled oracle,
-movable allocation/free under `R`, evacuation; tagged with (misses, breaches). -/
-inductive GStep (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg) (r : Nat) :
-    MState cfg → MState cfg → Nat → Nat → Prop
+movable allocation/free under `R`, evacuation, non-movable frees gated by `F`; tagged
+with (misses, breaches, fresh claims). -/
+inductive GStep (F : FreeGate cfg) (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg)
+    (r : Nat) : MState cfg → MState cfg → Nat → Nat → Nat → Prop
   | alloc (s : MState cfg) (i : Fin cfg.nrSpb) :
       π s = some i → s.live i + s.mov i < cfg.K → (s.live i = 0 → R.openFresh s i) →
-      GStep R obs π r s ⟨Function.update s.live i (s.live i + 1), s.mov, max s.peak (s.total + 1)⟩
-        (missCost obs s) (openBreach r s i)
+      GStep F R obs π r s
+        ⟨Function.update s.live i (s.live i + 1), s.mov, max s.peak (s.total + 1)⟩
+        (missCost obs s) (openBreach r s i) (if s.live i = 0 then 1 else 0)
   | freeNM (s : MState cfg) (i : Fin cfg.nrSpb) :
-      0 < s.live i →
-      GStep R obs π r s ⟨Function.update s.live i (s.live i - 1), s.mov, s.peak⟩ 0 0
+      0 < s.live i → F s i →
+      GStep F R obs π r s ⟨Function.update s.live i (s.live i - 1), s.mov, s.peak⟩ 0 0 0
   | allocMov (s : MState cfg) (i : Fin cfg.nrSpb) :
       R.mov s i → s.live i + s.mov i < cfg.K →
-      GStep R obs π r s ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩ 0 (movBreach r s i)
+      GStep F R obs π r s ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩
+        0 (movBreach r s i) 0
   | freeMov (s : MState cfg) (i : Fin cfg.nrSpb) :
       0 < s.mov i →
-      GStep R obs π r s ⟨s.live, Function.update s.mov i (s.mov i - 1), s.peak⟩ 0 0
+      GStep F R obs π r s ⟨s.live, Function.update s.mov i (s.mov i - 1), s.peak⟩ 0 0 0
   | evacuate (s : MState cfg) (i j : Fin cfg.nrSpb) :
       0 < s.live i → 0 < s.mov i → s.live j = 0 → s.mov j < cfg.K →
-      GStep R obs π r s
+      GStep F R obs π r s
         ⟨s.live, Function.update (Function.update s.mov i (s.mov i - 1)) j (s.mov j + 1), s.peak⟩
-        0 0
+        0 0 0
 
-inductive GTrace (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg) (r : Nat) :
-    MState cfg → MState cfg → Nat → Nat → Prop
-  | refl (s : MState cfg) : GTrace R obs π r s s 0 0
-  | tail {s s' s'' : MState cfg} {m k β l : Nat} :
-      GTrace R obs π r s s' m β → GStep R obs π r s' s'' k l →
-      GTrace R obs π r s s'' (m + k) (β + l)
+inductive GTrace (F : FreeGate cfg) (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg)
+    (r : Nat) : MState cfg → MState cfg → Nat → Nat → Nat → Prop
+  | refl (s : MState cfg) : GTrace F R obs π r s s 0 0 0
+  | tail {s s' s'' : MState cfg} {m k β l f g : Nat} :
+      GTrace F R obs π r s s' m β f → GStep F R obs π r s' s'' k l g →
+      GTrace F R obs π r s s'' (m + k) (β + l) (f + g)
 
 /-- The composed invariant: capacities, at most `β` breached regions, and the peak
 accounts for all but `b + m + β + 1` tainted regions at `r` non-movable pages each. -/
@@ -934,9 +962,9 @@ theorem total_ge_unbreached (s : MState cfg) (r : Nat) (hK : ∀ j, s.live j + s
   exact le_trans h1 h2
 
 /-- Preservation of the composed invariant. -/
-theorem ginv_step {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hπ : MSampledAdmissible obs π) {b m β k l : Nat} {s s' : MState cfg}
-    (hi : GInv r b m β s) (h : GStep R obs π r s s' k l) : GInv r b (m + k) (β + l) s' := by
+theorem ginv_step {F : FreeGate cfg} {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hπ : MSampledAdmissible obs π) {b m β k l g : Nat} {s s' : MState cfg}
+    (hi : GInv r b m β s) (h : GStep F R obs π r s s' k l g) : GInv r b (m + k) (β + l) s' := by
   obtain ⟨⟨hK, htp⟩, hβ, hinv⟩ := hi
   cases h with
   | alloc i hpi hlt hopen =>
@@ -1031,7 +1059,7 @@ theorem ginv_step {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Na
         right
         simp only [MState.total, MState.proj]
         omega
-  | freeNM i hpos =>
+  | freeNM i hpos _ =>
     have htot := total_update (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i - 1) s.peak
     have hsub : State.tainted (cfg := cfg) ⟨Function.update s.live i (s.live i - 1), s.peak⟩
         ⊆ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by
@@ -1118,9 +1146,10 @@ theorem ginv_step {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Na
         · simp only [Function.update_of_ne hli]; exact hK l
     · exact count_mono le_rfl (by omega) le_rfl hinv
 
-theorem ginv_trace {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hπ : MSampledAdmissible obs π) {b m β : Nat} {s₀ s : MState cfg}
-    (h0 : GInv r b 0 0 s₀) (ht : GTrace R obs π r s₀ s m β) : GInv r b m β s := by
+theorem ginv_trace {F : FreeGate cfg} {R : Rules cfg}
+    {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hπ : MSampledAdmissible obs π) {b m β f : Nat} {s₀ s : MState cfg}
+    (h0 : GInv r b 0 0 s₀) (ht : GTrace F R obs π r s₀ s m β f) : GInv r b m β s := by
   induction ht with
   | refl => exact h0
   | tail _ hstep ih => exact ginv_step hπ ih hstep
@@ -1139,10 +1168,11 @@ of this file is a special case: `Rules.reserve` makes breaches 0
 (`taint_bound_reserve_policy`), `Rules.escape` keeps the breach term
 (`taint_bound_escape`), and with `Rules.none` the term is unbounded
 (`MovableSide.movable_bound_fails`). -/
-theorem taint_bound_general {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+theorem taint_bound_general {F : FreeGate cfg} {R : Rules cfg}
+    {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
-    (ht : GTrace R obs π r s₀ s m β) :
+    (ht : GTrace F R obs π r s₀ s m β f) :
     s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m + β := by
   have hb0 : breached r s₀ = ∅ := by
     ext j
@@ -1154,6 +1184,113 @@ theorem taint_bound_general {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cf
   obtain ⟨_, _, hinv⟩ := ginv_trace hπ hinv0 ht
   have := le_add_ceil hr hinv
   omega
+
+
+/-- Opening or filling region `i`: the tainted count grows by one exactly when the region
+was clean. -/
+theorem nrTainted_alloc (s : MState cfg) (i : Fin cfg.nrSpb) (mv : Fin cfg.nrSpb → Nat) (pk : Nat) :
+    (MState.nrTainted (cfg := cfg) ⟨Function.update s.live i (s.live i + 1), mv, pk⟩)
+      = s.nrTainted + (if s.live i = 0 then 1 else 0) := by
+  have htaint := tainted_update_pos (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i + 1) pk
+    (Nat.succ_pos _)
+  simp only [MState.nrTainted, MState.proj, State.nrTainted]
+  rw [htaint]
+  split_ifs with hz
+  · rw [Finset.card_insert_of_notMem (by simp [State.tainted, hz])]
+  · have hmem : i ∈ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by
+      simp only [State.tainted, Finset.mem_filter, Finset.mem_univ, true_and]; omega
+    rw [Finset.insert_eq_of_mem hmem, Nat.add_zero]
+
+/-- Frees only ever help: along any step the tainted count grows by at most the fresh-claim
+tag, under any free gate. -/
+theorem gstep_nrTainted_le {F : FreeGate cfg} {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg}
+    {r : Nat} {s s' : MState cfg} {k l g : Nat} (h : GStep F R obs π r s s' k l g) :
+    s'.nrTainted ≤ s.nrTainted + g := by
+  cases h with
+  | alloc i _ _ _ => rw [nrTainted_alloc]
+  | freeNM i hpos _ =>
+    have hsub : State.tainted (cfg := cfg) ⟨Function.update s.live i (s.live i - 1), s.peak⟩
+        ⊆ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by
+      intro j hj
+      simp only [State.tainted, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+      by_cases hji : j = i
+      · subst hji; simp only [Function.update_self] at hj; omega
+      · simpa [Function.update_of_ne hji] using hj
+    simp only [MState.nrTainted, MState.proj, State.nrTainted, Nat.add_zero]
+    exact Finset.card_le_card hsub
+  | allocMov => exact le_rfl
+  | freeMov => exact le_rfl
+  | evacuate => exact le_rfl
+
+/-- Under the conservative reading every step changes the tainted count by exactly its
+fresh-claim tag. -/
+theorem gstep_nrTainted_eq {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg}
+    {r : Nat} {s s' : MState cfg} {k l g : Nat} (h : GStep freeNever R obs π r s s' k l g) :
+    s'.nrTainted = s.nrTainted + g := by
+  cases h with
+  | alloc i _ _ _ => rw [nrTainted_alloc]
+  | freeNM i _ hF => exact hF.elim
+  | allocMov => rfl
+  | freeMov => rfl
+  | evacuate => rfl
+
+/-- The kernel's fresh-claim counter bounds the growth of the tainted set under any
+lifetime model … -/
+theorem gtrace_nrTainted_le {F : FreeGate cfg} {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg}
+    {r : Nat} {s₀ s : MState cfg} {m β f : Nat} (ht : GTrace F R obs π r s₀ s m β f) :
+    s.nrTainted ≤ s₀.nrTainted + f := by
+  induction ht with
+  | refl => simp
+  | tail _ hstep ih => have := gstep_nrTainted_le hstep; omega
+
+/-- … and is exact under the conservative reading: **tainted = boot + fresh claims**, which
+is the number the steer counters report (`claim_fresh`, `findings/08` §2.1) and what
+`findings/09` §4.5 calls "the bound is exactly the number of claims into distinct
+regions". -/
+theorem gtrace_nrTainted_eq {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg}
+    {r : Nat} {s₀ s : MState cfg} {m β f : Nat} (ht : GTrace freeNever R obs π r s₀ s m β f) :
+    s.nrTainted = s₀.nrTainted + f := by
+  induction ht with
+  | refl => simp
+  | tail _ hstep ih => have := gstep_nrTainted_eq hstep; omega
+
+/-- **The general bound, conservative reading**: fresh claims ≤ ⌈peak/r⌉ + misses + breaches.
+Under `freeNever` the peak is the total ever claimed, so this reads: the number of regions a
+run opens is at most its total non-movable demand in units of the reserve, plus one per
+oracle miss and per breached region. -/
+theorem fresh_claims_bound {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
+    (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
+    (ht : GTrace freeNever R obs π r s₀ s m β f) :
+    f ≤ (s.peak + r - 1) / r + m + β := by
+  have h1 := taint_bound_general hr hπ h0 hres ht
+  have h2 := gtrace_nrTainted_eq ht
+  omega
+
+theorem alloc_peak_total (s : MState cfg) (i : Fin cfg.nrSpb) (h : s.peak = s.total) :
+    (⟨Function.update s.live i (s.live i + 1), s.mov, max s.peak (s.total + 1)⟩ : MState cfg).peak
+      = (⟨Function.update s.live i (s.live i + 1), s.mov,
+          max s.peak (s.total + 1)⟩ : MState cfg).total := by
+  have htot := total_update (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i + 1)
+    (max s.peak (s.total + 1))
+  simp only [MState.total, MState.proj] at h htot ⊢
+  omega
+
+/-- Under the conservative reading the peak *is* the running total (nothing is ever
+returned), so the bound needs no peak probe: `peak = total` from a start with
+`peak = total`. -/
+theorem gtrace_peak_eq_total {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    {s₀ s : MState cfg} {m β f : Nat} (h0 : s₀.peak = s₀.total)
+    (ht : GTrace freeNever R obs π r s₀ s m β f) : s.peak = s.total := by
+  induction ht with
+  | refl => exact h0
+  | tail _ hstep ih =>
+    cases hstep with
+    | alloc i _ _ _ => exact alloc_peak_total _ i ih
+    | freeNM i _ hF => exact hF.elim
+    | allocMov => exact ih
+    | freeMov => exact ih
+    | evacuate => exact ih
 
 /-! ### Corollaries -/
 
@@ -1170,25 +1307,28 @@ theorem movBreach_reserve {r : Nat} {s : MState cfg} {i : Fin cfg.nrSpb}
   · rfl
 
 /-- Under `Rules.reserve` no step breaches. -/
-theorem gstep_reserve_breach {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    {s s' : MState cfg} {k l : Nat} (h : GStep (Rules.reserve r) obs π r s s' k l) : l = 0 := by
+theorem gstep_reserve_breach {F : FreeGate cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    {s s' : MState cfg} {k l g : Nat}
+    (h : GStep F (Rules.reserve r) obs π r s s' k l g) : l = 0 := by
   cases h with
   | alloc i _ _ hopen => exact openBreach_zero hopen
   | allocMov i hrule _ => exact movBreach_reserve hrule
   | _ => rfl
 
-theorem gtrace_reserve_breaches {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    {s₀ s : MState cfg} {m β : Nat} (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) : β = 0 := by
+theorem gtrace_reserve_breaches {F : FreeGate cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    {s₀ s : MState cfg} {m β f : Nat} (ht : GTrace F (Rules.reserve r) obs π r s₀ s m β f) :
+    β = 0 := by
   induction ht with
   | refl => rfl
   | tail _ hstep ih => rw [ih, gstep_reserve_breach hstep]
 
 /-- **(1) Both gaps composed under R5**: a sampled pick over the movable model with a
 reserve of `r` keeps tainted ≤ boot + ⌈peak/r⌉ + misses. -/
-theorem taint_bound_reserve_sampled {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+theorem taint_bound_reserve_sampled {F : FreeGate cfg}
+    {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
-    (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) :
+    (ht : GTrace F (Rules.reserve r) obs π r s₀ s m β f) :
     s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m := by
   have := taint_bound_general hr hπ h0 hres ht
   have hβ := gtrace_reserve_breaches ht
@@ -1201,8 +1341,11 @@ theorem missCost_exact {obs : MOracle cfg} (h : MExact obs) (s : MState cfg) :
   · exact absurd ((obsTaintedHasSpace_iff h s).2 hc.1) hc.2
   · rfl
 
-theorem gtrace_exact_misses {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (h : MExact obs) {s₀ s : MState cfg} {m β : Nat} (ht : GTrace R obs π r s₀ s m β) : m = 0 := by
+theorem gtrace_exact_misses {F : FreeGate cfg} {R : Rules cfg}
+    {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+   
+    (h : MExact obs) {s₀ s : MState cfg} {m β f : Nat} (ht : GTrace F R obs π r s₀ s m β f) :
+    m = 0 := by
   induction ht with
   | refl => rfl
   | tail _ hstep ih =>
@@ -1213,10 +1356,11 @@ theorem gtrace_exact_misses {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cf
 
 /-- R5 with an exact per-region index and any admissible policy: the policy form of
 `MovableSide.taint_bound_reserve`. -/
-theorem taint_bound_reserve_policy {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hr : 0 < r) (h : MExact obs) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+theorem taint_bound_reserve_policy {F : FreeGate cfg}
+    {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (h : MExact obs) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
-    (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) :
+    (ht : GTrace F (Rules.reserve r) obs π r s₀ s m β f) :
     s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r := by
   have := taint_bound_reserve_sampled hr hπ h0 hres ht
   have hm := gtrace_exact_misses h ht
@@ -1229,10 +1373,10 @@ breach term cannot be dropped (`escape_bound_fails`); the extra hypothesis for t
 bound is "no breach", i.e. no movable page ever had to enter a tainted region beyond its
 reserve — which by `escape_breach_clean_full` means the live movable content never
 reached `(regions − tainted) · K`. -/
-theorem taint_bound_escape {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
-    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+theorem taint_bound_escape {F : FreeGate cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
-    (ht : GTrace (Rules.escape r) obs π r s₀ s m β) :
+    (ht : GTrace F (Rules.escape r) obs π r s₀ s m β f) :
     s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m + β :=
   taint_bound_general hr hπ h0 hres ht
 
@@ -1296,11 +1440,11 @@ full with one non-movable page; two movable frees make room in region 1; the nex
 non-movable page must open it.  Two tainted regions at peak 2 with r = 2, against
 ⌈2/2⌉ = 1 — and exactly boot + ⌈peak/r⌉ + breaches, so the breach term is tight. -/
 theorem escape_bound_fails :
-    ∃ (s : MState cfg3) (m β : Nat),
-      GTrace (Rules.escape 2) (indexOracleM cfg3) π3 2 (minit cfg3) s m β ∧
-      m = 0 ∧ β = 1 ∧
+    ∃ (s : MState cfg3) (m β f : Nat),
+      GTrace freeAlways (Rules.escape 2) (indexOracleM cfg3) π3 2 (minit cfg3) s m β f ∧
+      m = 0 ∧ β = 1 ∧ f = 2 ∧
       (s.peak + 2 - 1) / 2 < s.nrTainted ∧ s.nrTainted = (s.peak + 2 - 1) / 2 + β := by
-  refine ⟨_, _, _,
+  refine ⟨_, _, _, _,
     GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail
       (GTrace.tail (GTrace.tail (GTrace.refl _)
       (GStep.alloc _ 0 ?_ ?_ ?_))
@@ -1312,10 +1456,82 @@ theorem escape_bound_fails :
       (GStep.freeMov _ 1 ?_))
       (GStep.freeMov _ 1 ?_))
       (GStep.alloc _ 1 ?_ ?_ ?_),
-    ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_⟩
   all_goals decide
 
 end Combined
+
+/-! ## 4. The conservative reading at the bin-model level (findings/09 §4.5) -/
+
+namespace Conservative
+
+/-- The steering discipline without frees, tagged with 1 for a fresh open and 0 for a
+claim into a tainted region: `BinModel.Step` under the reading "a claimed slot is never
+returned".  `findings/09` §4.5: a block's lifetime is the maximum over its ≈ 500 pages of
+the maximum over each page's slab objects; 55 of 55 residue blocks survived every reclaim
+knob.  The bin model's `free` is therefore an optimistic step the kernel evidence does
+not exhibit at the hour scale, and this relation is the honest sub-model.  A faithful
+"pinned until an unrelated object dies" step would sit between the two (its frees are a
+subset of the bin model's); all bounds hold for it by the same inclusion, and the only
+property that would distinguish it — regions becoming clean again — is exactly what the
+experiments did not observe. -/
+inductive CStep : State cfg → State cfg → Nat → Prop
+  | allocTainted (s : State cfg) (i : Fin cfg.nrSpb) :
+      0 < s.live i → s.live i < cfg.K →
+      CStep s ⟨Function.update s.live i (s.live i + 1), max s.peak (s.total + 1)⟩ 0
+  | allocFresh (s : State cfg) (i : Fin cfg.nrSpb) :
+      s.live i = 0 → (∀ j, 0 < s.live j → s.live j = cfg.K) →
+      CStep s ⟨Function.update s.live i 1, max s.peak (s.total + 1)⟩ 1
+
+/-- Traces with their number of fresh claims. -/
+inductive CSteps : State cfg → State cfg → Nat → Prop
+  | refl (s : State cfg) : CSteps s s 0
+  | tail {s s' s'' : State cfg} {f g : Nat} : CSteps s s' f → CStep s' s'' g → CSteps s s'' (f + g)
+
+theorem cstep_step {s s' : State cfg} {g : Nat} (h : CStep s s' g) : Step s s' := by
+  cases h with
+  | allocTainted i hpos hlt => exact Step.allocTainted _ i hpos hlt
+  | allocFresh i hz hfull => exact Step.allocFresh _ i hz hfull
+
+theorem csteps_steps {s₀ s : State cfg} {f : Nat} (h : CSteps s₀ s f) : Steps Step s₀ s := by
+  induction h with
+  | refl => exact Steps.refl _
+  | tail _ hstep ih => exact Steps.tail ih (cstep_step hstep)
+
+/-- The taint bound holds under the conservative reading (frees only ever helped). -/
+theorem taint_bound_conservative {s : State cfg} {f : Nat} (h : CSteps (init cfg) s f) :
+    s.nrTainted ≤ (s.peak + cfg.K - 1) / cfg.K :=
+  taint_bound (csteps_steps h)
+
+theorem cstep_nrTainted {s s' : State cfg} {g : Nat} (h : CStep s s' g) :
+    s'.nrTainted = s.nrTainted + g := by
+  cases h with
+  | allocTainted i hpos _ =>
+    have htaint := tainted_update_pos s i (s.live i + 1) (max s.peak (s.total + 1)) (Nat.succ_pos _)
+    simp only [State.nrTainted]
+    rw [htaint, Finset.insert_eq_of_mem (by simp [State.tainted, hpos]), Nat.add_zero]
+  | allocFresh i hz _ =>
+    have htaint := tainted_update_pos s i 1 (max s.peak (s.total + 1)) Nat.one_pos
+    simp only [State.nrTainted]
+    rw [htaint, Finset.card_insert_of_notMem (by simp [State.tainted, hz])]
+
+/-- **Tainted = boot + fresh claims** under the conservative reading. -/
+theorem nrTainted_eq_claims {s₀ s : State cfg} {f : Nat} (h : CSteps s₀ s f) :
+    s.nrTainted = s₀.nrTainted + f := by
+  induction h with
+  | refl => simp
+  | tail _ hstep ih => have := cstep_nrTainted hstep; omega
+
+/-- So the bound of `BinModel.taint_bound` is a bound on the kernel's fresh-claim counter:
+from an empty zone, fresh claims ≤ ⌈peak/K⌉. -/
+theorem claims_bound {s : State cfg} {f : Nat} (h : CSteps (init cfg) s f) :
+    f ≤ (s.peak + cfg.K - 1) / cfg.K := by
+  have h1 := taint_bound_conservative h
+  have h2 := nrTainted_eq_claims h
+  have h3 : (init cfg).nrTainted = 0 := by simp [State.nrTainted, State.tainted, init]
+  omega
+
+end Conservative
 
 end ModelGaps
 end MMSpecs

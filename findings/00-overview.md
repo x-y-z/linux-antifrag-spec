@@ -98,7 +98,12 @@
    and is tight, `escape_bound_fails`; a breach needs live movable content ≥
    (regions − tainted)·K, `clean_full_movable_demand`) all follow; an evacuation step keeps
    every invariant. What `vm.steer_reserve = r` must enforce is spelled out in the
-   `Rules.reserve` docstring and findings/10 §3b.
+   `Rules.reserve` docstring and findings/10 §3b. The conservative reading of findings/09
+   (a claimed slot is permanent) is a free gate `freeNever` on the same relation and a
+   free-less sub-relation of `BinModel.Step`: every bound holds unchanged by inclusion
+   (`Conservative.taint_bound_conservative`), tainted = boot + fresh claims exactly
+   (`Conservative.nrTainted_eq_claims`, `Combined.gtrace_nrTainted_eq`), so the bound is a
+   bound on the kernel's `claim_fresh` counter (`claims_bound`, `fresh_claims_bound`).
 
 ## Where each piece lives
 
@@ -112,7 +117,7 @@
 | Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`, plus the type-follows-content RFC kernel) | `experiments/quick-suite/` (`kernels/tfc-oct2026/`) | — | `06-quick-suite-results.md` |
 | Region-steering prototype of the proposal's placement rule on v7.3 (`steer`, `steer-3g` arms) | `experiments/quick-suite/kernels/steer-oct2026/` | `Proposal.canonical` (docstring) | `07-steering-prototype.md` |
 | Aging run: 3 h churn before the capped storm (`age` token; `baseagecap`, `steeragecap`, `steerpackagecap`), per-region taint and claim attribution | `experiments/quick-suite/` (`guest/region_taint.py`, `host/taint_table.py`, `host/age_series.py`) | — | `08-aging-run.md`, `08-aging-run-tables.md` |
-| The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation), movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉), both composed with breaches, evacuation, the R5 escape variant and what `vm.steer_reserve` must enforce | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
+| The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation), movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉), both composed with breaches, evacuation, the R5 escape variant, what `vm.steer_reserve` must enforce, and the conservative reading of 09 (claimed slots permanent: tainted = boot + fresh claims) | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
 | Churn residue: what the ≈ 70 blocks of aging residue are (slab pages pinned by live objects, vmalloc bookkeeping), why no userspace knob removes them, and why only placement (not site segregation) can recover regions | `experiments/quick-suite/` (`guest/residue_probe.sh`, `host/residue_{run,steps,classify,table,sixruns}.{sh,py}`, `results/residue/`) | — | `09-churn-residue.md` |
 
 ## Proof status
@@ -153,7 +158,12 @@ movable-side rule), `openBreach_zero`, `movBreach_reserve`, `gstep_reserve_breac
 `gtrace_reserve_breaches`, **`taint_bound_reserve_sampled`** (both gaps composed under R5),
 `missCost_exact`, `gtrace_exact_misses`, `taint_bound_reserve_policy`, `taint_bound_escape`,
 `escape_breach_clean_full`, `clean_full_movable_demand`, `π3_admissible`,
-**`escape_bound_fails`** (the breach term of the escape variant is needed and tight).
+**`escape_bound_fails`** (the breach term of the escape variant is needed and tight),
+`nrTainted_alloc`, `gstep_nrTainted_le`, `gstep_nrTainted_eq`, `gtrace_nrTainted_le`
+(tainted ≤ boot + fresh claims under any free gate), **`gtrace_nrTainted_eq`** (= under
+`freeNever`), `fresh_claims_bound`, `alloc_peak_total`, `gtrace_peak_eq_total`;
+`ModelGaps.Conservative.cstep_step`, `csteps_steps`, **`taint_bound_conservative`**,
+`cstep_nrTainted`, **`nrTainted_eq_claims`** (tainted = boot + fresh claims), `claims_bound`.
 
 Also proved (module `LinuxHygiene`): **`hygiene_invariant`** — freelist hygiene is
 preserved by every `Linux.Step`, including the merge loop of `__free_one_page`
@@ -170,8 +180,9 @@ imported from the literature (`FarachColton.lean`).
 
 Stated in prose, not yet in Lean (`10-model-gaps.md` §4): liveness of evacuation (a
 tainted region with room stays available while the worker keeps up); a bound that charges
-movable demand directly instead of the breach count; the block-granularity and pcp models
-(04 §8 items 2–3).
+movable demand directly instead of the breach count; a lifetime-driven free gate (only
+needed for recovery claims no experiment has observed); the block-granularity and pcp
+models (04 §8 items 2–3).
 
 Imported from papers (`PAPER`, stated with `sorry` by design):
 `PMA.pma_amortized_moves`, `ContiguousObjects.classsort_O1_moves`,
