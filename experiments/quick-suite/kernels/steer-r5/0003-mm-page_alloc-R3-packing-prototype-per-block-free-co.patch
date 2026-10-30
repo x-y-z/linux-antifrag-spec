@@ -1,0 +1,271 @@
+From 251e62de93537e349ac70d41a4c467a249d513c7 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Thu, 29 Oct 2026 21:19:19 +0000
+Subject: [PATCH 3/9] =?UTF-8?q?mm/page=5Falloc:=20R3=20packing=20prototype?=
+ =?UTF-8?q?=20=E2=80=94=20per-block=20free=20counts=20and=20best-fit=20for?=
+ =?UTF-8?q?=20non-movable=20buddies?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Exact free-page count per pageblock (zone->block_free, maintained in
+__add_to_free_list/__del_page_from_free_list). With vm.steer_nonmovable bit 2:
+__rmqueue_smallest picks, among the first vm.steer_pack_scan entries of a
+non-movable free list, the buddy in the fullest block; the steered claim
+prefers the fullest still-claimable block within the chosen region.
+/sys/kernel/debug/steer gains a fullness histogram of non-movable-labelled
+blocks (MM-specs proposal R3, findings/07).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   8 +++
+ mm/mm_init.c           |   6 ++
+ mm/page_alloc.c        | 127 +++++++++++++++++++++++++++++++++++++----
+ 3 files changed, 131 insertions(+), 10 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 235ffcec42c9..71154b04601e 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1111,6 +1111,14 @@ struct zone {
+ 	unsigned int		steer_nregions;
+ 	unsigned long		steer_first_region;
+ 	unsigned short		steer_nm[STEER_MAX_REGIONS];
++	/*
++	 * R3 packing prototype: exact number of free pages per pageblock,
++	 * maintained by the free-list helpers under zone->lock (block 0 is the
++	 * block containing block_free_base).
++	 */
++	unsigned short		*block_free;
++	unsigned long		block_free_base;
++	unsigned int		block_free_n;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 8632f6c48dc6..98e045dbb031 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1395,6 +1395,12 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	if (zone->steer_nregions > STEER_MAX_REGIONS)
+ 		zone->steer_nregions = 0;
+ 	memset(zone->steer_nm, 0, sizeof(zone->steer_nm));
++	zone->block_free_base = pageblock_start_pfn(zone_start_pfn);
++	zone->block_free_n = size ? ((zone_start_pfn + size - 1) >> pageblock_order)
++				    - (zone->block_free_base >> pageblock_order) + 1 : 0;
++	zone->block_free = zone->block_free_n ?
++		memblock_alloc_or_panic(zone->block_free_n * sizeof(unsigned short),
++					SMP_CACHE_BYTES) : NULL;
+ 	zone->initialized = 1;
+ }
+ 
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index cdf91f62cab7..071e5d5e40b2 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -532,11 +532,48 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+  *
+  * vm.steer_nonmovable: bit 0 = steer non-movable claims and steals,
+  *                      bit 1 = never let a non-movable request steal a single
+- *                              buddy out of a Movable block (van Riel 4/5).
+- * vm.steer_scan: free-list entries examined per pick.
++ *                              buddy out of a Movable block (van Riel 4/5),
++ *                      bit 2 = R3 packing: non-movable buddy allocations take,
++ *                              among the first vm.steer_pack_scan entries of
++ *                              the typed free list, the buddy in the fullest
++ *                              pageblock (exact per-block free counts), and a
++ *                              steered claim prefers the fullest claimable block
++ *                              within the chosen region.
++ * vm.steer_scan: free-list entries examined per steered pick.
+  */
+ int steer_nonmovable __read_mostly = 1;
+ int steer_scan __read_mostly = 64;
++int steer_pack_scan __read_mostly = 16;
++
++static inline unsigned short *block_free_slot(struct zone *zone, unsigned long pfn)
++{
++	unsigned long b = (pfn - zone->block_free_base) >> pageblock_order;
++
++	return (zone->block_free && b < zone->block_free_n) ? &zone->block_free[b] : NULL;
++}
++
++/* Keep the per-block free counts exact; a buddy above pageblock order spans whole blocks. */
++static inline void block_free_adjust(struct zone *zone, struct page *page,
++				     unsigned int order, int sign)
++{
++	unsigned long pfn = page_to_pfn(page);
++	unsigned short *p;
++	unsigned long i;
++
++	if (!zone->block_free)
++		return;
++	if (order < pageblock_order) {
++		p = block_free_slot(zone, pfn);
++		if (p)
++			*p += sign * (1 << order);
++		return;
++	}
++	for (i = 0; i < (1UL << (order - pageblock_order)); i++) {
++		p = block_free_slot(zone, pfn + (i << pageblock_order));
++		if (p)
++			*p += sign * (int)pageblock_nr_pages;
++	}
++}
+ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_STEAL_FRESH, STEER_STEAL_REFUSED, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+@@ -897,6 +934,7 @@ static inline void __add_to_free_list(struct page *page, struct zone *zone,
+ 	else
+ 		list_add(&page->buddy_list, &area->free_list[migratetype]);
+ 	area->nr_free++;
++	block_free_adjust(zone, page, order, 1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, nr_pages);
+@@ -948,6 +986,7 @@ static inline void __del_page_from_free_list(struct page *page, struct zone *zon
+ 	__ClearPageBuddy(page);
+ 	set_page_private(page, 0);
+ 	zone->free_area[order].nr_free--;
++	block_free_adjust(zone, page, order, -1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, -nr_pages);
+@@ -1983,6 +2022,35 @@ static void prep_new_page(struct page *page, unsigned int order, gfp_t gfp_flags
+ 		clear_page_pfmemalloc(page);
+ }
+ 
++/*
++ * R3 packing (steer_nonmovable bit 2): for a non-movable request, take the
++ * buddy that lies in the fullest pageblock among the first steer_pack_scan
++ * entries of the list, so that partly used blocks fill up before fresh ones
++ * are touched. Everything else keeps the list head.
++ */
++static inline struct page *pack_pick(struct zone *zone, struct free_area *area,
++				     int migratetype)
++{
++	struct page *page, *best = get_page_from_free_area(area, migratetype);
++	unsigned int best_free = ~0u;
++	int scanned = 0;
++
++	if (!best || !(steer_nonmovable & 4) || !zone->block_free ||
++	    !steer_mt_nonmovable(migratetype))
++		return best;
++	list_for_each_entry(page, &area->free_list[migratetype], buddy_list) {
++		unsigned short *p = block_free_slot(zone, page_to_pfn(page));
++
++		if (p && *p < best_free) {
++			best_free = *p;
++			best = page;
++		}
++		if (++scanned >= steer_pack_scan)
++			break;
++	}
++	return best;
++}
++
+ /*
+  * Go through the free lists for the given migratetype and remove
+  * the smallest available page from the freelists
+@@ -1998,7 +2066,7 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 	/* Find a page of the appropriate size in the preferred list */
+ 	for (current_order = order; current_order < NR_PAGE_ORDERS; ++current_order) {
+ 		area = &(zone->free_area[current_order]);
+-		page = get_page_from_free_area(area, migratetype);
++		page = pack_pick(zone, area, migratetype);
+ 		if (!page)
+ 			continue;
+ 
+@@ -2455,12 +2523,21 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ static inline void steer_consider(struct zone *zone, struct page *page,
+ 				  struct page **best, long *best_score)
+ {
+-	int r = steer_region_of(zone, page_to_pfn(page));
+-	long score = 0;
++	unsigned long pfn = page_to_pfn(page);
++	int r = steer_region_of(zone, pfn);
++	long score = 0, fill = 0;
+ 
++	if (steer_nonmovable & 4) {
++		/* Prefer the fullest block that is still claimable (at least half free). */
++		unsigned short *bf = block_free_slot(zone, pfn);
++
++		if (bf && *bf >= (pageblock_nr_pages >> 1))
++			fill = (long)pageblock_nr_pages - *bf;
++	}
+ 	if (r >= 0)
+ 		score = zone->steer_nm[r] ?
+-			(1L << 20) + ((long)zone->steer_nm[r] << 8) + r : r;
++			(1L << 40) + ((long)zone->steer_nm[r] << 24) + (fill << 8) + r :
++			((long)r << 12) + fill;
+ 	if (score > *best_score) {
+ 		*best_score = score;
+ 		*best = page;
+@@ -2502,7 +2579,7 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 	}
+ 	if (!best)
+ 		return get_page_from_free_area(area, fallback_mt);
+-	*tainted = best_score >= (1L << 20);
++	*tainted = best_score >= (1L << 40);
+ 	return best;
+ }
+ 
+@@ -7147,7 +7224,16 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.mode		= 0644,
+ 		.proc_handler	= proc_dointvec_minmax,
+ 		.extra1		= SYSCTL_ZERO,
+-		.extra2		= SYSCTL_THREE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_pack_scan",
++		.data		= &steer_pack_scan,
++		.maxlen		= sizeof(steer_pack_scan),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
+ 	},
+ 	{
+ 		.procname	= "steer_scan",
+@@ -8269,8 +8355,8 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d region_order %d\n",
+-		   steer_nonmovable, steer_scan, STEER_REGION_ORDER);
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d\n",
++		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+@@ -8285,6 +8371,27 @@ static int steer_show(struct seq_file *m, void *v)
+ 			seq_printf(m, " %u", zone->steer_nm[i]);
+ 		spin_unlock_irqrestore(&zone->lock, flags);
+ 		seq_putc(m, '\n');
++		if (zone->block_free) {
++			/* non-movable-labelled blocks by free pages: 0 | 1-127 | 128-255 | 256-383 | 384-511 | 512 */
++			unsigned long hist[6] = {0}, nmfree = 0, pfn;
++			unsigned int b;
++
++			spin_lock_irqsave(&zone->lock, flags);
++			for (b = 0; b < zone->block_free_n; b++) {
++				unsigned int f = zone->block_free[b];
++
++				pfn = zone->block_free_base + ((unsigned long)b << pageblock_order);
++				if (!pfn_valid(pfn) || !zone_spans_pfn(zone, pfn))
++					continue;
++				if (!steer_mt_nonmovable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++					continue;
++				nmfree += f;
++				hist[f == 0 ? 0 : f >= pageblock_nr_pages ? 5 : 1 + f / 128]++;
++			}
++			spin_unlock_irqrestore(&zone->lock, flags);
++			seq_printf(m, "zone %s nm_fill: 0:%lu 1-127:%lu 128-255:%lu 256-383:%lu 384-511:%lu 512:%lu free_in_nm:%lu\n",
++				   zone->name, hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], nmfree);
++		}
+ 	}
+ 	return 0;
+ }
+-- 
+2.43.0
+

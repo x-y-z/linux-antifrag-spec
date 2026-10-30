@@ -9,9 +9,10 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   (4–5 fresh claims per run, none later). Replace the sample by per-region free lists or a per-region
   count of free order-≥9 buddies, rerun `steeragecap`; expected: fresh claims disappear, regions after
   the churn drop from 7 to 4 (boot + 1), 1 GiB probe recovers from 1/3.
-- [ ] **Movable-side rule (R5).** Keep movable allocations out of tainted regions while clean ones have
+- [x] **Movable-side rule (R5).** (`steer-r5` patches 5–9, `findings/11-movable-reserve.md`, 2026-10-30) Keep movable allocations out of tainted regions while clean ones have
   room, then rerun the memory-full pilot mix (`results/steerpackagecap/pilot-pressure`: anon up to 70 %
   + 3/8-of-RAM file), where even an exact pick has no free buddy in the tainted region to take.
+  Result: only the strict form (refuse) holds the bound; the escape form ties the control; the cost is THP and direct reclaim.
 - [ ] **Residue lifetime.** (in progress: `findings/09-churn-residue.md` session) Identify the ≈ 70 blocks / ≈ 10 MB of churn residue that taint four regions
   on every kernel (`page_owner_stacks.txt`; candidates: `__getblk_slow` buffer pages, kernfs/proc inodes,
   `alloc_slab_obj_exts`) and test whether a lifetime-aware `pick_tainted` (H5) changes the region count.
@@ -19,6 +20,15 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   the sampled pick a refinement obligation (a bounded sample is an oracle error the bound does not
   budget for); model movable allocations so that K = *free* capacity of a tainted region and R5 is what
   preserves "a tainted region with capacity exists".
+- [ ] **Why does the 1 GiB hugetlb probe fail on regions with no non-movable content?** (`findings/11` §3.4) After the
+  suite's phases 1–4 the strict-reserve runs end with regions 5 and 6 free of any non-movable allocation and the probe
+  still gets 1 of 3; `test_pages_isolated` fires only for the `ZONE_DMA` region, so `alloc_contig_pages()` refuses or
+  fails those ranges before the isolation test, and no userspace per-page census shows why. Instrument the return path of
+  `alloc_contig_range()` and fix the probe; until then read the region counts, not the probe.
+- [ ] **R5 as a high-order watermark instead of a refusal.** (`findings/11` §5.3, §6) The strict reserve holds the bound but
+  costs 12 % THP fallbacks, ~100× direct reclaim with kswapd idle and 25–35 % of the churn's throughput at 25 % headroom,
+  because the mixes exhaust whole free blocks rather than free memory. Let kswapd/kcompactd balance on whole free blocks
+  outside the tainted regions' reserve so that background compaction, not the requester, pays.
 - [ ] **Confirm the fresh-claim mechanism directly.** A debugfs dump of the order-10 Movable list by
   region at the first fresh claim (the trace only shows that no tainted candidate was in the sample).
 - [ ] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** on this guest in every run

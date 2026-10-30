@@ -1,0 +1,89 @@
+### n=7 t=1145 up=1154.15
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       52    16151 |        0      0 {} (0)
+     2       19     2127 |        0      0 {} (0)
+     3       98    24878 |      901     39 {'Reclaimable': 6, 'Unmovable': 12, 'Movable': 20, 'CMA': 1} (0)
+     4      142     3338 |      123     16 {'Movable': 15, 'Reclaimable': 1} (0)
+     5      187     5180 |      941     33 {'Movable': 21, 'Reclaimable': 7, 'Unmovable': 5} (0)
+     6      199     4654 |      261     39 {'Reclaimable': 2, 'Movable': 37} (0)
+     7      208     4644 |       84     32 {'Movable': 32} (0)
+     8      446   115557 |    63762    259 {'Movable': 107, 'Unmovable': 147, 'Reclaimable': 5} (0)
+regions with content taint: 8 ; with page_owner non-movable pages: 6 ; of 8
+## buddyinfo
+Node 0, zone      DMA   2761    263    331    272    245    207    145    125     98      6    262 
+Node 0, zone   Normal  33354  27014   8151   3861   1938   1084    422    218    114     29      8 
+## steer
+steer_nonmovable 1 scan 4096 pack_scan 16 region_order 18 index 1
+claim_tainted 1000
+claim_fresh 60
+steal_tainted 161
+steal_fresh 0
+steal_refused 0
+claim_fresh_forced 60
+claim_deferred 81
+walk_miss 0
+walk_steps 29369
+picks 1346
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 73
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:20 512:5 free_in_nm:12156
+zone DMA region 0 Movable free_buddies: 795 55 61 43 48 43 30 40 35 0 101
+zone DMA region 1 Movable free_buddies: 445 38 40 43 36 35 32 30 23 1 83
+zone DMA region 2 Unmovable free_buddies: 18 47 106 88 76 47 17 8 2 1 1
+zone DMA region 2 Movable free_buddies: 1481 108 112 84 76 71 56 42 34 3 69
+zone DMA region 2 Reclaimable free_buddies: 22 15 12 14 9 11 10 5 4 0 1
+zone DMA region 2 CMA free_buddies: 0 0 0 0 0 0 0 0 0 1 7
+zone DMA index_check ok buddies 4715 outside 0 bad_slots 0
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 1 12 2 0 236
+zone Normal nm_fill: 0:74 1-127:36 128-255:20 256-383:15 384-511:22 512:0 free_in_nm:20790
+zone Normal region 0 Movable free_buddies: 6329 4223 1217 622 292 216 76 51 28 10 3
+zone Normal region 0 Reclaimable free_buddies: 6 6 5 6 6 3 3 0 0 0 0
+zone Normal region 1 Unmovable free_buddies: 0 45 38 35 28 9 2 1 1 0 0
+zone Normal region 1 Movable free_buddies: 6799 5308 1481 816 354 246 97 50 32 6 3
+zone Normal region 1 Reclaimable free_buddies: 51 43 39 16 32 18 11 6 1 0 0
+zone Normal region 2 Movable free_buddies: 6931 5423 1473 725 396 213 102 48 23 5 0
+zone Normal region 2 Reclaimable free_buddies: 11 10 9 5 9 6 5 1 0 0 0
+zone Normal region 3 Movable free_buddies: 7154 5680 1611 822 371 215 86 46 24 8 2
+zone Normal region 4 Unmovable free_buddies: 0 657 516 309 229 75 13 1 1 0 0
+zone Normal region 4 Movable free_buddies: 6319 5660 1753 660 215 77 20 13 4 0 0
+zone Normal region 4 Reclaimable free_buddies: 50 33 26 4 15 7 7 1 0 0 0
+zone Normal index_check ok buddies 76749 outside 0 bad_slots 0
+## meminfo
+MemFree:         2672224 kB
+Cached:          3125012 kB
+AnonPages:       1823028 kB
+Slab:              49328 kB
+SReclaimable:      10416 kB
+AnonHugePages:         0 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144  197739 (386)    39983    10550    13872
+     2  262144  255508 (499)        7     6629        0
+     3  262144  237590 (464)       51     8119    16384
+     4  262144  177408 (346)    82094     2642        0
+     5  262144  168042 (328)    90119     3983        0
+     6  262144  159461 (311)    99568     3115        0
+     7  262144  155366 (303)   102900     3878        0
+     8  262144   70066 (136)    80467    69065    42546
+## vmstat
+pgsteal_kswapd 97795899
+pgsteal_direct 4752001
+pgsteal_khugepaged 1280
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 102549180
+pgscan_kswapd 98270574
+pgscan_direct 4774430
+pgscan_khugepaged 1280
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 103046284
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 964
+allocstall_movable 24709
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 5582465
+compact_stall 51299
+compact_fail 27774
+compact_success 23525

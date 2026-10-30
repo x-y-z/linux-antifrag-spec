@@ -1,0 +1,88 @@
+### n=5 t=824 up=826.12
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       34    15921 |        1      1 {'Movable': 1} (0)
+     2        3     1536 |        0      0 {} (0)
+     3       79    21198 |      718     39 {'Reclaimable': 3, 'Movable': 27, 'Unmovable': 8, 'CMA': 1} (0)
+     4       14      120 |       77     12 {'Movable': 10, 'Reclaimable': 1, 'Unmovable': 1} (0)
+     5        7      802 |       16      5 {'Movable': 5} (0)
+     6       17      435 |       90     16 {'Movable': 15, 'Unmovable': 1} (254)
+     7       83     1901 |     1335     55 {'Reclaimable': 8, 'Movable': 33, 'Unmovable': 14} (2)
+     8      441   109521 |    63397    268 {'Movable': 116, 'Unmovable': 143, 'Reclaimable': 9} (396)
+regions with content taint: 8 ; with page_owner non-movable pages: 7 ; of 8
+## buddyinfo
+Node 0, zone      DMA     77     77     96     95     92     71     48     40     29      0      0 
+Node 0, zone   Normal    174   2619   1044    608    496    324    182     93     22      0      0 
+## steer
+steer_nonmovable 1 scan 4096 pack_scan 16 region_order 18 index 1
+claim_tainted 804
+claim_fresh 49
+steal_tainted 5096
+steal_fresh 468
+steal_refused 0
+claim_fresh_forced 49
+claim_deferred 105
+walk_miss 0
+walk_steps 1776500
+picks 6680
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 59
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:11 512:0 free_in_nm:5496
+zone DMA region 0 Movable free_buddies: 1 1 1 1 2 3 3 3 3 0 0
+zone DMA region 2 Unmovable free_buddies: 44 45 53 55 51 30 12 5 0 0 0
+zone DMA region 2 Movable free_buddies: 26 25 35 32 32 33 29 29 24 0 0
+zone DMA region 2 Reclaimable free_buddies: 6 6 7 7 7 5 4 3 2 0 0
+zone DMA index_check ok buddies 625 outside 0 bad_slots 0
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 2 0 1 22 236
+zone Normal nm_fill: 0:87 1-127:39 128-255:15 256-383:12 384-511:24 512:0 free_in_nm:19233
+zone Normal region 0 Unmovable free_buddies: 0 0 0 4 5 3 2 1 0 0 0
+zone Normal region 0 Movable free_buddies: 0 7 20 23 21 20 19 14 8 0 0
+zone Normal region 0 Reclaimable free_buddies: 0 0 0 0 0 0 2 0 1 0 0
+zone Normal region 1 Movable free_buddies: 0 1 8 9 9 7 8 4 4 0 0
+zone Normal region 2 Unmovable free_buddies: 0 0 0 1 2 0 2 2 0 0 0
+zone Normal region 2 Movable free_buddies: 0 7 24 22 21 18 16 14 13 0 0
+zone Normal region 3 Unmovable free_buddies: 0 0 0 31 47 38 24 14 1 0 0
+zone Normal region 3 Movable free_buddies: 0 205 230 164 113 64 67 25 4 2 0
+zone Normal region 3 Reclaimable free_buddies: 0 0 0 0 0 6 14 2 3 0 0
+zone Normal region 4 Unmovable free_buddies: 1 0 1 133 140 69 26 8 3 0 0
+zone Normal region 4 Movable free_buddies: 1 1712 848 207 153 54 28 5 0 0 0
+zone Normal region 4 Reclaimable free_buddies: 0 0 1 0 1 5 6 4 0 0 0
+zone Normal index_check ok buddies 4802 outside 0 bad_slots 0
+## meminfo
+MemFree:          366784 kB
+Cached:          2428544 kB
+AnonPages:       5029048 kB
+Slab:              56284 kB
+SReclaimable:      14984 kB
+AnonHugePages:   4814848 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144    1487 (  2)   246784        1    13872
+     2  262144       0 (  0)   262144        0        0
+     3  262144   16944 ( 33)   228098      718    16384
+     4  262144    6818 ( 13)   255165      161        0
+     5  262144    1344 (  2)   260716       84        0
+     6  262144    3487 (  6)   258306      351        0
+     7  262144   10677 ( 20)   248028     3439        0
+     8  262144   15114 ( 29)   138880    65604    42546
+## vmstat
+pgsteal_kswapd 93715240
+pgsteal_direct 3023440
+pgsteal_khugepaged 1792
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 96740472
+pgscan_kswapd 94356884
+pgscan_direct 3055597
+pgscan_khugepaged 1792
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 97414273
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 507
+allocstall_movable 19200
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 5190043
+compact_stall 40459
+compact_fail 21841
+compact_success 18618

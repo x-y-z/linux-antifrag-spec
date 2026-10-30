@@ -1,0 +1,102 @@
+### n=6 t=1010 up=1020.09
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       29    13872 |        0      0 {} (0)
+     3       42    16928 |      544     10 {'Unmovable': 8, 'Reclaimable': 1, 'CMA': 1} (0)
+     4       33      488 |      227      4 {'Unmovable': 4} (0)
+     5        5       21 |        0      0 {} (0)
+     6       14      173 |        0      0 {} (0)
+     7       32      775 |      631     10 {'Unmovable': 10} (0)
+     8      297   107937 |    65816    210 {'Unmovable': 167, 'Reclaimable': 43} (0)
+regions with content taint: 7 ; with page_owner non-movable pages: 4 ; of 7
+## buddyinfo
+Node 0, zone      DMA     25     23     27     23     22     22     19     11     12     18     18 
+Node 0, zone   Normal    344    211     56   7241  11470   5931   1438    344     74     12     10 
+## steer
+steer_nonmovable 9 scan 4096 pack_scan 16 region_order 18 index 1 reserve 8 reserve_wm 1 reserve_strict 1
+claim_tainted 145
+claim_fresh 2
+steal_tainted 0
+steal_fresh 0
+steal_refused 0
+claim_fresh_forced 2
+claim_deferred 7
+walk_miss 0
+walk_steps 4648
+picks 154
+mov_picks 17039160
+mov_head_clean 186542
+mov_head_tainted 282631
+mov_redirect_clean 573
+mov_redirect_tainted 239
+mov_deferred 590
+mov_refused_fallback 16568585
+mov_walk_miss 0
+mov_walk_steps 4603
+fresh_reserve_ok 0
+fresh_reserve_miss 2
+mov_breach 0
+compact_refused 0
+mov_refused_strict 16568585
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 72
+zone DMA region_free_blocks: 127t[130] 141c[141] 130t[139] reserved_free 8192
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:9 512:15 free_in_nm:12256
+zone DMA region 0 Movable free_buddies: 8 8 7 6 6 4 6 4 2 85 21
+zone DMA region 1 Movable free_buddies: 2 2 2 2 3 3 3 0 0 99 21
+zone DMA region 2 Unmovable free_buddies: 13 12 17 13 11 13 7 6 8 2 6
+zone DMA region 2 Movable free_buddies: 1 0 0 1 1 1 2 0 1 60 20
+zone DMA region 2 Reclaimable free_buddies: 1 1 1 1 1 1 1 1 1 1 0
+zone DMA region 2 CMA free_buddies: 0 0 0 0 0 0 0 0 0 1 7
+zone DMA index_check ok buddies 507 outside 0 bad_slots 0 list_pages 210891 region_pages 210891
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 4 0 0 20 307
+zone Normal region_free_blocks: 8T[244] 0c[254] 0c[251] 10t[258] 14t[184] reserved_free 12288
+zone Normal nm_fill: 0:86 1-127:24 128-255:33 256-383:26 384-511:54 512:24 free_in_nm:53104
+zone Normal region 0 Unmovable free_buddies: 0 0 0 6 9 3 6 5 2 0 0
+zone Normal region 0 Movable free_buddies: 86 1 56 1488 2431 1234 287 58 12 0 4
+zone Normal region 1 Movable free_buddies: 61 0 77 1634 2596 1354 334 66 9 0 0
+zone Normal region 2 Movable free_buddies: 40 1 47 1562 2565 1374 315 66 9 0 0
+zone Normal region 3 Unmovable free_buddies: 0 0 0 26 40 18 10 10 3 2 4
+zone Normal region 3 Movable free_buddies: 47 0 50 1480 2529 1252 322 64 6 0 0
+zone Normal region 4 Unmovable free_buddies: 0 0 1 113 249 146 46 25 7 2 1
+zone Normal region 4 Movable free_buddies: 25 0 20 644 1040 561 131 23 4 0 0
+zone Normal region 4 Reclaimable free_buddies: 344 210 54 130 126 59 25 33 22 8 1
+zone Normal index_check ok buddies 27711 outside 0 bad_slots 0 list_pages 610895 region_pages 610895
+## meminfo
+MemFree:         3198312 kB
+Cached:          1202272 kB
+AnonPages:       3351664 kB
+Slab:              57912 kB
+SReclaimable:      18324 kB
+AnonHugePages:   2367488 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144    5828 ( 11)   242444        0    13872
+     2  262144     366 (  0)   261778        0        0
+     3  262144   20377 ( 39)   224839      544    16384
+     4  262144  160001 (312)   100847     1296        0
+     5  262144  169193 (330)    91704     1247        0
+     6  262144  167752 (327)    93112     1280        0
+     7  262144  178378 (348)    81725     2041        0
+     8  262144  117297 (229)    35778    66521    42548
+## vmstat
+pgsteal_kswapd 0
+pgsteal_direct 12698550
+pgsteal_khugepaged 0
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 12698550
+pgscan_kswapd 0
+pgscan_direct 12836922
+pgscan_khugepaged 0
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 12836922
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 44
+allocstall_movable 278569
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 0
+compact_stall 330779
+compact_fail 330458
+compact_success 321

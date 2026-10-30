@@ -121,6 +121,22 @@
    after the churn: 5 of 8 in three runs, 7 in one (08: 7 in all); 1 GiB probe 1/3 → 1–2/3. The
    remaining taint is the `breaches` term of findings/10 §3b — R5's problem, not the pick's. R3
    packing: 60 % more claims, no gain.
+10. **The movable-side reserve R5 works only as a hard rule, and the kernel pays for it in THP and
+   reclaim (findings/11).** Patches 5–9 of `steer-r5` on v7.3 (`steer5`/`steer7`/`steer9` arms)
+   implement `Rules.reserve r` at the buddy choice of movable requests (plus the pcp refill,
+   compaction targets and the fresh rule). On the memory-full pilot mix of 08 §3.5 the escape forms
+   (let movable pages in when nothing else is free; counted in pages or in whole blocks, with or
+   without a watermark) tie the control — 47–85 forced fresh opens per run, 6 of 8 regions with
+   allocated non-movable pages, thousands of breaches — because large folios and anon rounds split
+   every whole block of the clean regions within 20 s and the reserve is consumed before the first
+   fallback needs it; the page-based form also cost up to 2 × 10¹⁰ free-list steps. The strict form
+   (refuse the movable request) keeps every claim of the 25-minute churn in the boot-tainted region,
+   zero fresh opens, exactly r whole blocks free, zero breaches, and ends at boot + 1 after the storm's
+   one admissible open (4 of 8 label-tainted against 5–6; 3 of 8 by page_owner against 6–7) — the
+   model's bound — at the price of THP success during the churn 60–75 % against 98 %, direct reclaim
+   3–9× with kswapd idle, compaction stalls 5–8×, and more memcg kills. The reserve must be counted in
+   whole free pageblocks (a claim takes only order-≥ 9 buddies under `ALLOC_NOFRAGMENT`); the 1 GiB
+   hugetlb probe cannot see the gain (§3.4). On the production mix (3 h, 25 % headroom) the strict arm again makes no fresh open in the churn and ends at boot + 1 (4 / 3 of 8 against the same-day control's 5–7 / 4–6), but the churn itself loses 25–35 % of its throughput to refused order-9 requests and direct reclaim (165 M pages against 1.3–1.9 M, kswapd idle): whole free blocks, not free memory, are what both mixes exhaust, and the reserve holds the last of them.
 
 ## Where each piece lives
 
@@ -137,6 +153,7 @@
 | The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation), movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉), both composed with breaches, evacuation, the R5 escape variant, what `vm.steer_reserve` must enforce, and the conservative reading of 09 (claimed slots permanent: tainted = boot + fresh claims) | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
 | Churn residue: what the ≈ 70 blocks of aging residue are (slab pages pinned by live objects, vmalloc bookkeeping), why no userspace knob removes them, and why only placement (not site segregation) can recover regions | `experiments/quick-suite/` (`guest/residue_probe.sh`, `host/residue_{run,steps,classify,table,sixruns}.{sh,py}`, `results/residue/`) | — | `09-churn-residue.md` |
 | Exact region index (steer-oct2026 patch 4, `steer4agecap`, `steer4packagecap`): fresh claims all forced, storm at boot + 1 on aged lists, churn still opens regions for lack of free pageblocks in tainted regions | `experiments/quick-suite/` (`kernels/steer-oct2026/0004-*.patch`, `host/claim_regions.py`) | `ModelGaps.Complete` / `indexOracle_exact` (findings/10 §2) | `12-region-index.md`, `12-region-index-tables.md` |
+| The movable-side reserve R5 as kernel patches 5–9 (`steer-r5`: reserve in whole free pageblocks, watermark form, compaction targets, strict refuse) on the memory-full pilot mix and the production mix; `pilot` / `rsv<N>` / `strict` arm tokens, per-region page census, the pin probe | `experiments/quick-suite/kernels/steer-r5/`, `guest/suite_pilot.sh`, `guest/region_movable.py`, `guest/pin_probe.py`, `host/r5_table.py` | `Rules.reserve` / `Rules.escape` (`ModelGaps.lean`) | `11-movable-reserve.md`, `11-movable-reserve-tables.md` |
 
 ## Proof status
 
