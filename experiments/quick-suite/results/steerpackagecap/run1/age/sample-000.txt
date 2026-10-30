@@ -1,0 +1,31 @@
+### n=0 t=14 up=16.80
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       29    13872 |        0      0 {} (0)
+     3       33    16896 |      512      1 {'CMA': 1} (0)
+     4       21     3587 |       72      2 {'Unmovable': 2} (0)
+     5       17     5284 |      402      9 {'Reclaimable': 9} (0)
+     6       24     7120 |     1739     13 {'Unmovable': 8, 'Reclaimable': 5} (0)
+     7       25    10788 |     3073     21 {'Reclaimable': 11, 'Unmovable': 10} (0)
+     8      245   119726 |    63680    162 {'Unmovable': 144, 'Reclaimable': 18} (0)
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+## buddyinfo
+Node 0, zone      DMA      4      0      2      3      3      2      5      4      1      8    730 
+Node 0, zone   Normal      4      3     95    115     99    109    345    304    295      1     22 
+## steer
+steer_nonmovable 5 scan 64 pack_scan 16 region_order 18
+claim_tainted 104
+claim_fresh 4
+steal_tainted 0
+steal_fresh 0
+steal_refused 0
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 50
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:1 512:1 free_in_nm:898
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 2 9 14 21 246
+zone Normal nm_fill: 0:150 1-127:9 128-255:9 256-383:10 384-511:27 512:3 free_in_nm:19497
+## meminfo
+MemFree:         3648164 kB
+Cached:          2154408 kB
+AnonPages:       1887012 kB
+Slab:              65436 kB
+SReclaimable:      22148 kB
+AnonHugePages:         0 kB

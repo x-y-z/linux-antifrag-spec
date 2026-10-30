@@ -64,6 +64,18 @@
    of non-movable buddies) is the part that measurably helps: 15–20 % fewer blocks with
    residue on the full 3 GiB guest (0.467 vs 0.544/0.603 end `U_po`, THP probe 100 % in
    every run), 6 % on the 8 GiB guest.
+   **Aged (findings/08):** after 3 h of mixed churn at ≤ 75 % utilisation (`age` arms) the
+   accident is gone — v7.3's claims land uniformly in all eight regions from the first
+   second of load — but steering does not end with fewer tainted regions either: both
+   kernels finish at 7 of 8 regions with non-movable content and the 1 GiB probe drops
+   from 3/3 to 1/3 on both, because within 0.5–3 s of the churn's start the prototype's
+   64-entry sample of the order-10 free list holds no buddy of the tainted region and its
+   "fresh" rule opens all four clean regions, one claim each (4–5 fresh claims, none later).
+   ≈ 10 MB of surviving churn residue spread over four regions is what costs the 1 GiB
+   pages. A sampled pick is an oracle error the bound does not budget for (a per-region
+   free-buddy index is needed), and K in ⌈peak/K⌉ is the *free* capacity of a tainted
+   region, which movable allocations consume unless R5 keeps them out — in the memory-full
+   pilot no placement exists at all. R3 packing changes nothing on the aged 8 GiB guest.
 
 ## Where each piece lives
 
@@ -76,6 +88,7 @@
 | Workloads / metrics | `research/workloads.md` | — | `05-experiments.md` |
 | Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`, plus the type-follows-content RFC kernel) | `experiments/quick-suite/` (`kernels/tfc-oct2026/`) | — | `06-quick-suite-results.md` |
 | Region-steering prototype of the proposal's placement rule on v7.3 (`steer`, `steer-3g` arms) | `experiments/quick-suite/kernels/steer-oct2026/` | `Proposal.canonical` (docstring) | `07-steering-prototype.md` |
+| Aging run: 3 h churn before the capped storm (`age` token; `baseagecap`, `steeragecap`, `steerpackagecap`), per-region taint and claim attribution | `experiments/quick-suite/` (`guest/region_taint.py`, `host/taint_table.py`, `host/age_series.py`) | — | `08-aging-run.md`, `08-aging-run-tables.md` |
 
 ## Proof status
 

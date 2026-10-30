@@ -8,7 +8,11 @@ The `tfc` kernel is Rik van Riel's 2026-10-06 "keep non-movable pages out of mov
 The `steer` kernel is the region-steering prototype of `findings/04` §3.2 (branch `steer-oct2026`, worktree
 /raid/ziy/src/linux-steer, build /raid/ziy/build/linux-steer; patches in `kernels/steer-oct2026/`): non-movable
 fallbacks are steered into the 1 GiB region that already holds the most non-movable blocks (`vm.steer_nonmovable`,
-`/sys/kernel/debug/steer`); the `nosteal` arm token sets bit 2 (no non-movable steal from Movable blocks). `findings/07`.
+`/sys/kernel/debug/steer`); the `nosteal` arm token sets bit 2 (no non-movable steal from Movable blocks); `pack` sets bit 4
+(R3 best-fit refill). `findings/07`. The `cap` token runs the phase-1 storm in a 512 MB memcg; the `age` token inserts a
+"phase A" of mixed churn (default `AGE_T=10800` s: anon alloc/free cycles of varying size, fork/pthread + compile loop, file-tree
+slab churn, page-cache fill + `drop_caches`, a taint sample every `AGE_SAMPLE=900` s into `age/`) before phase 1, so that the
+free lists no longer sit in pfn order when the storm starts (`findings/08`; set `MAXT` accordingly, e.g. 16200).
 
 ```
 host/run-all.sh REPS SCALE      # arms in $ARMS (default "base defrag"); REP0, PORT0.  Arm = [<kernel>][defrag][-<N>g]:
@@ -16,12 +20,15 @@ host/run-all.sh REPS SCALE      # arms in $ARMS (default "base defrag"); REP0, P
                                 #   nosteal = vm.steer_nonmovable=3 (steer kernel), -3g = 3 GiB guest
 host/run-arm.sh ARM REP [SCALE] # one VM on a private qcow2 overlay (/raid/ziy/vmrun), suite detached in the guest
 host/summarize.py results [glob]# markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread)
+host/taint_table.py results ARM..  # per-1 GiB-region taint tables per run and snapshot (from snap/<tag>.taint.json, region_taint.py --json)
+host/age_series.py results ARM..   # the phase-A sampler series of an `age` arm: tainted regions, claims, high-order free buddies over time
 guest/suite.sh ARM OUT [SCALE]  # phases p0–p6; writes OUT/{suite.log,snap/,probe/,extfrag_events.txt,extfrag.raw.gz,
                                 #   page_owner_agg.json,fragcg.txt,fio.json,iperf.json,slabtop.txt,dmesg.txt,DONE}
 guest/snap.sh, probe.sh         # one snapshot / one THP+hugetlb probe
 guest/blockscan.py              # kpageflags block classifier (FREE / MOVABLE_ONLY / HAS_UNMOVABLE), --order 18 for 1 GiB
 guest/pageowner_agg.py          # page_owner dump → pages by (page type, block type), blocks/regions with non-movable, call sites
 guest/thp_probe.py              # mmap N GiB + MADV_HUGEPAGE, fault timing, AnonHugePages
+guest/region_taint.py [--json]  # per-1 GiB-region taint on any kernel: kpageflags content view and page_owner view (migrated records excluded)
 guest/storm_probe.sh [SECONDS]  # the phase-1 storm standalone with a 1 s sampler (storm_sampler.py): slab, typed free pools,
                                 #   steer claims — the suite snapshots only the storm's survivors, this shows its peak (findings/07 §2.1.1)
 host/leak_analyze.py RESULTS/arm/runX > report.md   # for a run made with SUITE_ENV=LEAK=1 (relabel kprobe trace with

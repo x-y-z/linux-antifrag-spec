@@ -23,7 +23,8 @@ mkdir -p "$OVLDIR"; OVL=$OVLDIR/$ARM-run$REP.qcow2
 qemu-img create -q -f qcow2 -b "$VMDIR/debian-trixie-arm64.img" -F raw "$OVL"
 cd "$VMDIR"
 case "$ARM" in *-[0-9]g|*-[0-9][0-9]g) MEM=${ARM##*-}; MEM=${MEM%g}G ;; *) MEM=${MEM:-8G} ;; esac   # arm suffix -4g => 4 GiB guest
-KSTEM=${ARM%%-*}; for tok in defrag cap nosteal pack defrag; do KSTEM=${KSTEM%$tok}; done   # arm prefix tfc/steer => kernel build linux-tfc/linux-steer
+KSTEM=${ARM%%-*}   # arm prefix tfc/steer => kernel build linux-tfc/linux-steer: strip the suffix tokens in any order
+while :; do k=$KSTEM; for tok in defrag cap nosteal pack age; do KSTEM=${KSTEM%$tok}; done; [ "$k" = "$KSTEM" ] && break; done
 if [ -z "${KERNEL:-}" ] && [ -n "$KSTEM" ] && [ "$KSTEM" != base ]; then
   KERNEL=${KBUILDS:-/raid/ziy/build}/linux-$KSTEM/arch/arm64/boot/Image
   [ -f "$KERNEL" ] || { log "no kernel image for arm '$ARM': $KERNEL"; exit 1; }

@@ -4,7 +4,7 @@ Usage: summarize.py RESULTS_DIR [run-glob]   (default glob: run[0-9]*)"""
 import json, sys, glob, os, statistics, re, collections
 root = sys.argv[1]
 pat = sys.argv[2] if len(sys.argv) > 2 else 'run[0-9]*'
-TAGS = ['p0-boot', 'p0-after-probe', 'p1-slab', 'p2-proc', 'p3-net', 'p4-cache', 'p5-before', 'p5-after-compact']
+TAGS = ['p0-boot', 'p0-after-probe', 'pA-aged', 'p1-slab', 'p2-proc', 'p3-net', 'p4-cache', 'p5-before', 'p5-after-compact']
 PROBES = ['p0-boot', 'p5-before', 'p5-after-compact']
 
 def load(p):
@@ -230,7 +230,7 @@ for arm in arms:
         bounds = []
         try:
             for line in open(os.path.join(run, 'suite.log')):
-                m = re.match(r'=== \[\S+ up=(\d+)s\] (phase \d|suite done)', line)
+                m = re.match(r'=== \[\S+ up=(\d+)s\] (phase [0-9A-Z]|suite done)', line)
                 if m: bounds.append((int(m.group(1)), m.group(2)))
         except Exception: pass
         return bounds

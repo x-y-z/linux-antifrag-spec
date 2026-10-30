@@ -21,6 +21,9 @@ SB=1; case "$ARM" in *nosteal*) SB=$((SB|2)) ;; esac; case "$ARM" in *pack*) SB=
 if [ $SB -ne 1 ]; then sysctl -w vm.steer_nonmovable=$SB; fi
 # cap: run the phase-1 storm inside a 512 MB memory cgroup so its slab peak stays well under one 1 GiB region
 CAP=0; case "$ARM" in *cap*) CAP=1 ;; esac
+# age: hours of mixed churn before phase 1 so that free-list order no longer tracks pfn order (findings/05 suite 2, findings/07 §3c);
+# AGE_T seconds (default 10800, not scaled by SCALE), a taint sample every AGE_SAMPLE s (default 900)
+AGE=0; case "$ARM" in *age*) AGE=1 ;; esac
 sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan >> "$OUT/env.txt" 2>/dev/null || true
 # page_owner stacks: lower the threshold for attribution later
 echo 1000 > /sys/kernel/debug/page_owner_stacks/count_threshold 2>/dev/null
@@ -47,6 +50,43 @@ say "phase 0: baseline"
 "$G/snap.sh" "$OUT" p0-boot
 "$G/probe.sh" "$OUT" p0-boot
 "$G/snap.sh" "$OUT" p0-after-probe
+
+if [ $AGE = 1 ]; then
+  T=${AGE_T:-10800}; AS=${AGE_SAMPLE:-900}
+  say "phase A: aging churn ${T}s (anon alloc/free cycles of varying size, fork/pthread + compile loop, file-tree slab churn, page-cache fill + drop_caches; sample every ${AS}s)"
+  mkdir -p "$OUT/age" $WORK/age
+  AEND=$((SECONDS+T))
+  MEMM=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))
+  # anon: mmap/touch/munmap cycles over 25–50 % of RAM (stress-ng divides --vm-bytes among its workers), every other round with
+  # MADV_HUGEPAGE so order-9 buddies are allocated and freed as well.  With the 1/4-of-RAM page-cache file below the peak is
+  # ~ 3/4 of RAM: the lists are churned but non-movable fallbacks keep a choice of blocks (a 70 % + 3/8 pilot was memory-full and
+  # scattered the churn's own residue over every region in 4 minutes, which makes the placement test moot; findings/08)
+  ( i=0; while [ $SECONDS -lt $AEND ]; do for pct in 25 50 35 45 30 40; do
+        [ $SECONDS -lt $AEND ] || break
+        adv=""; [ $((i%2)) = 1 ] && adv="--vm-madvise hugepage"
+        stress-ng --vm 4 --vm-bytes $(( MEMM * pct / 100 ))M $adv -t 45 -q; i=$((i+1))
+      done; done; echo "age anon rounds: $i" ) &
+  # processes: fork/pthread bursts and a compile loop (fork+exec of gcc, cc1, as, ld; slab for task structs, mm, vmas, dentries)
+  ( while [ $SECONDS -lt $AEND ]; do stress-ng --fork 2 --pthread 1 -t 60 -q; done ) &
+  ( n=0; while [ $SECONDS -lt $AEND ]; do printf 'int main(){return %d;}\n' $n > $WORK/age/t.c; gcc -O1 -o $WORK/age/t $WORK/age/t.c 2>/dev/null; $WORK/age/t; n=$((n+1)); done; echo "age compiles: $n" ) &
+  # build-like slab churn: a tree of 20 k small files is created, stat'ed, read and removed, over and over (dentries, inodes, buffer heads)
+  ( n=0; while [ $SECONDS -lt $AEND ]; do d=$WORK/age/tree; mkdir -p $d
+      for i in $(seq 1 40); do mkdir -p $d/d$i; for j in $(seq 1 500); do echo $j > $d/d$i/f$j; done; done
+      find $d -type f -print0 | xargs -0 stat > /dev/null; find $d -type f -print0 | xargs -0 cat > /dev/null; rm -rf $d; n=$((n+1)); done; echo "age tree cycles: $n" ) &
+  # page cache: a file of 1/4 of RAM read again and again; every 4th pass the caches are dropped, which frees order-0 pages in
+  # LRU order, not pfn order, and merges them back into the high-order lists in that order
+  dd if=/dev/zero of=$WORK/age/pc.bin bs=1M count=$(( MEMM / 4 )) status=none
+  ( n=0; while [ $SECONDS -lt $AEND ]; do cat $WORK/age/pc.bin > /dev/null; n=$((n+1)); if [ $((n%4)) = 0 ]; then sync; echo 3 > /proc/sys/vm/drop_caches; fi; done; echo "age page-cache passes: $n" ) &
+  # sampler: per-region taint, buddyinfo, steer counters, meminfo
+  ( n=0; while [ $SECONDS -lt $AEND ]; do
+      { echo "### n=$n t=$SECONDS up=$(cut -d' ' -f1 /proc/uptime)"; python3 -I "$G/region_taint.py"; echo "## buddyinfo"; cat /proc/buddyinfo
+        echo "## steer"; cat /sys/kernel/debug/steer 2>/dev/null; echo "## meminfo"; grep -E 'MemFree|^Cached|^Slab|SReclaimable|AnonPages|AnonHugePages' /proc/meminfo; } > "$OUT/age/sample-$(printf %03d $n).txt" 2>&1
+      n=$((n+1)); s=$((AEND-SECONDS)); [ $s -gt $AS ] && s=$AS; [ $s -gt 0 ] && sleep $s; done ) &
+  wait
+  pkill -x stress-ng; rm -rf $WORK/age; sync; echo 3 > /proc/sys/vm/drop_caches; sleep 2
+  say "phase A done"
+  "$G/snap.sh" "$OUT" pA-aged
+fi
 
 T=$(dur 240); say "phase 1: slab/dentry storm ${T}s$([ $CAP = 1 ] && echo ' (memcg-capped 512M)')"
 mkdir -p $WORK/files
