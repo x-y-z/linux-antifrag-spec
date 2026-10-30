@@ -1,0 +1,32 @@
+=== [03:02:50 up=3s] suite start arm=steercap scale=1 kernel=7.3.0-kdev-00003-g251e62de9353
+vm.defrag_mode = 0
+=== [03:02:52 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.0781 A_now=0.8936 A_comp=0.9219 unm_pages=132285 scatter=1.24  1G: FREE=4 MOV=0 UNM=4 of 8  po: nm_pages=59130 nm_blocks=147 nm_regions=2 by_label={'CMA': 1, 'Reclaimable': 12, 'Unmovable': 134}
+[probe p0-boot] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061128, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 89216, "fault_ns_p90": 94400, "fault_ns_p99": 109440, "total_ms": 65} hugetlb: 2M 448/448 1G 3/3 (vmstat thp alloc +513 fallback +0)
+[snap p0-after-probe] 2M: U=0.0781 A_now=0.8948 A_comp=0.9219 unm_pages=131415 scatter=1.25  1G: FREE=4 MOV=0 UNM=4 of 8  po: nm_pages=59069 nm_blocks=147 nm_regions=2 by_label={'CMA': 1, 'Reclaimable': 12, 'Unmovable': 134}
+=== [03:02:58 up=10s] phase 1: slab/dentry storm 240s (memcg-capped 512M)
+[snap p1-slab] 2M: U=0.1562 A_now=0.8162 A_comp=0.8438 unm_pages=236577 scatter=1.38  1G: FREE=3 MOV=0 UNM=5 of 8  po: nm_pages=93737 nm_blocks=440 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 171, 'Reclaimable': 268}
+=== [03:07:03 up=255s] phase 2: process churn 300s
+stress-ng: info:  [7300] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [7288] fork: WARNING: finished prematurely after just 0.50 sec
+stress-ng: warn:  [7290] pthread: WARNING: finished prematurely after just 0.50 sec
+compiles: 10541
+[snap p2-proc] 2M: U=0.1602 A_now=0.8074 A_comp=0.8398 unm_pages=146707 scatter=2.29  1G: FREE=3 MOV=0 UNM=5 of 8  po: nm_pages=93359 nm_blocks=440 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 171, 'Reclaimable': 268}
+=== [03:12:06 up=559s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.1589 A_now=0.8062 A_comp=0.8411 unm_pages=147207 scatter=2.26  1G: FREE=3 MOV=0 UNM=5 of 8  po: nm_pages=93838 nm_blocks=445 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 176, 'Reclaimable': 268}
+=== [03:14:11 up=684s] phase 4: page-cache churn under memcg pressure 300s
+memcg limit 3072M anon 2764M
+[snap p4-cache] 2M: U=0.1719 A_now=0.7825 A_comp=0.8281 unm_pages=148467 scatter=2.43  1G: FREE=2 MOV=0 UNM=6 of 8  po: nm_pages=94305 nm_blocks=445 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 176, 'Reclaimable': 268}
+=== [03:20:22 up=1055s] phase 5: probes before/after compaction
+[probe p5-before] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061112, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 50464, "fault_ns_p90": 52416, "fault_ns_p99": 79712, "total_ms": 26} hugetlb: 2M 448/448 1G 3/3 (vmstat thp alloc +513 fallback +0)
+[snap p5-before] 2M: U=0.1541 A_now=0.7937 A_comp=0.8459 unm_pages=147582 scatter=2.19  1G: FREE=3 MOV=0 UNM=5 of 8  po: nm_pages=94305 nm_blocks=445 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 176, 'Reclaimable': 268}
+[probe p5-after-compact] thp(1G): {"regions_2m": 513, "anon_huge_kb": 1050624, "rss_kb": 1061128, "thp_regions": 513, "thp_success": 1.0, "fault_ns_p50": 48672, "fault_ns_p90": 50080, "fault_ns_p99": 72608, "total_ms": 25} hugetlb: 2M 448/448 1G 3/3 (vmstat thp alloc +513 fallback +0)
+[snap p5-after-compact] 2M: U=0.1545 A_now=0.8008 A_comp=0.8455 unm_pages=147907 scatter=2.19  1G: FREE=3 MOV=0 UNM=5 of 8  po: nm_pages=94308 nm_blocks=445 nm_regions=3 by_label={'CMA': 1, 'Unmovable': 176, 'Reclaimable': 268}
+=== [03:20:30 up=1062s] phase 6: attribution
+page_owner: {'Movable in Movable block': 111715, 'Unmovable in Unmovable block': 77290, 'Reclaimable in Reclaimable block': 16722, 'Unmovable in CMA block': 512}
+extfrag raw lines: 188
+ stress-ng-getde-462     [000] d..3.    10.880922: mm_page_alloc_extfrag: page=000000009f536f3a pfn=0x17e400 alloc_order=2 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+           <...>-463     [003] d..3.    10.884631: mm_page_alloc_extfrag: page=000000000103379e pfn=0x17e000 alloc_order=2 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+ stress-ng-dentr-460     [001] d..3.    10.887937: mm_page_alloc_extfrag: page=00000000340b5f9e pfn=0x17dc00 alloc_order=0 fallback_order=10 pageblock_order=9 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+extfrag events: 188 (top: 93 claim-wholeblock[2<-1] order3;45 claim-wholeblock[0<-1] order3;23 claim-wholeblock[2<-1] order0;)
+=== [03:20:35 up=1067s] suite done

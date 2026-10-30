@@ -14,10 +14,14 @@ say "suite start arm=$ARM scale=$SCALE kernel=$(uname -r)"
   cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag; nproc; free -m; } > "$OUT/env.txt"
 case "$ARM" in
   *defrag*) sysctl -w vm.defrag_mode=1 ;;
-  *nosteal*) sysctl -w vm.steer_nonmovable=3 ;;   # steer kernel: also refuse non-movable steals from Movable blocks
   *)      sysctl -w vm.defrag_mode=0 ;;
 esac
-sysctl vm.defrag_mode >> "$OUT/env.txt"
+# steer kernel bits (vm.steer_nonmovable): 1 steer, +2 nosteal (no non-movable steal from Movable blocks), +4 pack (R3 best-fit)
+SB=1; case "$ARM" in *nosteal*) SB=$((SB|2)) ;; esac; case "$ARM" in *pack*) SB=$((SB|4)) ;; esac
+if [ $SB -ne 1 ]; then sysctl -w vm.steer_nonmovable=$SB; fi
+# cap: run the phase-1 storm inside a 512 MB memory cgroup so its slab peak stays well under one 1 GiB region
+CAP=0; case "$ARM" in *cap*) CAP=1 ;; esac
+sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan >> "$OUT/env.txt" 2>/dev/null || true
 # page_owner stacks: lower the threshold for attribution later
 echo 1000 > /sys/kernel/debug/page_owner_stacks/count_threshold 2>/dev/null
 # extfrag tracing for the whole run via tracefs (trace-cmd record did not survive the detached session).
@@ -44,12 +48,16 @@ say "phase 0: baseline"
 "$G/probe.sh" "$OUT" p0-boot
 "$G/snap.sh" "$OUT" p0-after-probe
 
-T=$(dur 240); say "phase 1: slab/dentry storm ${T}s"
+T=$(dur 240); say "phase 1: slab/dentry storm ${T}s$([ $CAP = 1 ] && echo ' (memcg-capped 512M)')"
 mkdir -p $WORK/files
-( for i in $(seq 1 200); do d=$WORK/files/d$i; mkdir -p $d; for j in $(seq 1 1000); do : > $d/f$j; done; done ) &
-stress-ng --temp-path $WORK --dentry 4 --dentries 50000 --getdent 2 -t $T -q &   # 4x50k + 200k files below: image has ~815k free inodes
-( end=$((SECONDS+T)); while [ $SECONDS -lt $end ]; do find / -xdev -type f -print0 2>/dev/null | xargs -0 stat >/dev/null 2>&1; done ) &
+if [ $CAP = 1 ]; then mkdir -p /sys/fs/cgroup/stormcg && echo 512M > /sys/fs/cgroup/stormcg/memory.max; fi
+incg() { if [ $CAP = 1 ]; then echo $BASHPID > /sys/fs/cgroup/stormcg/cgroup.procs; fi; "$@"; }
+# 4x50k dentries + 200k files below: image has ~815k free inodes
+( incg bash -c 'for i in $(seq 1 200); do d='$WORK'/files/d$i; mkdir -p $d; for j in $(seq 1 1000); do : > $d/f$j; done; done' ) &
+( incg stress-ng --temp-path $WORK --dentry 4 --dentries 50000 --getdent 2 -t $T -q ) &
+( incg bash -c 'end=$((SECONDS+'$T')); while [ $SECONDS -lt $end ]; do find / -xdev -type f -print0 2>/dev/null | xargs -0 stat >/dev/null 2>&1; done' ) &
 wait
+if [ $CAP = 1 ]; then { echo "## stormcg memory.events"; cat /sys/fs/cgroup/stormcg/memory.events; grep -E "^(slab_reclaimable|slab_unreclaimable|file) " /sys/fs/cgroup/stormcg/memory.stat; } > "$OUT/stormcg.txt"; fi
 rm -rf $WORK/files &
 "$G/snap.sh" "$OUT" p1-slab
 

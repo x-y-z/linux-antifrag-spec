@@ -377,6 +377,126 @@ kernel: `arm=base mem=8G kernel=default(kdev.env)`
 
 workload sanity: compiles in phase 2 median 12126
 
+### arm `basecap` — 3 run(s): run1, run2, run3
+
+kernel: `arm=basecap mem=8G kernel=default(kdev.env)`
+
+| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
+|---|---|---|---|---|---|---|---|---|
+| p0-boot | 0.079 | 0.894 | 0.921 | 133351 | 1.2 | 4 / 0 / 4 | 3661 | 1874432 |
+| p0-after-probe | 0.082 | 0.892 | 0.918 | 131521 | 1.3 | 4 / 0 / 4 | 3655 | 1871360 |
+| p1-slab | 0.160 | 0.813 | 0.840 | 238793 | 1.4 | 5 / 0 / 3 | 3331 | 1705472 |
+| p2-proc | 0.160 | 0.804 | 0.840 | 187494 | 1.8 | 5 / 0 / 3 | 3295 | 1687040 |
+| p3-net | 0.161 | 0.804 | 0.839 | 187487 | 1.8 | 5 / 0 / 3 | 3294 | 1686528 |
+| p4-cache | 0.174 | 0.763 | 0.826 | 188819 | 2.0 | 7 / 0 / 1 | 3125 | 1600000 |
+| p5-before | 0.164 | 0.782 | 0.836 | 187524 | 1.9 | 5 / 0 / 3 | 3203 | 1639936 |
+| p5-after-compact | 0.165 | 0.791 | 0.835 | 187759 | 1.9 | 5 / 0 / 3 | 3242 | 1659904 |
+
+| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |
+|---|---|---|---|---|
+| p0-boot | 0.036 | 60006 | 2 | 0 / 134 / 11 |
+| p0-after-probe | 0.036 | 59188 | 2 | 0 / 134 / 11 |
+| p1-slab | 0.108 | 135878 | 3 | 0 / 172 / 271 |
+| p2-proc | 0.108 | 135796 | 3 | 0 / 172 / 271 |
+| p3-net | 0.108 | 136330 | 3 | 0 / 173 / 271 |
+| p4-cache | 0.109 | 135878 | 3 | 0 / 175 / 271 |
+| p5-before | 0.109 | 135874 | 3 | 0 / 175 / 271 |
+| p5-after-compact | 0.117 | 135880 | 4 | 29 / 175 / 271 |
+
+| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |
+|---|---|---|---|---|---|
+| p0-boot | 134 | 12 | 3935 | 0 | 16 |
+| p0-after-probe | 134 | 12 | 3935 | 0 | 16 |
+| p1-slab | 172 | 272 | 3639 | 0 | 16 |
+| p2-proc | 172 | 272 | 3639 | 0 | 16 |
+| p3-net | 248 | 272 | 3561 | 0 | 16 |
+| p4-cache | 248 | 272 | 3561 | 0 | 16 |
+| p5-before | 248 | 272 | 3561 | 0 | 16 |
+| p5-after-compact | 248 | 272 | 3588 | 0 | 16 |
+
+| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
+|---|---|---|---|---|---|---|---|
+| p0-boot | 1.000 | 89.3 | 115.2 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | 1.000 | 51.4 | 81.1 | 513 | 0 | 448/448 | 3/3 |
+| p5-after-compact | 1.000 | 51.7 | 73.0 | 513 | 0 | 448/448 | 3/3 |
+
+| extfrag event (median count per run) | count |
+|---|---|
+| claim-wholeblock[2<-1] order3 | 92 |
+| claim-wholeblock[0<-1] order3 | 40 |
+| claim-wholeblock[2<-1] order0 | 30 |
+| claim-wholeblock[0<-1] order0 | 13 |
+| claim-wholeblock[2<-1] order2 | 9 |
+| claim-wholeblock[0<-1] order1 | 2 |
+| claim-wholeblock[0<-1] order2 | 2 |
+| claim-wholeblock[0<-2] order0 | 1 |
+
+| activity (boot → p5-after-compact unless noted; median per run) | value |
+|---|---|
+| Δ compact_stall | 0 |
+| Δ compact_success | 0 |
+| Δ compact_fail | 0 |
+| Δ compact_daemon_wake | 0 |
+| Δ pgmigrate_success | 34893 |
+| Δ pgmigrate_fail | 467 |
+| Δ allocstall_normal | 0 |
+| Δ allocstall_movable | 0 |
+| Δ pgsteal_kswapd | 0 |
+| Δ pgsteal_direct | 798335 |
+| Δ pgsteal_khugepaged | 0 |
+| Δ thp_fault_alloc | 1539 |
+| Δ thp_fault_fallback | 0 |
+| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | 0 |
+| Δ pgmigrate_success p5-before → p5-after-compact | 34882 |
+| nr_slab_unreclaimable @ p1-slab (pages) | 10466 |
+| nr_slab_reclaimable @ p1-slab (pages) | 107916 |
+| nr_slab_unreclaimable @ p4-cache (pages) | 10940 |
+| nr_slab_reclaimable @ p4-cache (pages) | 56036 |
+| nr_slab_unreclaimable @ p5-before (pages) | 10826 |
+| nr_slab_reclaimable @ p5-before (pages) | 55756 |
+| PSI memory full total @ p5-before (µs) | 9473133 |
+| PSI memory full accrued during p4 (µs) | 6450 |
+| fragcg memory.events max / oom_kill | 226 / 1 |
+
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
+|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.079 | 0.161 | 0.208 | 0.170 | 0.172 | 5 | 1.000 | 3 | 3 |
+| run2 | 0.079 | 0.160 | 0.170 | 0.164 | 0.165 | 5 | 1.000 | 3 | 3 |
+| run3 | 0.078 | 0.159 | 0.174 | 0.162 | 0.161 | 5 | 1.000 | 3 | 3 |
+
+| page_owner @ end of run: page type in block type | pages (median) |
+|---|---|
+| Movable in Movable block | 121937 |
+| Unmovable in Unmovable block | 69643 |
+| Reclaimable in Reclaimable block | 56194 |
+| Unmovable in Movable block | 10166 |
+| Unmovable in CMA block | 512 |
+
+| top non-movable allocation sites (first run) | pages | allocs |
+|---|---|---|
+| `Unmovable | register_early_stack <- init_page_owner <- page_ext_init` | 36940 | 36940 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- new_inode` | 31920 | 3990 |
+| `Unmovable | filemap_alloc_folio_noprof.part.0 <- __filemap_get_folio_mpol <- __getblk_slow` | 21851 | 21851 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- iget_locked` | 8304 | 1038 |
+| `Reclaimable | proc_alloc_inode <- alloc_inode <- new_inode` | 4364 | 1091 |
+| `Unmovable | __rb_allocate_pages <- ring_buffer_resize <- __tracing_resize_ring_buffer.part.0` | 4168 | 4168 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- __lookup_slow` | 3663 | 3663 |
+| `Unmovable | alloc_slab_obj_exts <- __d_alloc <- d_alloc_parallel` | 1597 | 1597 |
+| `Reclaimable | alloc_inode <- iget_locked <- kernfs_get_inode` | 1464 | 366 |
+| `Reclaimable | alloc_buffer_head <- __getblk_slow <- bdev_getblk` | 1383 | 1383 |
+| `Unmovable | mempool_alloc_pages <- mempool_init_node <- mempool_init_noprof` | 1024 | 2 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- lookup_open` | 944 | 944 |
+| `Reclaimable | xas_alloc <- xas_create <- xas_store` | 840 | 210 |
+| `Unmovable | __kernfs_new_node <- kernfs_new_node <- __kernfs_create_file` | 714 | 714 |
+| `Unmovable | ext4_inode_attach_jinode <- ext4_file_open <- do_dentry_open` | 641 | 641 |
+
+| extfrag events per phase (median per run) | claim by non-movable |
+|---|---|
+| p1 | 149 |
+| p3 | 39 |
+
+workload sanity: compiles in phase 2 median 10329
+
 ### arm `defrag` — 6 run(s): run1, run2, run3, run4, run5, run6
 
 | phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
@@ -665,16 +785,16 @@ kernel: `arm=steer mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/Ima
 | p5-before | 254 | 490 | 3339 | 0 | 16 |
 | p5-after-compact | 254 | 490 | 3340 | 0 | 16 |
 
-| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable blocks per region (first run) |
-|---|---|---|---|---|
-| p0-boot | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 37 0 48 0 0 0 0 232 |
-| p0-after-probe | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 37 0 48 0 0 0 0 232 |
-| p1-slab | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 134 492 492 504 512 |
-| p2-proc | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 134 492 492 504 512 |
-| p3-net | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 134 492 492 504 512 |
-| p4-cache | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 30 337 121 61 276 |
-| p5-before | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 30 337 122 61 276 |
-| p5-after-compact | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | 37 0 48 30 337 122 61 276 |
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 3 / 8 | 73 / 0 | 0 / 0 / 0 | — / — / — | 37 0 48 0 0 0 0 232 |
+| p0-after-probe | 3 / 8 | 73 / 0 | 0 / 0 / 0 | — / — / — | 37 0 48 0 0 0 0 232 |
+| p1-slab | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 134 492 492 504 512 |
+| p2-proc | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 134 492 492 504 512 |
+| p3-net | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 134 492 492 504 512 |
+| p4-cache | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 30 337 121 61 276 |
+| p5-before | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 30 337 122 61 276 |
+| p5-after-compact | 7 / 8 | 1029 / 4 | 0 / 0 / 0 | — / — / — | 37 0 48 30 337 122 61 276 |
 
 | probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
 |---|---|---|---|---|---|---|---|
@@ -800,16 +920,16 @@ kernel: `arm=steer-3g mem=3G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/
 | p5-before | 246 | 150 | 1799 | 0 | 16 |
 | p5-after-compact | 236 | 148 | 1799 | 0 | 16 |
 
-| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable blocks per region (first run) |
-|---|---|---|---|---|
-| p0-boot | 2 / 3 | 43 / 0 | 0 / 0 / 0 | 37 0 137 |
-| p0-after-probe | 2 / 3 | 43 / 0 | 0 / 0 / 0 | 37 0 137 |
-| p1-slab | 3 / 3 | 700 / 1 | 1341 / 0 / 0 | 419 478 511 |
-| p2-proc | 3 / 3 | 700 / 1 | 1341 / 0 / 0 | 417 450 511 |
-| p3-net | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | 417 450 511 |
-| p4-cache | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | 87 29 258 |
-| p5-before | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | 87 29 258 |
-| p5-after-compact | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | 87 29 258 |
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 2 / 3 | 43 / 0 | 0 / 0 / 0 | — / — / — | 37 0 137 |
+| p0-after-probe | 2 / 3 | 43 / 0 | 0 / 0 / 0 | — / — / — | 37 0 137 |
+| p1-slab | 3 / 3 | 700 / 1 | 1341 / 0 / 0 | — / — / — | 419 478 511 |
+| p2-proc | 3 / 3 | 700 / 1 | 1341 / 0 / 0 | — / — / — | 417 450 511 |
+| p3-net | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | — / — / — | 417 450 511 |
+| p4-cache | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | — / — / — | 87 29 258 |
+| p5-before | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | — / — / — | 87 29 258 |
+| p5-after-compact | 3 / 3 | 709 / 1 | 1341 / 0 / 0 | — / — / — | 87 29 258 |
 
 | probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
 |---|---|---|---|---|---|---|---|
@@ -904,6 +1024,547 @@ kernel: `arm=steer-3g mem=3G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/
 | p4 | 280 | 0 | 567 | 0 | 255447 | 0 |
 
 workload sanity: compiles in phase 2 median 10958
+
+### arm `steercap` — 3 run(s): run1, run2, run3
+
+kernel: `arm=steercap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/Image`
+
+| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
+|---|---|---|---|---|---|---|---|---|
+| p0-boot | 0.078 | 0.894 | 0.922 | 132474 | 1.2 | 4 / 0 / 4 | 3661 | 1874432 |
+| p0-after-probe | 0.079 | 0.895 | 0.921 | 131415 | 1.2 | 4 / 0 / 4 | 3665 | 1876480 |
+| p1-slab | 0.157 | 0.816 | 0.843 | 235238 | 1.4 | 5 / 0 / 3 | 3343 | 1711616 |
+| p2-proc | 0.159 | 0.807 | 0.841 | 146707 | 2.3 | 5 / 0 / 3 | 3305 | 1692160 |
+| p3-net | 0.164 | 0.802 | 0.836 | 147207 | 2.3 | 5 / 0 / 3 | 3287 | 1682944 |
+| p4-cache | 0.185 | 0.753 | 0.815 | 148467 | 2.4 | 7 / 0 / 1 | 3074 | 1573888 |
+| p5-before | 0.190 | 0.756 | 0.810 | 147754 | 2.5 | 7 / 0 / 1 | 3095 | 1584640 |
+| p5-after-compact | 0.185 | 0.797 | 0.815 | 147907 | 2.5 | 5 / 0 / 3 | 3263 | 1670656 |
+
+| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |
+|---|---|---|---|---|
+| p0-boot | 0.036 | 59155 | 2 | 0 / 134 / 12 |
+| p0-after-probe | 0.036 | 59102 | 2 | 0 / 134 / 12 |
+| p1-slab | 0.107 | 93737 | 3 | 0 / 171 / 268 |
+| p2-proc | 0.107 | 93359 | 3 | 0 / 171 / 268 |
+| p3-net | 0.112 | 93838 | 3 | 0 / 188 / 268 |
+| p4-cache | 0.112 | 94320 | 3 | 0 / 188 / 268 |
+| p5-before | 0.112 | 94320 | 3 | 0 / 188 / 268 |
+| p5-after-compact | 0.112 | 94308 | 3 | 0 / 188 / 268 |
+
+| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |
+|---|---|---|---|---|---|
+| p0-boot | 134 | 12 | 3935 | 0 | 16 |
+| p0-after-probe | 134 | 12 | 3935 | 0 | 16 |
+| p1-slab | 174 | 268 | 3639 | 0 | 16 |
+| p2-proc | 174 | 268 | 3639 | 0 | 16 |
+| p3-net | 256 | 268 | 3557 | 0 | 16 |
+| p4-cache | 256 | 268 | 3557 | 0 | 16 |
+| p5-before | 256 | 268 | 3557 | 0 | 16 |
+| p5-after-compact | 256 | 268 | 3557 | 0 | 16 |
+
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 81 / 65 / 2 | 37 0 48 0 0 0 0 234 |
+| p0-after-probe | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 80 / 66 / 2 | 37 0 48 0 0 0 0 234 |
+| p1-slab | 4 / 8 | 220 / 1 | 0 / 0 / 0 | 79 / 359 / 2 | 37 0 48 0 292 0 0 234 |
+| p2-proc | 4 / 8 | 220 / 1 | 0 / 0 / 0 | 79 / 359 / 2 | 37 0 48 0 292 0 0 234 |
+| p3-net | 4 / 8 | 262 / 1 | 0 / 0 / 0 | 79 / 377 / 69 | 37 0 48 0 374 0 0 234 |
+| p4-cache | 4 / 8 | 262 / 1 | 0 / 0 / 0 | 79 / 376 / 69 | 37 0 48 0 374 0 0 234 |
+| p5-before | 4 / 8 | 262 / 1 | 0 / 0 / 0 | 79 / 376 / 69 | 37 0 48 0 374 0 0 234 |
+| p5-after-compact | 4 / 8 | 262 / 1 | 0 / 0 / 0 | 79 / 376 / 69 | 37 0 48 0 374 0 0 234 |
+
+| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
+|---|---|---|---|---|---|---|---|
+| p0-boot | 1.000 | 91.1 | 113.7 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | 1.000 | 51.0 | 75.3 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | 1.000 | 51.5 | 76.7 | 513 | 0 | 448/448 | 3/3 |
+
+| extfrag event (median count per run) | count |
+|---|---|
+| claim-wholeblock[2<-1] order3 | 93 |
+| claim-wholeblock[0<-1] order3 | 44 |
+| claim-wholeblock[2<-1] order0 | 25 |
+| claim-wholeblock[0<-1] order0 | 17 |
+| claim-wholeblock[2<-1] order2 | 10 |
+| claim-wholeblock[0<-1] order2 | 2 |
+| claim-wholeblock[0<-2] order0 | 1 |
+| claim-wholeblock[0<-1] order1 | 1 |
+| claim-wholeblock[0<-2] order3 | 1 |
+
+| activity (boot → p5-after-compact unless noted; median per run) | value |
+|---|---|
+| Δ compact_stall | 0 |
+| Δ compact_success | 0 |
+| Δ compact_fail | 0 |
+| Δ compact_daemon_wake | 0 |
+| Δ pgmigrate_success | 71148 |
+| Δ pgmigrate_fail | 454 |
+| Δ allocstall_normal | 0 |
+| Δ allocstall_movable | 0 |
+| Δ pgsteal_kswapd | 0 |
+| Δ pgsteal_direct | 787264 |
+| Δ pgsteal_khugepaged | 0 |
+| Δ thp_fault_alloc | 1539 |
+| Δ thp_fault_fallback | 0 |
+| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | 0 |
+| Δ pgmigrate_success p5-before → p5-after-compact | 71148 |
+| nr_slab_unreclaimable @ p1-slab (pages) | 10357 |
+| nr_slab_reclaimable @ p1-slab (pages) | 104378 |
+| nr_slab_unreclaimable @ p4-cache (pages) | 10824 |
+| nr_slab_reclaimable @ p4-cache (pages) | 16935 |
+| nr_slab_unreclaimable @ p5-before (pages) | 10729 |
+| nr_slab_reclaimable @ p5-before (pages) | 16501 |
+| PSI memory full total @ p5-before (µs) | 9969481 |
+| PSI memory full accrued during p4 (µs) | 24681 |
+| fragcg memory.events max / oom_kill | 2658 / 12 |
+
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
+|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.078 | 0.156 | 0.172 | 0.154 | 0.154 | 5 | 1.000 | 3 | 3 |
+| run2 | 0.076 | 0.159 | 0.199 | 0.200 | 0.203 | 7 | 1.000 | 1 | 1 |
+| run3 | 0.078 | 0.157 | 0.185 | 0.190 | 0.185 | 7 | 1.000 | 1 | 3 |
+
+| page_owner @ end of run: page type in block type | pages (median) |
+|---|---|
+| Movable in Movable block | 101080 |
+| Unmovable in Unmovable block | 78153 |
+| Reclaimable in Reclaimable block | 16722 |
+| Unmovable in CMA block | 512 |
+
+| top non-movable allocation sites (first run) | pages | allocs |
+|---|---|---|
+| `Unmovable | register_early_stack <- init_page_owner <- page_ext_init` | 36940 | 36940 |
+| `Unmovable | filemap_alloc_folio_noprof.part.0 <- __filemap_get_folio_mpol <- __getblk_slow` | 19572 | 19572 |
+| `Unmovable | __rb_allocate_pages <- ring_buffer_resize <- __tracing_resize_ring_buffer.part.0` | 4169 | 4169 |
+| `Reclaimable | proc_alloc_inode <- alloc_inode <- new_inode` | 3912 | 978 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- __lookup_slow` | 3670 | 3670 |
+| `Unmovable | alloc_slab_obj_exts <- __d_alloc <- d_alloc_parallel` | 1540 | 1540 |
+| `Reclaimable | alloc_inode <- iget_locked <- kernfs_get_inode` | 1468 | 367 |
+| `Reclaimable | alloc_buffer_head <- __getblk_slow <- bdev_getblk` | 1271 | 1271 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- iget_locked` | 1208 | 151 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- lookup_open` | 1107 | 1107 |
+| `Unmovable | mempool_alloc_pages <- mempool_init_node <- mempool_init_noprof` | 1024 | 2 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- new_inode` | 856 | 107 |
+| `Unmovable | __kernfs_new_node <- kernfs_new_node <- __kernfs_create_file` | 704 | 704 |
+| `Unmovable | alloc_large_system_hash <- tcp_init <- inet_init` | 640 | 640 |
+| `Reclaimable | alloc_buffer_head <- jbd2_journal_write_metadata_buffer <- jbd2_journal_commit_transaction` | 623 | 623 |
+
+| extfrag events per phase (median per run) | claim by non-movable |
+|---|---|
+| p1 | 147 |
+| p3 | 42 |
+
+workload sanity: compiles in phase 2 median 10457
+
+### arm `steerpack` — 3 run(s): run1, run2, run3
+
+kernel: `arm=steerpack mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/Image`
+
+| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
+|---|---|---|---|---|---|---|---|---|
+| p0-boot | 0.078 | 0.894 | 0.922 | 132917 | 1.2 | 4 / 0 / 4 | 3660 | 1873920 |
+| p0-after-probe | 0.080 | 0.895 | 0.920 | 131324 | 1.3 | 4 / 0 / 4 | 3665 | 1876480 |
+| p1-slab | 0.223 | 0.747 | 0.777 | 241167 | 1.9 | 7 / 0 / 1 | 3057 | 1564672 |
+| p2-proc | 0.215 | 0.751 | 0.785 | 168635 | 2.7 | 7 / 0 / 1 | 3075 | 1574400 |
+| p3-net | 0.216 | 0.751 | 0.784 | 169149 | 2.6 | 7 / 0 / 1 | 3075 | 1574400 |
+| p4-cache | 0.242 | 0.704 | 0.758 | 169487 | 3.0 | 7 / 0 / 1 | 2878 | 1473536 |
+| p5-before | 0.208 | 0.710 | 0.791 | 168708 | 2.6 | 7 / 0 / 1 | 2898 | 1483776 |
+| p5-after-compact | 0.210 | 0.744 | 0.790 | 168731 | 2.6 | 7 / 0 / 1 | 3046 | 1559552 |
+
+| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |
+|---|---|---|---|---|
+| p0-boot | 0.036 | 59191 | 2 | 0 / 134 / 11 |
+| p0-after-probe | 0.036 | 59143 | 2 | 0 / 134 / 11 |
+| p1-slab | 0.164 | 115336 | 6 | 0 / 246 / 423 |
+| p2-proc | 0.161 | 115240 | 6 | 0 / 246 / 413 |
+| p3-net | 0.161 | 115488 | 6 | 0 / 246 / 413 |
+| p4-cache | 0.154 | 115201 | 6 | 0 / 246 / 383 |
+| p5-before | 0.154 | 115197 | 6 | 0 / 246 / 383 |
+| p5-after-compact | 0.154 | 115199 | 6 | 0 / 246 / 383 |
+
+| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |
+|---|---|---|---|---|---|
+| p0-boot | 134 | 12 | 3935 | 0 | 16 |
+| p0-after-probe | 134 | 12 | 3935 | 0 | 16 |
+| p1-slab | 250 | 1804 | 2027 | 0 | 16 |
+| p2-proc | 250 | 1804 | 2027 | 0 | 16 |
+| p3-net | 250 | 1804 | 2027 | 0 | 16 |
+| p4-cache | 248 | 496 | 3337 | 0 | 16 |
+| p5-before | 248 | 498 | 3335 | 0 | 16 |
+| p5-after-compact | 248 | 498 | 3335 | 0 | 16 |
+
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 80 / 65 / 1 | 37 0 48 0 0 0 0 230 |
+| p0-after-probe | 3 / 8 | 73 / 0 | 0 / 0 / 0 | 79 / 66 / 1 | 37 0 48 0 0 0 0 230 |
+| p1-slab | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 106 / 595 / 1350 | 37 0 48 144 486 500 506 508 |
+| p2-proc | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 76 / 583 / 1392 | 37 0 48 144 486 500 506 508 |
+| p3-net | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 76 / 583 / 1392 | 37 0 48 144 486 500 506 508 |
+| p4-cache | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 76 / 557 / 114 | 37 0 48 32 341 124 66 266 |
+| p5-before | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 77 / 553 / 118 | 37 0 48 32 342 124 66 266 |
+| p5-after-compact | 7 / 8 | 1025 / 4 | 0 / 0 / 0 | 76 / 553 / 118 | 37 0 48 32 342 124 66 266 |
+
+| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
+|---|---|---|---|---|---|---|---|
+| p0-boot | 1.000 | 88.9 | 115.8 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | 1.000 | 50.1 | 75.5 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | 1.000 | 50.3 | 75.9 | 513 | 0 | 448/448 | 1/3 |
+
+| extfrag event (median count per run) | count |
+|---|---|
+| claim-wholeblock[2<-1] order0 | 731 |
+| claim-wholeblock[1<-2] order0 | 680 |
+| claim-wholeblock[2<-1] order3 | 139 |
+| claim-wholeblock[0<-1] order0 | 50 |
+| claim-wholeblock[2<-1] order2 | 22 |
+| claim-wholeblock[0<-1] order3 | 6 |
+| claim-wholeblock[0<-1] order1 | 4 |
+| claim-wholeblock[2<-0] order0 | 3 |
+| claim-wholeblock[2<-0] order2 | 2 |
+| claim-wholeblock[0<-1] order2 | 2 |
+| claim-wholeblock[1<-2] order6 | 1 |
+| claim-wholeblock[1<-0] order0 | 1 |
+
+| activity (boot → p5-after-compact unless noted; median per run) | value |
+|---|---|
+| Δ compact_stall | 0 |
+| Δ compact_success | 0 |
+| Δ compact_fail | 0 |
+| Δ compact_daemon_wake | 0 |
+| Δ pgmigrate_success | 74712 |
+| Δ pgmigrate_fail | 451 |
+| Δ allocstall_normal | 0 |
+| Δ allocstall_movable | 0 |
+| Δ pgsteal_kswapd | 0 |
+| Δ pgsteal_direct | 33917 |
+| Δ pgsteal_khugepaged | 0 |
+| Δ thp_fault_alloc | 1539 |
+| Δ thp_fault_fallback | 0 |
+| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | 0 |
+| Δ pgmigrate_success p5-before → p5-after-compact | 74712 |
+| nr_slab_unreclaimable @ p1-slab (pages) | 14880 |
+| nr_slab_reclaimable @ p1-slab (pages) | 113986 |
+| nr_slab_unreclaimable @ p4-cache (pages) | 10103 |
+| nr_slab_reclaimable @ p4-cache (pages) | 37998 |
+| nr_slab_unreclaimable @ p5-before (pages) | 10088 |
+| nr_slab_reclaimable @ p5-before (pages) | 37963 |
+| PSI memory full total @ p5-before (µs) | 27282 |
+| PSI memory full accrued during p4 (µs) | 24758 |
+| fragcg memory.events max / oom_kill | 1742 / 7 |
+
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
+|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.078 | 0.226 | 0.242 | 0.228 | 0.223 | 7 | 1.000 | 1 | 1 |
+| run2 | 0.079 | 0.223 | 0.247 | 0.208 | 0.206 | 7 | 1.000 | 1 | 1 |
+| run3 | 0.077 | 0.223 | 0.217 | 0.208 | 0.210 | 7 | 1.000 | 1 | 1 |
+
+| page_owner @ end of run: page type in block type | pages (median) |
+|---|---|
+| Movable in Movable block | 117966 |
+| Unmovable in Unmovable block | 76121 |
+| Reclaimable in Reclaimable block | 37997 |
+| Unmovable in CMA block | 512 |
+| Unmovable in Movable block | 0 |
+
+| top non-movable allocation sites (first run) | pages | allocs |
+|---|---|---|
+| `Unmovable | register_early_stack <- init_page_owner <- page_ext_init` | 36940 | 36940 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- new_inode` | 21216 | 2652 |
+| `Unmovable | filemap_alloc_folio_noprof.part.0 <- __filemap_get_folio_mpol <- __getblk_slow` | 19466 | 19466 |
+| `Unmovable | __rb_allocate_pages <- ring_buffer_resize <- __tracing_resize_ring_buffer.part.0` | 4167 | 4167 |
+| `Reclaimable | proc_alloc_inode <- alloc_inode <- new_inode` | 4076 | 1019 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- iget_locked` | 2992 | 374 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- __lookup_slow` | 2028 | 2028 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- lookup_open` | 1762 | 1762 |
+| `Reclaimable | alloc_inode <- iget_locked <- kernfs_get_inode` | 1436 | 359 |
+| `Reclaimable | alloc_buffer_head <- __getblk_slow <- bdev_getblk` | 1356 | 1356 |
+| `Unmovable | skb_page_frag_refill <- sk_page_frag_refill <- tcp_sendmsg_locked` | 1096 | 137 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- proc_fill_cache` | 1038 | 1038 |
+| `Unmovable | mempool_alloc_pages <- mempool_init_node <- mempool_init_noprof` | 1024 | 2 |
+| `Unmovable | alloc_slab_obj_exts <- __d_alloc <- d_alloc_parallel` | 871 | 871 |
+| `Reclaimable | xas_alloc <- xas_create <- xas_store` | 828 | 207 |
+
+| extfrag events per phase (median per run) | claim by movable | claim by non-movable |
+|---|---|---|
+| p1 | 0 | 954 |
+| p4 | 682 | 0 |
+
+workload sanity: compiles in phase 2 median 10902
+
+### arm `steerpack-3g` — 3 run(s): run1, run2, run3
+
+kernel: `arm=steerpack-3g mem=3G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/Image`
+
+| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
+|---|---|---|---|---|---|---|---|---|
+| p0-boot | 0.113 | 0.815 | 0.887 | 66897 | 1.3 | 2 / 0 / 1 | 1251 | 640512 |
+| p0-after-probe | 0.120 | 0.810 | 0.880 | 66393 | 1.4 | 2 / 0 / 1 | 1245 | 637440 |
+| p1-slab | 0.592 | 0.337 | 0.408 | 184177 | 2.4 | 3 / 0 / 0 | 518 | 265216 |
+| p2-proc | 0.562 | 0.342 | 0.438 | 105337 | 4.2 | 3 / 0 / 0 | 525 | 268800 |
+| p3-net | 0.563 | 0.342 | 0.437 | 105980 | 4.2 | 3 / 0 / 0 | 525 | 268800 |
+| p4-cache | 0.542 | 0.332 | 0.458 | 106347 | 4.0 | 3 / 0 / 0 | 509 | 260608 |
+| p5-before | 0.542 | 0.336 | 0.458 | 106001 | 4.0 | 3 / 0 / 0 | 514 | 263168 |
+| p5-after-compact | 0.516 | 0.455 | 0.484 | 105839 | 3.9 | 3 / 0 / 0 | 693 | 354816 |
+
+| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |
+|---|---|---|---|---|
+| p0-boot | 0.053 | 35559 | 1 | 0 / 68 / 12 |
+| p0-after-probe | 0.053 | 35109 | 1 | 0 / 68 / 12 |
+| p1-slab | 0.497 | 93467 | 3 | 3 / 164 / 599 |
+| p2-proc | 0.484 | 91958 | 3 | 3 / 164 / 579 |
+| p3-net | 0.484 | 92637 | 3 | 3 / 164 / 579 |
+| p4-cache | 0.469 | 92686 | 3 | 458 / 160 / 101 |
+| p5-before | 0.469 | 92685 | 3 | 458 / 160 / 101 |
+| p5-after-compact | 0.467 | 92693 | 3 | 458 / 160 / 101 |
+
+| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |
+|---|---|---|---|---|---|
+| p0-boot | 72 | 12 | 1437 | 0 | 16 |
+| p0-after-probe | 72 | 12 | 1437 | 0 | 16 |
+| p1-slab | 166 | 1149 | 225 | 0 | 16 |
+| p2-proc | 166 | 1123 | 264 | 0 | 16 |
+| p3-net | 182 | 1113 | 264 | 0 | 16 |
+| p4-cache | 278 | 200 | 1736 | 0 | 16 |
+| p5-before | 278 | 200 | 1735 | 0 | 16 |
+| p5-after-compact | 240 | 180 | 1736 | 0 | 16 |
+
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 2 / 3 | 42 / 0 | 0 / 0 / 0 | 40 / 41 / 4 | 37 0 131 |
+| p0-after-probe | 2 / 3 | 42 / 0 | 0 / 0 / 0 | 41 / 38 / 4 | 37 0 131 |
+| p1-slab | 3 / 3 | 684 / 1 | 251 / 0 / 0 | 59 / 748 / 496 | 402 473 511 |
+| p2-proc | 3 / 3 | 684 / 1 | 251 / 0 / 0 | 35 / 711 / 525 | 384 471 505 |
+| p3-net | 3 / 3 | 689 / 1 | 251 / 0 / 0 | 35 / 711 / 525 | 384 471 505 |
+| p4-cache | 3 / 3 | 689 / 1 | 251 / 0 / 0 | 37 / 222 / 0 | 63 16 268 |
+| p5-before | 3 / 3 | 689 / 1 | 251 / 0 / 0 | 37 / 223 / 0 | 63 16 268 |
+| p5-after-compact | 3 / 3 | 689 / 1 | 251 / 0 / 0 | 37 / 223 / 0 | 63 16 268 |
+
+| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
+|---|---|---|---|---|---|---|---|
+| p0-boot | 1.000 | 90.9 | 126.7 | 513 | 0 | 128/128 | 1/1 |
+| p5-before | 0.998 | 50.0 | 86.4 | 512 | 1 | 128/128 | 0/1 |
+| p5-after-compact | 1.000 | 50.3 | 74.9 | 513 | 0 | 128/128 | 0/1 |
+
+| extfrag event (median count per run) | count |
+|---|---|
+| steal-partial[1<-2] order0 | 152658 |
+| steal-partial[1<-0] order0 | 79395 |
+| claim-partial[1<-2] order0 | 479 |
+| claim-wholeblock[2<-1] order0 | 413 |
+| steal-partial[2<-1] order0 | 324 |
+| claim-wholeblock[1<-2] order0 | 303 |
+| claim-wholeblock[1<-2] order9 | 267 |
+| claim-wholeblock[2<-1] order3 | 124 |
+| steal-partial[1<-2] order4 | 55 |
+| claim-wholeblock[0<-1] order0 | 43 |
+| steal-partial[2<-0] order0 | 42 |
+| steal-partial[0<-1] order0 | 25 |
+
+| activity (boot → p5-after-compact unless noted; median per run) | value |
+|---|---|
+| Δ compact_stall | 0 |
+| Δ compact_success | 0 |
+| Δ compact_fail | 0 |
+| Δ compact_daemon_wake | 387 |
+| Δ pgmigrate_success | 108168 |
+| Δ pgmigrate_fail | 2059 |
+| Δ allocstall_normal | 7 |
+| Δ allocstall_movable | 4 |
+| Δ pgsteal_kswapd | 13592 |
+| Δ pgsteal_direct | 38685 |
+| Δ pgsteal_khugepaged | 0 |
+| Δ thp_fault_alloc | 1538 |
+| Δ thp_fault_fallback | 3 |
+| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | 0 |
+| Δ pgmigrate_success p5-before → p5-after-compact | 80535 |
+| nr_slab_unreclaimable @ p1-slab (pages) | 15519 |
+| nr_slab_reclaimable @ p1-slab (pages) | 117244 |
+| nr_slab_unreclaimable @ p4-cache (pages) | 10799 |
+| nr_slab_reclaimable @ p4-cache (pages) | 38921 |
+| nr_slab_unreclaimable @ p5-before (pages) | 10804 |
+| nr_slab_reclaimable @ p5-before (pages) | 38943 |
+| PSI memory full total @ p5-before (µs) | 408966 |
+| PSI memory full accrued during p4 (µs) | 30726 |
+| fragcg memory.events max / oom_kill | 2665 / 23 |
+
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
+|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.113 | 0.611 | 0.542 | 0.549 | 0.516 | 3 | 1.000 | 0 | 0 |
+| run2 | 0.117 | 0.559 | 0.535 | 0.533 | 0.508 | 3 | 0.998 | 0 | 0 |
+| run3 | 0.111 | 0.592 | 0.543 | 0.542 | 0.523 | 3 | 0.994 | 0 | 0 |
+
+| page_owner @ end of run: page type in block type | pages (median) |
+|---|---|
+| Movable in Movable block | 88472 |
+| Unmovable in Unmovable block | 52948 |
+| Reclaimable in Reclaimable block | 22044 |
+| Reclaimable in Movable block | 17377 |
+| Movable in CMA block | 7441 |
+| Movable in Reclaimable block | 4250 |
+| Movable in Unmovable block | 2494 |
+| Unmovable in Movable block | 226 |
+| Unmovable in CMA block | 128 |
+| Reclaimable in Unmovable block | 2 |
+
+| top non-movable allocation sites (first run) | pages | allocs |
+|---|---|---|
+| `Unmovable | filemap_alloc_folio_noprof.part.0 <- __filemap_get_folio_mpol <- __getblk_slow` | 19348 | 19348 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- new_inode` | 17640 | 2205 |
+| `Unmovable | register_early_stack <- init_page_owner <- page_ext_init` | 13900 | 13900 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- iget_locked` | 5080 | 635 |
+| `Unmovable | __rb_allocate_pages <- ring_buffer_resize <- __tracing_resize_ring_buffer.part.0` | 4168 | 4168 |
+| `Reclaimable | proc_alloc_inode <- alloc_inode <- new_inode` | 3892 | 973 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- __lookup_slow` | 2864 | 2864 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- lookup_open` | 1885 | 1885 |
+| `Unmovable | alloc_slab_obj_exts <- __d_alloc <- d_alloc_parallel` | 1637 | 1637 |
+| `Reclaimable | alloc_buffer_head <- __getblk_slow <- bdev_getblk` | 1414 | 1414 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- proc_fill_cache` | 1266 | 1266 |
+| `Reclaimable | alloc_inode <- iget_locked <- kernfs_get_inode` | 1068 | 267 |
+| `Unmovable | mempool_alloc_pages <- mempool_init_node <- mempool_init_noprof` | 1024 | 2 |
+| `Reclaimable | xas_alloc <- xas_create <- xas_store` | 784 | 196 |
+| `Unmovable | __kernfs_new_node <- kernfs_new_node <- __kernfs_create_file` | 689 | 689 |
+
+| extfrag events per phase (median per run) | claim by movable | claim by non-movable | claim-partial by movable | claim-partial by non-movable | steal by movable | steal-partial by movable | steal-partial by non-movable |
+|---|---|---|---|---|---|---|---|
+| p1 | 0 | 614 | 0 | 31 | 0 | 0 | 251 |
+| p2 | 13 | 0 | 0 | 0 | 0 | 0 | 0 |
+| p3 | 0 | 7 | 0 | 0 | 0 | 0 | 0 |
+| p4 | 333 | 0 | 484 | 0 | 0 | 272636 | 0 |
+
+workload sanity: compiles in phase 2 median 11003
+
+### arm `steerpackcap` — 3 run(s): run1, run2, run3
+
+kernel: `arm=steerpackcap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/boot/Image`
+
+| phase | U_2M (unmovable-block frac) | A_2M now | A_2M after perfect compaction | unmovable pages | scatter | 1G regions UNM / MOV / FREE | free 2M blocks (pagetypeinfo) | nr_free_pages_blocks |
+|---|---|---|---|---|---|---|---|---|
+| p0-boot | 0.079 | 0.893 | 0.921 | 133348 | 1.2 | 4 / 0 / 4 | 3659 | 1873408 |
+| p0-after-probe | 0.079 | 0.894 | 0.921 | 131422 | 1.3 | 4 / 0 / 4 | 3663 | 1875456 |
+| p1-slab | 0.158 | 0.816 | 0.842 | 229153 | 1.4 | 5 / 0 / 3 | 3341 | 1710592 |
+| p2-proc | 0.159 | 0.805 | 0.841 | 175256 | 1.9 | 5 / 0 / 3 | 3299 | 1689088 |
+| p3-net | 0.161 | 0.805 | 0.839 | 175477 | 1.9 | 5 / 0 / 3 | 3297 | 1688064 |
+| p4-cache | 0.162 | 0.801 | 0.838 | 175463 | 1.9 | 6 / 0 / 2 | 3277 | 1677824 |
+| p5-before | 0.154 | 0.803 | 0.846 | 175435 | 1.8 | 5 / 0 / 3 | 3290 | 1684480 |
+| p5-after-compact | 0.154 | 0.807 | 0.846 | 175467 | 1.8 | 5 / 0 / 3 | 3305 | 1692160 |
+
+| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |
+|---|---|---|---|---|
+| p0-boot | 0.036 | 59238 | 2 | 0 / 134 / 11 |
+| p0-after-probe | 0.036 | 59165 | 2 | 0 / 134 / 11 |
+| p1-slab | 0.108 | 125922 | 3 | 0 / 173 / 269 |
+| p2-proc | 0.108 | 125522 | 3 | 0 / 173 / 269 |
+| p3-net | 0.109 | 125791 | 3 | 0 / 176 / 269 |
+| p4-cache | 0.109 | 125734 | 3 | 0 / 176 / 269 |
+| p5-before | 0.109 | 125738 | 3 | 0 / 176 / 269 |
+| p5-after-compact | 0.109 | 125739 | 3 | 0 / 176 / 269 |
+
+| phase | pageblocks labelled Unmovable | Reclaimable | Movable | HighAtomic | CMA |
+|---|---|---|---|---|---|
+| p0-boot | 134 | 14 | 3933 | 0 | 16 |
+| p0-after-probe | 134 | 14 | 3933 | 0 | 16 |
+| p1-slab | 174 | 270 | 3637 | 0 | 16 |
+| p2-proc | 174 | 270 | 3637 | 0 | 16 |
+| p3-net | 258 | 270 | 3553 | 0 | 16 |
+| p4-cache | 258 | 270 | 3553 | 0 | 16 |
+| p5-before | 258 | 270 | 3553 | 0 | 16 |
+| p5-after-compact | 258 | 270 | 3553 | 0 | 16 |
+
+| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |
+|---|---|---|---|---|---|
+| p0-boot | 3 / 8 | 74 / 0 | 0 / 0 / 0 | 84 / 61 / 3 | 37 0 48 0 0 0 0 234 |
+| p0-after-probe | 3 / 8 | 74 / 0 | 0 / 0 / 0 | 80 / 66 / 3 | 37 0 48 0 0 0 0 234 |
+| p1-slab | 4 / 8 | 222 / 1 | 0 / 0 / 0 | 80 / 358 / 2 | 37 0 48 0 294 0 0 234 |
+| p2-proc | 4 / 8 | 222 / 1 | 0 / 0 / 0 | 79 / 361 / 2 | 37 0 48 0 294 0 0 234 |
+| p3-net | 4 / 8 | 265 / 1 | 0 / 0 / 0 | 78 / 365 / 81 | 37 0 48 0 378 0 0 234 |
+| p4-cache | 4 / 8 | 265 / 1 | 0 / 0 / 0 | 78 / 364 / 81 | 37 0 48 0 378 0 0 234 |
+| p5-before | 4 / 8 | 265 / 1 | 0 / 0 / 0 | 78 / 365 / 81 | 37 0 48 0 378 0 0 234 |
+| p5-after-compact | 4 / 8 | 265 / 1 | 0 / 0 / 0 | 78 / 364 / 81 | 37 0 48 0 378 0 0 234 |
+
+| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
+|---|---|---|---|---|---|---|---|
+| p0-boot | 1.000 | 91.7 | 129.5 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | 1.000 | 49.0 | 70.7 | 513 | 0 | 448/448 | 3/3 |
+| p5-after-compact | 1.000 | 49.2 | 75.6 | 513 | 0 | 448/448 | 3/3 |
+
+| extfrag event (median count per run) | count |
+|---|---|
+| claim-wholeblock[2<-1] order3 | 83 |
+| claim-wholeblock[0<-1] order3 | 43 |
+| claim-wholeblock[2<-1] order0 | 34 |
+| claim-wholeblock[0<-1] order0 | 14 |
+| claim-wholeblock[2<-1] order2 | 8 |
+| claim-wholeblock[0<-1] order1 | 4 |
+| claim-wholeblock[0<-1] order2 | 2 |
+| claim-wholeblock[2<-0] order3 | 1 |
+| claim-wholeblock[0<-2] order0 | 1 |
+| claim-wholeblock[2<-0] order2 | 1 |
+| claim-wholeblock[0<-2] order3 | 1 |
+
+| activity (boot → p5-after-compact unless noted; median per run) | value |
+|---|---|
+| Δ compact_stall | 0 |
+| Δ compact_success | 0 |
+| Δ compact_fail | 0 |
+| Δ compact_daemon_wake | 0 |
+| Δ pgmigrate_success | 13027 |
+| Δ pgmigrate_fail | 479 |
+| Δ allocstall_normal | 0 |
+| Δ allocstall_movable | 0 |
+| Δ pgsteal_kswapd | 0 |
+| Δ pgsteal_direct | 773325 |
+| Δ pgsteal_khugepaged | 0 |
+| Δ thp_fault_alloc | 1539 |
+| Δ thp_fault_fallback | 0 |
+| Δ compact_success p5-before → p5-after-compact (explicit compact_memory) | 0 |
+| Δ pgmigrate_success p5-before → p5-after-compact | 12982 |
+| nr_slab_unreclaimable @ p1-slab (pages) | 10314 |
+| nr_slab_reclaimable @ p1-slab (pages) | 97934 |
+| nr_slab_unreclaimable @ p4-cache (pages) | 10503 |
+| nr_slab_reclaimable @ p4-cache (pages) | 44334 |
+| nr_slab_unreclaimable @ p5-before (pages) | 10502 |
+| nr_slab_reclaimable @ p5-before (pages) | 44350 |
+| PSI memory full total @ p5-before (µs) | 9775915 |
+| PSI memory full accrued during p4 (µs) | 8415 |
+| fragcg memory.events max / oom_kill | 537 / 11 |
+
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
+|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.079 | 0.158 | 0.161 | 0.155 | 0.156 | 5 | 1.000 | 3 | 3 |
+| run2 | 0.079 | 0.159 | 0.162 | 0.152 | 0.154 | 5 | 1.000 | 3 | 3 |
+| run3 | 0.080 | 0.155 | 0.194 | 0.154 | 0.152 | 5 | 1.000 | 3 | 3 |
+
+| page_owner @ end of run: page type in block type | pages (median) |
+|---|---|
+| Movable in Movable block | 109765 |
+| Unmovable in Unmovable block | 78369 |
+| Reclaimable in Reclaimable block | 44664 |
+| Unmovable in CMA block | 512 |
+
+| top non-movable allocation sites (first run) | pages | allocs |
+|---|---|---|
+| `Unmovable | register_early_stack <- init_page_owner <- page_ext_init` | 36940 | 36940 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- new_inode` | 28896 | 3612 |
+| `Unmovable | filemap_alloc_folio_noprof.part.0 <- __filemap_get_folio_mpol <- __getblk_slow` | 20705 | 20705 |
+| `Reclaimable | ext4_alloc_inode <- alloc_inode <- iget_locked` | 15912 | 1989 |
+| `Reclaimable | proc_alloc_inode <- alloc_inode <- new_inode` | 4248 | 1062 |
+| `Unmovable | __rb_allocate_pages <- ring_buffer_resize <- __tracing_resize_ring_buffer.part.0` | 4168 | 4168 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- __lookup_slow` | 3717 | 3717 |
+| `Unmovable | alloc_slab_obj_exts <- __d_alloc <- d_alloc_parallel` | 1537 | 1537 |
+| `Reclaimable | alloc_inode <- iget_locked <- kernfs_get_inode` | 1428 | 357 |
+| `Reclaimable | alloc_buffer_head <- __getblk_slow <- bdev_getblk` | 1261 | 1261 |
+| `Reclaimable | __d_alloc <- d_alloc_parallel <- lookup_open` | 1067 | 1067 |
+| `Unmovable | mempool_alloc_pages <- mempool_init_node <- mempool_init_noprof` | 1024 | 2 |
+| `Unmovable | __kernfs_new_node <- kernfs_new_node <- __kernfs_create_file` | 713 | 713 |
+| `Unmovable | alloc_large_system_hash <- tcp_init <- inet_init` | 640 | 640 |
+| `Reclaimable | alloc_buffer_head <- jbd2_journal_write_metadata_buffer <- jbd2_journal_commit_transaction` | 632 | 632 |
+
+| extfrag events per phase (median per run) | claim by non-movable |
+|---|---|
+| p1 | 149 |
+| p3 | 42 |
+
+workload sanity: compiles in phase 2 median 9943
 
 ### arm `tfc-3g` — 3 run(s): run1, run2, run3
 

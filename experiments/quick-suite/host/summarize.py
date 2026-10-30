@@ -105,20 +105,25 @@ for arm in arms:
                 if not w: continue
                 if w[0] in ('claim_tainted', 'claim_fresh', 'steal_tainted', 'steal_fresh', 'steal_refused'): d[w[0]] = int(w[1])
                 elif w[0] == 'zone' and 'nm_blocks:' in w: regions += [int(x) for x in w[w.index('nm_blocks:') + 1:]]
+                elif w[0] == 'zone' and 'nm_fill:' in w:
+                    h = dict(x.split(':') for x in w[w.index('nm_fill:') + 1:])
+                    d['nm_full'] = d.get('nm_full', 0) + int(h['0']); d['nm_empty'] = d.get('nm_empty', 0) + int(h['512'])
+                    d['nm_partial'] = d.get('nm_partial', 0) + sum(int(h[k]) for k in ('1-127', '128-255', '256-383', '384-511'))
         except Exception: return None
         if not regions: return None
         d['tainted_regions'] = sum(1 for x in regions if x > 0); d['regions'] = len(regions); d['nm_blocks'] = regions
         return d
     if any(steer_info(r, 'p0-boot') for r in runs):
         out.append('')
-        out.append('| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable blocks per region (first run) |')
-        out.append('|---|---|---|---|---|')
+        out.append('| phase | label-tainted 1G regions (steer counters) / all | non-movable claims into tainted / fresh regions (cumulative) | steals into tainted / fresh / refused | non-movable-labelled blocks full / partly free / empty | non-movable blocks per region (first run) |')
+        out.append('|---|---|---|---|---|---|')
         for tag in TAGS:
             ds = [d for d in (steer_info(r, tag) for r in runs) if d]
             if not ds: continue
-            out.append('| %s | %s / %s | %s / %s | %s / %s / %s | %s |' % (
+            out.append('| %s | %s / %s | %s / %s | %s / %s / %s | %s / %s / %s | %s |' % (
                 tag, fmt(med([d['tainted_regions'] for d in ds]), 0), ds[0]['regions'],
                 *[fmt(med([d.get(k, 0) for d in ds]), 0) for k in ['claim_tainted', 'claim_fresh', 'steal_tainted', 'steal_fresh', 'steal_refused']],
+                *[(fmt(med([d[k] for d in ds]), 0) if all(k in d for d in ds) else '—') for k in ['nm_full', 'nm_partial', 'nm_empty']],
                 ' '.join(map(str, ds[0]['nm_blocks']))))
     out.append('')
     out.append('| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |')

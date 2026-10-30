@@ -32,7 +32,8 @@ Example: `sg kvm -c 'SUITE_ENV=LEAK=1 PORT=2222 ./host/run-arm.sh tfc-3g leak1 1
 The guest is reached with `host/id_vmkey` (gitignored; the public key is in the image's
 `/root/.ssh/authorized_keys`). Needs the `kvm` group (`sg kvm -c ...`).
 
-Pitfalls met while building it: a `>(tee …)` process substitution makes bash 5.2's bare `wait` hang;
+Pitfalls met while building it: never edit `guest/*.sh` while a VM is running it (bash reads the shared script
+incrementally and an edit garbles the parse mid-run); a `>(tee …)` process substitution makes bash 5.2's bare `wait` hang;
 `trace-cmd record` dies with a detached session (tracefs is read directly instead); the image has
 ~815 k free inodes; a large `buffer_size_kb` is itself a scattered unmovable allocation (keep it small);
 `ALLOC_NOFRAGMENT` is implied for `ZONE_NORMAL` whenever a lower zone is populated (`-3g` arms avoid that);

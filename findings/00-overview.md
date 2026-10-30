@@ -57,8 +57,13 @@
    peaks at 3.7 GiB (967 k pages; measured with `guest/storm_probe.sh`). Claims happen
    only when the typed pool is empty, so there is no label amplifier to pack away
    (≈ 10 % slack). What the snapshots show afterwards, 12 % survivors spread over every
-   peak block, is the lifetime problem (H5); a placement test needs a storm with a
-   peak well under one region.
+   peak block, is the lifetime problem (H5). With the storm capped to half a region
+   (`cap` arms) both v7.3 and the steering kernel end at boot + 1 region, even after
+   mixing the free lists: v7.3's largest-buddy pick is pfn-ordered after boot and packs
+   by accident. Within-region packing (R3: exact per-block free counts, best-fit refill
+   of non-movable buddies) is the part that measurably helps: 15–20 % fewer blocks with
+   residue on the full 3 GiB guest (0.467 vs 0.544/0.603 end `U_po`, THP probe 100 % in
+   every run), 6 % on the 8 GiB guest.
 
 ## Where each piece lives
 

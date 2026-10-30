@@ -1,9 +1,11 @@
 # 07 — Region steering prototype on v7.3 (`steer-oct2026`)
 
-Date: 2026-10-29. Kernel: v7.3 + two patches
-(`experiments/quick-suite/kernels/steer-oct2026/`, branch `steer-oct2026` of `repos/linux`).
-Suite: `experiments/quick-suite/` arms `steer` (8 GiB guest) and `steer-3g` (3 GiB guest),
-three fresh boots each, compared with the arms of `06-quick-suite-results.md`.
+Date: 2026-10-29/30. Kernel: v7.3 + three patches
+(`experiments/quick-suite/kernels/steer-oct2026/`, branch `steer-oct2026` of `repos/linux`):
+region steering (patches 1–2, §1) and within-region packing, "R3" (patch 3, §3).
+Suite: `experiments/quick-suite/` arms `steer` / `steer-3g` (steering), `steerpack` /
+`steerpack-3g` (steering + R3), `basecap` / `steercap` / `steerpackcap` (memcg-capped storm,
+§4), three fresh boots each, compared with the arms of `06-quick-suite-results.md`.
 
 ## 1. What was built
 
@@ -179,6 +181,112 @@ pages) is therefore the peak content plus ≈ 10 %, not an amplification of it.
   address; the suite now has `guest/storm_probe.sh` to measure peaks directly.
 
 
+## 3b. Within-region packing (R3): `steerpack`, `steerpack-3g`
+
+### What was added (patch 3)
+
+The proposal's R3 says that non-movable content should fill the blocks it already
+occupies before touching fresh ones. v7.3 has no per-block occupancy, so the patch adds
+`zone->block_free[]`, the exact number of free pages per pageblock, maintained in
+`__add_to_free_list` / `__del_page_from_free_list` under `zone->lock` (verified: the sum
+over non-movable blocks equals pagetypeinfo's free count to the page). With
+`vm.steer_nonmovable` bit 2 set:
+
+* `__rmqueue_smallest` for a non-movable migratetype takes, among the first
+  `vm.steer_pack_scan` (16) entries of the typed free list at the smallest usable order,
+  the buddy that lies in the *fullest* block (best fit), instead of the list head. This
+  governs every pcp refill and buddy allocation of Unmovable/Reclaimable pages.
+* the steered claim prefers, within the chosen region tier, the fullest block that is
+  still claimable (≥ half free).
+* `/sys/kernel/debug/steer` reports a fullness histogram of non-movable-labelled blocks
+  (full / partly free / empty), which `summarize.py` carries into the tables.
+
+### Result
+
+Medians of three runs; per-run values in brackets where they decide the case.
+
+| | `base-v2` | `steer` | `steerpack` |
+|---|---|---|---|
+| **8 GiB:** blocks with non-movable residue, `U_po` after storm → end | 0.164 → 0.164 (0.161–0.168) | 0.175 → 0.162 (0.161–0.169) | 0.164 → **0.154** (0.151–0.157) |
+| `U_2M` end / scatter / `A_2M` after perfect compaction | 0.240 / 3.0 / 0.760 | 0.237 / 3.0 / 0.762 | 0.210 / 2.6 / 0.790 |
+| tainted regions (content) / claims into tainted regions | 7 / — | 7 / 1029 | 7 / 1025 |
+| non-movable-labelled blocks full / partly free / empty after storm → end | — | — | 106 / 595 / 1350 → 76 / 553 / 118 |
+| THP probe end | 1.000 / 75 µs | 1.000 / 78 µs | 1.000 / 76 µs |
+
+| | `base-3g` | `steer-3g` | `steerpack-3g` |
+|---|---|---|---|
+| **3 GiB:** `U_po` after storm → end | 0.600 → 0.603 (0.555–0.620) | 0.564 → 0.544 (0.523–0.635) | 0.497 → **0.467** (0.467–0.482) |
+| `U_2M` end / scatter / `A_2M` after perfect compaction | 0.630 / 4.6 / 0.370 | 0.589 / 4.4 / 0.411 | 0.516 / 3.9 / 0.484 |
+| p1 steals by non-movable requests into tainted regions (per run) | — | 290 / 1341 / 10317 | 0 / 518 / 251 |
+| Movable-labelled blocks with non-movable pages after storm / end † | 25 / 677 | 0 / 547 | 3 / 458 |
+| THP probe end: success (per run) / p99 | 0.984 (1.000, 0.984, 0.928) / 589 µs | 1.000 (1.000, 1.000, 0.887) / 79 µs | **1.000 (1.000, 1.000, 1.000)** / 75 µs |
+| `thp_fault_fallback` / compact_daemon_wake / direct reclaim pages (whole run) | 62 / 462 / 42 k | 29 / 443 / 38 k | 3 / 387 / 39 k |
+
+† allocation-gfp count including compaction-migrated page cache (`06` §3.7).
+
+Best fit does what the free-list head does not: it keeps non-movable refills inside the
+blocks that already hold non-movable content. On the 3 GiB guest, where the storm's
+pool is refilled from thousands of partly used blocks, that is worth 15–20 % fewer
+blocks with residue at the end (0.467 against 0.544 and 0.603, no overlap between the
+three-run ranges), a THP probe that reaches 100 % in every run, and 5–40× fewer
+single-page steals during the storm because the typed pool is less fragmented. On the
+8 GiB guest the storm consumes whole fresh blocks and leaves little to pack, so the gain
+is the 6 % that the per-run ranges still separate (0.151–0.157 against 0.161–0.169).
+Neither guest changes its region count — the peak decides that — and the 1 GiB probe
+stays at 1 of 3 and 0 of 1.
+
+## 3c. The placement test with a capped storm: `basecap`, `steercap`, `steerpackcap`
+
+Arm token `cap` runs the phase-1 storm inside a memory cgroup with `memory.max = 512M`;
+the shrinkers then hold the dentry/inode cache at ≈ 110–135 k pages (0.45 of a region;
+`memory.events max` fires 15–16 k times, no OOM). Everything else is unchanged. This is
+the regime in which placement *can* matter: the storm's content fits in one region, so
+the bound says boot taint + 1.
+
+| medians of three runs | `basecap` (v7.3) | `steercap` | `steerpackcap` |
+|---|---|---|---|
+| 1 GiB regions with non-movable content (kpageflags): boot → after storm → end | 4 → 5 → 5 | 4 → 5 → 5 (one run 7 at end) | 4 → 5 → 5 |
+| regions with allocated non-movable pages (page_owner): after storm → end | 3 → 4 † | 3 → 3 | 3 → 3 |
+| label-tainted regions (steer counters) / non-movable blocks per region after storm | — | 4 of 8 / `37 0 48 0 292 0 0 234` | 4 of 8 / `37 0 48 0 294 0 0 234` |
+| claims into tainted / fresh regions | — | 262 / 1 | 265 / 1 |
+| blocks labelled Unmovable / Reclaimable after storm | 172 / 272 | 174 / 268 | 174 / 270 |
+| `U_po` end (per run) | 0.117 (0.116–0.117) | 0.112 (0.109–0.112) | 0.109 (0.107–0.109) |
+| THP probe end; hugetlb 1 GiB got / asked at end | 1.000 / 73 µs; **3 / 3** | 1.000 / 77 µs; 3 / 3 | 1.000 / 76 µs; 3 / 3 |
+
+† the fourth region appears only after the explicit compaction and is the
+compaction-migrated page cache of `06` §3.7, not pinned content.
+
+Steering does exactly what the bound asks — one fresh region (region 5, 292 blocks) and
+nothing else touched, 262 of 263 claims into tainted regions — and **base reaches the
+same count**. The reason is visible once the regions are listed: on v7.3 a claim takes
+the largest free buddy, i.e. the head of the order-10 Movable list, and after boot that
+list is in pfn order from the bottom of the zone (`FPI_TO_TAIL`), so base's claims are
+contiguous at the bottom (`ZONE_NORMAL`'s first region, which early boot allocations
+had already tainted) while steering's are contiguous at the top (the region that the
+vmemmap taints). Both are "boot + 1".
+
+To rule out the fresh-boot artefact the protocol was repeated by hand on both kernels
+with the free lists mixed first — 90 s of anonymous allocate/free cycles over 4.2 GiB,
+fork churn and a page-cache fill followed by `drop_caches` — then the same capped storm
+(`guest/region_taint.py` reports per-region taint on any kernel):
+
+| after mix → after capped storm | `base` | `steer` |
+|---|---|---|
+| regions with page_owner non-movable pages | 3 → 3 (regions 3, 4, 5) | 2 → 3 (regions 3, 7, 8) |
+| non-movable blocks in the storm's regions after the storm | region 4: 375, region 5: 74 | region 8: 428 (512 labelled, full), region 7: 13 |
+| regions with content taint (kpageflags, includes pcp-held pages) | 5 | 5 (region 4 holds 2.6 k pcp pages and no allocated non-movable page) |
+
+Still a tie at boot + 1: the mix did not scramble the order-10 list enough to move
+base's claims away from the bottom. What steering buys here is therefore not a smaller
+count but a *guarantee* — the choice follows the taint state rather than the accident of
+list order — and the use of the region boot had already spent (region 8, which base
+never touches). Whether list order stays benign over hours of churn is the aging-run
+question of `05-experiments.md`; the quick suite cannot answer it.
+
+The capped storm also shows what the uncapped one hides: with a 0.45-region peak the
+1 GiB probe gets all three pages at the end in every arm (1 of 3 after the uncapped
+storm), and `U_po` ends at 0.11–0.12 instead of 0.16.
+
 ## 4. Limitations and next steps
 
 * The policy is label-driven. Blocks polluted by steals keep a Movable label, so a
@@ -188,12 +296,18 @@ pages) is therefore the peak content plus ≈ 10 %, not an amplification of it.
   is what Weiner's pcp-ownership and van Riel's superpageblock series add.
 * The scan is bounded and only samples the list; after enough churn the two ends are
   no longer representative. A per-region free-buddy index would make the pick exact.
-* No evacuation and no movable-side steering, hence no R3/R5 (see `04` §3.4): the
-  prototype can only pack what falls back, it cannot shrink taint afterwards — and
-  after this storm, shrinking is the only thing that would help.
+* No evacuation and no movable-side steering, hence no R5 and only the allocation
+  side of R3 (see `04` §3.4): the prototype packs what is allocated, it cannot shrink
+  taint afterwards — and after this storm, shrinking is the only thing that would
+  change the region count.
 * The hook surface of `04` §4 is not wired: the policy is a fixed function. The
   `struct_ops` version is the next implementation step once the placement effect is
-  established.
+  established — and on this suite it is not: placement ties with v7.3 at boot + 1 in the
+  capped storm and at the peak bound in the uncapped one. The measurable gains so far
+  come from R3 (best-fit refill), not from region choice.
+* The next discriminating experiment is the aging run (`05-experiments.md` suite 2):
+  hours of mixed churn so that free-list order no longer tracks pfn order, then repeated
+  capped storms; `guest/region_taint.py` and `guest/storm_probe.sh` are the probes.
 
 ## 5. Reproduce
 
