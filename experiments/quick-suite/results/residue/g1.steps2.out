@@ -1,0 +1,8 @@
+[steps 16:53:16 g1] mode=root2
+[steps 16:53:16 g1] step s9-slabshrink: for f in /sys/kernel/slab/*/shrink; do echo 1 > $f 2>/dev/null; done; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:23 g1] step s10-fsfreeze: fsfreeze -f / && fsfreeze -u /; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:30 g1] step s11-compact: echo 1 > /proc/sys/vm/compact_memory
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:37 g1] done

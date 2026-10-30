@@ -1,0 +1,14 @@
+[steps 17:03:55 g2] mode=disk2
+[steps 17:03:55 g2] step s1-churned: true
+regions with content taint: 8 ; with page_owner non-movable pages: 6 ; of 8
+[steps 17:04:03 g2] step s2-drop3: sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 17:04:11 g2] step s3-umount: umount /mnt/churn
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 17:04:19 g2] step s4-drop3b: sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 17:04:27 g2] step s5-remount: mount /dev/vdb /mnt/churn; sleep 2; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 17:04:37 g2] step s6-compact: echo 1 > /proc/sys/vm/compact_memory
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 17:04:46 g2] done

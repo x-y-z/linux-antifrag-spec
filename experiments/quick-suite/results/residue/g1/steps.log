@@ -1,0 +1,27 @@
+[steps 16:45:14 g1] mode=root
+[steps 16:45:14 g1] step s1-churned: true
+regions with content taint: 8 ; with page_owner non-movable pages: 6 ; of 8
+[steps 16:45:20 g1] step s2-drop1: sync; echo 1 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:45:27 g1] step s3-drop2: echo 2 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:45:34 g1] step s4-drop3: sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:45:41 g1] step s5-idle6m: sleep 360; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:51:48 g1] new user processes since boot: 0 (newprocs.txt)
+[steps 16:51:48 g1] step s6-killnew: for p in $(bash /mnt/host/guest/residue_probe.sh newprocs /mnt/host/results/residue/g1 s0-boot | awk '{print $1}'); do kill -9 $p 2>/dev/null; done; sleep 2; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:51:57 g1] step s7-pressure: a=$(awk '/MemAvailable/{print int($2/1024)-200}' /proc/meminfo); stress-ng --vm 1 --vm-bytes ${a}M --vm-keep -t 40 -q; sleep 2; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 8 ; with page_owner non-movable pages: 6 ; of 8
+[steps 16:52:46 g1] step s8-compact: echo 1 > /proc/sys/vm/compact_memory
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:52:53 g1] done
+[steps 16:53:16 g1] mode=root2
+[steps 16:53:16 g1] step s9-slabshrink: for f in /sys/kernel/slab/*/shrink; do echo 1 > $f 2>/dev/null; done; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:23 g1] step s10-fsfreeze: fsfreeze -f / && fsfreeze -u /; sync; echo 3 > /proc/sys/vm/drop_caches
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:30 g1] step s11-compact: echo 1 > /proc/sys/vm/compact_memory
+regions with content taint: 7 ; with page_owner non-movable pages: 6 ; of 7
+[steps 16:53:37 g1] done

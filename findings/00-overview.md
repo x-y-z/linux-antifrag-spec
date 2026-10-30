@@ -105,6 +105,7 @@
 | Region-steering prototype of the proposal's placement rule on v7.3 (`steer`, `steer-3g` arms) | `experiments/quick-suite/kernels/steer-oct2026/` | `Proposal.canonical` (docstring) | `07-steering-prototype.md` |
 | Aging run: 3 h churn before the capped storm (`age` token; `baseagecap`, `steeragecap`, `steerpackagecap`), per-region taint and claim attribution | `experiments/quick-suite/` (`guest/region_taint.py`, `host/taint_table.py`, `host/age_series.py`) | — | `08-aging-run.md`, `08-aging-run-tables.md` |
 | The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation) and movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉) | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
+| Churn residue: what the ≈ 70 blocks of aging residue are (slab pages pinned by live objects, vmalloc bookkeeping), why no userspace knob removes them, and why only placement (not site segregation) can recover regions | `experiments/quick-suite/` (`guest/residue_probe.sh`, `host/residue_{run,steps,classify,table,sixruns}.{sh,py}`, `results/residue/`) | — | `09-churn-residue.md` |
 
 ## Proof status
 
