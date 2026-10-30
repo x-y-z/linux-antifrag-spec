@@ -113,6 +113,18 @@ passing admissible candidates to the hook and ignoring out-of-range answers. Hoo
 cannot cause unbounded taint; they can only trade *which* regions are tainted and
 *when* a request fails.
 
+**What the kernel owes the theorem (added 2026-10-30, `10-model-gaps.md`).** The candidate
+list `cands[]` of `pick_tainted` must be *complete* for "exists a tainted region with a free
+buddy of the requested order" (`ModelGaps.Sampled.Complete`); a bounded sample of a free
+list is only sound, and with it the provable bound degrades to
+tainted ≤ boot + ⌈peak/K⌉ + misses (`taint_bound_misses`), which the aging run exhausted
+in its first three seconds. A per-region index of free buddies meets the obligation
+(`indexOracle_exact`; `steer-oct2026` patch 4). And K is the capacity *reserved* for
+non-movable content: without the movable-side rule R5 one movable page can fill the only
+tainted region and force a fresh open even with an exact candidate list
+(`MovableSide.movable_bound_fails`); with a reserve of `r` slots per tainted region the
+bound is tainted ≤ boot + ⌈peak/r⌉ (`taint_bound_reserve`).
+
 ## 5. What the bound does and does not say
 
 * `K` is the usable non-movable capacity of a tainted region. If movable pages are
@@ -156,6 +168,9 @@ proposal answers the review thread rather than restating the patch.
 2. Extend the bin model with movable content inside tainted regions and an
    evacuation step, to make K dynamic and bound it from below; model the
    block-granularity version to state the reviewers' scenario as a theorem.
+   *Partly done 2026-10-30:* movable content and the R5 reserve are in
+   `ModelGaps.MovableSide` (`10-model-gaps.md` §3); the evacuation step and the
+   block-granularity version remain.
 3. Model pcp ownership together with partly-used block conversion (research
    report §D.14: PCPBuddy pages merging under a stale list index after a
    HIGHATOMIC/isolation/October-style conversion).

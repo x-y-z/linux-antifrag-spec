@@ -76,6 +76,21 @@
    free-buddy index is needed), and K in ⌈peak/K⌉ is the *free* capacity of a tainted
    region, which movable allocations consume unless R5 keeps them out — in the memory-full
    pilot no placement exists at all. R3 packing changes nothing on the aged 8 GiB guest.
+8. **Both aging-run gaps are now theorems and counter-models (`ModelGaps.lean`, findings/10).**
+   A policy acting on a *sampled* observation keeps only
+   tainted ≤ boot + ⌈peak/K⌉ + misses (`Sampled.taint_bound_misses`, a miss = an allocation
+   at which the sample hid a tainted region with room); a two-region counter-model with one
+   hidden state exceeds the exact bound and meets the weakened one with equality
+   (`sampled_bound_fails`, `sampled_one_miss`); with a complete observation the sampled
+   contract is `Admissible` and the exact bound returns (`sampledAdmissible_iff_admissible`,
+   `taint_bound_exact`). The refinement obligation is `Complete`: a per-region index of free
+   buddies meets it (`indexOracle_exact`, now kernel patch 4 of `steer-oct2026`), a bounded
+   list sample is only `Sound`. With movable allocations in the model, one movable page can
+   fill the only tainted region and force a fresh open under an exact oracle
+   (`MovableSide.movable_bound_fails`); R5 as a reserve of `r` slots per tainted region
+   (`Rules.reserve r`, `r = K` = no movable page in a tainted region) restores
+   tainted ≤ boot + ⌈peak/r⌉ (`taint_bound_reserve`): K in the original bound was always the
+   capacity *reserved* for non-movable content.
 
 ## Where each piece lives
 
@@ -89,6 +104,7 @@
 | Quick suite measurements on v7.3 (8 GiB and 3 GiB guests, base vs `defrag_mode`, plus the type-follows-content RFC kernel) | `experiments/quick-suite/` (`kernels/tfc-oct2026/`) | — | `06-quick-suite-results.md` |
 | Region-steering prototype of the proposal's placement rule on v7.3 (`steer`, `steer-3g` arms) | `experiments/quick-suite/kernels/steer-oct2026/` | `Proposal.canonical` (docstring) | `07-steering-prototype.md` |
 | Aging run: 3 h churn before the capped storm (`age` token; `baseagecap`, `steeragecap`, `steerpackagecap`), per-region taint and claim attribution | `experiments/quick-suite/` (`guest/region_taint.py`, `host/taint_table.py`, `host/age_series.py`) | — | `08-aging-run.md`, `08-aging-run-tables.md` |
+| The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation) and movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉) | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
 
 ## Proof status
 
@@ -107,7 +123,20 @@ under the October 2026 rules); `PcpOwnership.owned_block_label_stable`;
 `total_of_all_full`, `inv_init`, `total_update`, `tainted_update_*`, `inv_step`,
 `inv_steps`, **`taint_bound`**, `gigaCapable_bound`, **`base_can_scatter`**;
 `Proposal.pstep_sub_step`, `psteps_sub_steps`, **`taint_bound_policy`**,
-`admissible_choice`, `refuse_admissible`, `canonical_admissible`.
+`admissible_choice`, `refuse_admissible`, `canonical_admissible`;
+`ModelGaps.le_add_ceil`, `nrTainted_mul_le_total`;
+`ModelGaps.Sampled.indexOracle_exact`, `sampleOracle_sound`, `obsTaintedHasSpace_iff`,
+**`sampledAdmissible_iff_admissible`**, `ostep_pstep`, `trace_psteps`, `missInv_mono`,
+`missInv_step`, `missInv_trace`, **`taint_bound_misses`** (tainted ≤ boot + ⌈peak/K⌉ + misses),
+`missCost_exact`, `trace_exact_zero`, **`taint_bound_exact`**, `taint_bound_exact_init`,
+`sampledCanonical_admissible`, `hideOnce_sound`, `πhide_sampledAdmissible`, `trace_s2`,
+`misses_s2`, **`sampled_bound_fails`** (two-region counter-model), `sampled_one_miss`
+(the weakened bound is tight);
+`ModelGaps.MovableSide.reserve_K_mov`, `reserve_K_openFresh`, `msteps_m3`,
+**`movable_bound_fails`** (one movable page forces a fresh open under an exact oracle),
+`movable_step_violates_reserve`, `reserveInv_step`, `reserveInv_steps`,
+**`taint_bound_reserve`** (tainted ≤ boot + ⌈peak/r⌉ under R5 with reserve `r`),
+`minit_bounded`, `taint_bound_reserve_init`.
 
 Also proved (module `LinuxHygiene`): **`hygiene_invariant`** — freelist hygiene is
 preserved by every `Linux.Step`, including the merge loop of `__free_one_page`
@@ -121,6 +150,12 @@ can reach for this (see `01-linux-v7.3-model.md` §5).
 
 Open (`TODO(proof)`): none. Every `sorry` left in the project is a `PAPER` theorem
 imported from the literature (`FarachColton.lean`).
+
+Stated in prose, not yet in Lean (`10-model-gaps.md` §4): the combined bound
+tainted ≤ boot + ⌈peak/r⌉ + misses (sampled oracle *and* movable content; the two
+invariants compose mechanically); the R5 variant "movable stays out of tainted regions
+*while a clean region has room*" (needs movable demand as a parameter); an evacuation step
+that restores the reserve; the block-granularity and pcp models (04 §8 items 2–3).
 
 Imported from papers (`PAPER`, stated with `sorry` by design):
 `PMA.pma_amortized_moves`, `ContiguousObjects.classsort_O1_moves`,
