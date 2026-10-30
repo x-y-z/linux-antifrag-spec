@@ -103,8 +103,10 @@ for arm in arms:
             for line in parts[1].splitlines():
                 w = line.split()
                 if not w: continue
-                if w[0] in ('claim_tainted', 'claim_fresh', 'steal_tainted', 'steal_fresh', 'steal_refused'): d[w[0]] = int(w[1])
+                if w[0] in ('claim_tainted', 'claim_fresh', 'steal_tainted', 'steal_fresh', 'steal_refused',
+                            'claim_fresh_forced', 'claim_deferred', 'walk_miss', 'walk_steps', 'picks'): d[w[0]] = int(w[1])   # the last five: patch 4 (region index)
                 elif w[0] == 'zone' and 'nm_blocks:' in w: regions += [int(x) for x in w[w.index('nm_blocks:') + 1:]]
+                elif w[0] == 'zone' and 'index_check' in w: d['index_check'] = (d.get('index_check', '') + ' ' + w[1] + ':' + w[w.index('index_check') + 1]).strip()
                 elif w[0] == 'zone' and 'nm_fill:' in w:
                     h = dict(x.split(':') for x in w[w.index('nm_fill:') + 1:])
                     d['nm_full'] = d.get('nm_full', 0) + int(h['0']); d['nm_empty'] = d.get('nm_empty', 0) + int(h['512'])
@@ -125,6 +127,17 @@ for arm in arms:
                 *[fmt(med([d.get(k, 0) for d in ds]), 0) for k in ['claim_tainted', 'claim_fresh', 'steal_tainted', 'steal_fresh', 'steal_refused']],
                 *[(fmt(med([d[k] for d in ds]), 0) if all(k in d for d in ds) else '—') for k in ['nm_full', 'nm_partial', 'nm_empty']],
                 ' '.join(map(str, ds[0]['nm_blocks']))))
+        if any('picks' in d for d in (steer_info(r, 'p5-before') for r in runs) if d):
+            out.append('')
+            out.append('| phase | fresh claims forced by an empty index (cumulative) | claims deferred to a lower order | steered picks | free-list walk: misses / mean steps | index check (first run) |')
+            out.append('|---|---|---|---|---|---|')
+            for tag in TAGS:
+                ds = [d for d in (steer_info(r, tag) for r in runs) if d and 'picks' in d]
+                if not ds: continue
+                out.append('| %s | %s | %s | %s | %s / %s | %s |' % (
+                    tag, fmt(med([d.get('claim_fresh_forced', 0) for d in ds]), 0), fmt(med([d.get('claim_deferred', 0) for d in ds]), 0),
+                    fmt(med([d['picks'] for d in ds]), 0), fmt(med([d.get('walk_miss', 0) for d in ds]), 0),
+                    fmt(med([d.get('walk_steps', 0) / max(1, d['picks'] - d.get('claim_deferred', 0)) for d in ds]), 1), ds[0].get('index_check', '—')))
     out.append('')
     out.append('| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |')
     out.append('|---|---|---|---|---|---|---|---|')

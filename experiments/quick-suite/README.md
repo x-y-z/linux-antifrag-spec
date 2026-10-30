@@ -9,7 +9,11 @@ The `steer` kernel is the region-steering prototype of `findings/04` §3.2 (bran
 /raid/ziy/src/linux-steer, build /raid/ziy/build/linux-steer; patches in `kernels/steer-oct2026/`): non-movable
 fallbacks are steered into the 1 GiB region that already holds the most non-movable blocks (`vm.steer_nonmovable`,
 `/sys/kernel/debug/steer`); the `nosteal` arm token sets bit 2 (no non-movable steal from Movable blocks); `pack` sets bit 4
-(R3 best-fit refill). `findings/07`. The `cap` token runs the phase-1 storm in a 512 MB memcg; the `age` token inserts a
+(R3 best-fit refill). `findings/07`. Patch 4 (`findings/09`) replaces the sampled pick by an exact per-region, per-migratetype,
+per-order index of free buddies (`zone->steer_free`; debugfs lines `zone <z> region <r> <mt> free_buddies: <counts by order>` and
+`zone <z> index_check ok|MISMATCH ...`, plus the counters `claim_fresh_forced`, `claim_deferred`, `walk_miss`, `walk_steps`, `picks`;
+`vm.steer_scan` is now the cap on the free-list walk, default 4096). Arms of the patch-4 kernel use the stem `steer4`
+(`/raid/ziy/build/linux-steer4` is a symlink to the `linux-steer` build), so that `results/steeragecap/` keeps the patch-1–3 runs of `findings/08`. The `cap` token runs the phase-1 storm in a 512 MB memcg; the `age` token inserts a
 "phase A" of mixed churn (default `AGE_T=10800` s: anon alloc/free cycles of varying size, fork/pthread + compile loop, file-tree
 slab churn, page-cache fill + `drop_caches`, a taint sample every `AGE_SAMPLE=900` s into `age/`) before phase 1, so that the
 free lists no longer sit in pfn order when the storm starts (`findings/08`; set `MAXT` accordingly, e.g. 16200).
