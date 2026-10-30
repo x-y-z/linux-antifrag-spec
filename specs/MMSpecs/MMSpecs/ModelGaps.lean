@@ -43,9 +43,20 @@ as `Rules.reserve r` — a tainted region keeps `r` of its `K` slots for non-mov
 content, and a clean region is opened only with `r` slots free; `r = K` is "no
 movable page in a tainted region" (`reserve_K_mov`, `reserve_K_openFresh`) — the
 invariant it preserves (`ReserveInv`, `reserveInv_step`) and the bound restated
-under it, `tainted ≤ boot + ⌈peak/r⌉` (`taint_bound_reserve`).  The two sections
-compose (same invariant shape); the combined statement is listed as open in
-`findings/00-overview.md`.
+under it, `tainted ≤ boot + ⌈peak/r⌉` (`taint_bound_reserve`), with an evacuation step
+(`MStep.evacuate`) that keeps the invariant.
+
+§3 (`Combined`): both gaps at once.  A general step relation over the movable
+model with a sampled oracle, a policy and movable-side rules `R`, tagged with
+misses and *breaches* (regions whose movable content crossed the reserve line),
+and the one theorem the others are instances of,
+`tainted ≤ boot + ⌈peak/r⌉ + misses + breaches` (`taint_bound_general`):
+under `Rules.reserve` breaches are 0 (`taint_bound_reserve_sampled`, the
+composed bound; `taint_bound_reserve_policy` with an exact index), under the
+"while a clean region has room" variant `Rules.escape` the breach term stays and
+is tight (`taint_bound_escape`, `escape_bound_fails`), and a breach needs every
+clean region full, i.e. live movable content ≥ (regions − tainted)·K
+(`escape_breach_clean_full`, `clean_full_movable_demand`).
 -/
 import MMSpecs.Proposal
 
@@ -480,6 +491,8 @@ def freeIn (i : Fin cfg.nrSpb) : Nat := cfg.K - (s.live i + s.mov i)
 /-- Some tainted region has free capacity (what an exact oracle reports). -/
 def taintedHasSpace : Prop := ∃ j, 0 < s.live j ∧ s.live j + s.mov j < cfg.K
 
+instance : Decidable s.taintedHasSpace := by unfold taintedHasSpace; infer_instance
+
 structure Bounded : Prop where
   le_K : ∀ i, s.live i + s.mov i ≤ cfg.K
   total_le_peak : s.total ≤ s.peak
@@ -493,20 +506,47 @@ structure Rules (cfg : Config) where
   openFresh : MState cfg → Fin cfg.nrSpb → Prop
 
 /-- No movable-side rule: v7.3 and the prototype (`findings/08` §3.5). -/
-def Rules.none : Rules cfg := ⟨fun _ _ => True, fun _ _ => True⟩
+abbrev Rules.none : Rules cfg := ⟨fun _ _ => True, fun _ _ => True⟩
 
 /-- **R5 with a reserve of `r`** (`findings/04` §2 R5, §3.3–3.4): a movable page
 may enter a tainted region only if `r` slots stay free after it; a clean region
 is opened for non-movable content only if it has `r` slots free.  Movable pages
 go anywhere in clean regions.  `r = K` is the strong form — no movable page in a
-tainted region, open only empty regions (`reserve_K_mov`, `reserve_K_openFresh`). -/
-def Rules.reserve (r : Nat) : Rules cfg :=
+tainted region, open only empty regions (`reserve_K_mov`, `reserve_K_openFresh`).
+
+**What the kernel must enforce for `vm.steer_reserve = r`** (`Combined.taint_bound_general`
+and its corollaries): (i) a movable allocation (or an evacuation target, or a compaction
+migration target) may not take a tainted region below `r` free slots — in the model a
+movable page enters tainted `i` only if `live i + mov i + 1 + r ≤ K`; (ii) the fresh rule
+may open a clean region only if it has at least `r` free slots (`mov i + r ≤ K`), otherwise
+the newly tainted region starts below its reserve and counts as a breach; (iii) non-movable
+allocations may use the reserve (they are what it is for).  The guaranteed count is then
+boot + ⌈peak/r⌉, so `r` is the unit of the bound: `r = K/2` buys twice as many tainted
+regions for the same peak as `r = K`.  `Rules.escape` below is the "while a clean region
+has room" relaxation of (i). -/
+abbrev Rules.reserve (r : Nat) : Rules cfg :=
   ⟨fun s i => s.live i = 0 ∨ s.live i + s.mov i + 1 + r ≤ cfg.K,
+   fun s i => s.mov i + r ≤ cfg.K⟩
+
+/-- **R5 with an escape clause** (`findings/04` §3.3: "keep movable allocations out of
+tainted regions *while a clean region has room*"): the reserve rule, except that when
+every clean region is full a movable page may enter a tainted region anyway.  The fresh
+rule is unchanged.  Each such entry that crosses the reserve line is a *breach*
+(`Combined.movBreach`), and the bound degrades by one region per breached region
+(`Combined.taint_bound_general`, `Combined.escape_bound_fails`); a breach is possible
+only when the live movable content is at least `(regions − tainted) · K`
+(`Combined.escape_breach_clean_full`, `Combined.clean_full_movable_demand`). -/
+abbrev Rules.escape (r : Nat) : Rules cfg :=
+  ⟨fun s i => s.live i = 0 ∨ s.live i + s.mov i + 1 + r ≤ cfg.K ∨
+      (∀ j, s.live j = 0 → cfg.K ≤ s.mov j),
    fun s i => s.mov i + r ≤ cfg.K⟩
 
 /-- Steps.  Non-movable placement is the steering discipline under an *exact*
 oracle (`allocFresh` requires that no tainted region has room); movable
-allocation and free change `mov` only, subject to `R.mov`. -/
+allocation and free change `mov` only, subject to `R.mov`; `evacuate` is the
+background worker of `findings/04` §3.4 moving one movable page out of a tainted
+region into a clean region with room (it never needs `R.mov`: movable content may
+go anywhere in a clean region). -/
 inductive MStep (R : Rules cfg) : MState cfg → MState cfg → Prop
   | allocTainted (s : MState cfg) (i : Fin cfg.nrSpb) :
       0 < s.live i → s.live i + s.mov i < cfg.K →
@@ -524,6 +564,10 @@ inductive MStep (R : Rules cfg) : MState cfg → MState cfg → Prop
   | freeMov (s : MState cfg) (i : Fin cfg.nrSpb) :
       0 < s.mov i →
       MStep R s ⟨s.live, Function.update s.mov i (s.mov i - 1), s.peak⟩
+  | evacuate (s : MState cfg) (i j : Fin cfg.nrSpb) :
+      0 < s.live i → 0 < s.mov i → s.live j = 0 → s.mov j < cfg.K →
+      MStep R s ⟨s.live, Function.update (Function.update s.mov i (s.mov i - 1)) j (s.mov j + 1),
+        s.peak⟩
 
 inductive MSteps (R : Rules cfg) : MState cfg → MState cfg → Prop
   | refl (s : MState cfg) : MSteps R s s
@@ -533,7 +577,7 @@ def minit (cfg : Config) : MState cfg := ⟨fun _ => 0, fun _ => 0, 0⟩
 
 theorem reserve_K_mov (s : MState cfg) (i : Fin cfg.nrSpb) :
     (Rules.reserve cfg.K).mov s i ↔ s.live i = 0 := by
-  simp only [Rules.reserve]
+  simp only
   constructor
   · rintro (h | h)
     · exact h
@@ -542,7 +586,7 @@ theorem reserve_K_mov (s : MState cfg) (i : Fin cfg.nrSpb) :
 
 theorem reserve_K_openFresh (s : MState cfg) (i : Fin cfg.nrSpb) :
     (Rules.reserve cfg.K).openFresh s i ↔ s.mov i = 0 := by
-  simp only [Rules.reserve]; omega
+  simp only; omega
 
 /-! ### (a) Counter-model: one movable page fills the only tainted region -/
 
@@ -578,7 +622,7 @@ theorem movable_bound_fails :
 /-- The movable step of that trace is what every reserve `r ≥ 1` forbids. -/
 theorem movable_step_violates_reserve (r : Nat) (hr : 1 ≤ r) :
     ¬ (Rules.reserve (cfg := cfg2) r).mov m1 0 := by
-  simp [Rules.reserve, m1, minit]
+  simp [m1, minit]
   omega
 
 /-! ### (b) The invariant R5 preserves and the bound under it -/
@@ -693,6 +737,22 @@ theorem reserveInv_step {r b : Nat} {s s' : MState cfg}
     · intro j hj; by_cases hji : j = i
       · subst hji; simp only [Function.update_self]; have := hres j hj; omega
       · simp only [Function.update_of_ne hji]; exact hres j hj
+  | evacuate i j hi hmi hj hmj =>
+    refine ⟨⟨?_, htp⟩, ?_, hinv⟩
+    · intro l; by_cases hlj : l = j
+      · subst hlj; simp only [Function.update_self]; omega
+      · simp only [Function.update_of_ne hlj]
+        by_cases hli : l = i
+        · subst hli; simp only [Function.update_self]; have := hK l; omega
+        · simp only [Function.update_of_ne hli]; exact hK l
+    · intro l hl
+      have hl' : 0 < s.live l := hl
+      by_cases hlj : l = j
+      · subst hlj; omega
+      · simp only [Function.update_of_ne hlj]
+        by_cases hli : l = i
+        · subst hli; simp only [Function.update_self]; have := hres l hl'; omega
+        · simp only [Function.update_of_ne hli]; exact hres l hl'
 
 theorem reserveInv_steps {r b : Nat} {s₀ s : MState cfg}
     (hi : ReserveInv r b s₀) (hs : MSteps (Rules.reserve r) s₀ s) : ReserveInv r b s := by
@@ -705,7 +765,10 @@ from any start state satisfying the invariant (boot taint included),
 tainted ≤ boot + ⌈peak/r⌉.  With `r = K` this is the original bound; `K` in
 `BinModel.taint_bound` was always the capacity *reserved for non-movable content*,
 which without a movable-side rule is whatever the page cache and anon churn leave
-(`findings/08` §3.5). -/
+(`findings/08` §3.5).  Evacuation (`MStep.evacuate`) is covered: it keeps the invariant,
+so the background worker cannot break the bound; it is not *needed* for the bound — its
+job is liveness, keeping a tainted region with room available, which this file does not
+prove. -/
 theorem taint_bound_reserve {r : Nat} (hr : 0 < r) {s₀ s : MState cfg}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
     (hs : MSteps (Rules.reserve r) s₀ s) :
@@ -725,6 +788,534 @@ theorem taint_bound_reserve_init {r : Nat} (hr : 0 < r) {s : MState cfg}
   simpa [MState.nrTainted, MState.proj, State.nrTainted, State.tainted, minit] using this
 
 end MovableSide
+
+/-! ## 3. Both gaps together: a sampled oracle over the movable model, with breaches -/
+
+namespace Combined
+
+open MovableSide
+
+/-- An oracle over the movable model: per region, "a free buddy was seen". -/
+abbrev MOracle (cfg : Config) := MState cfg → Fin cfg.nrSpb → Bool
+/-- A placement policy over the movable model. -/
+abbrev MPolicy (cfg : Config) := MState cfg → Option (Fin cfg.nrSpb)
+
+def MSound (obs : MOracle cfg) : Prop := ∀ s i, obs s i = true → s.live i + s.mov i < cfg.K
+def MComplete (obs : MOracle cfg) : Prop :=
+  ∀ s i, 0 < s.live i → s.live i + s.mov i < cfg.K → obs s i = true
+def MExact (obs : MOracle cfg) : Prop := MSound obs ∧ MComplete obs
+
+/-- The per-region index over the movable model. -/
+def indexOracleM (cfg : Config) : MOracle cfg := fun s i => decide (s.live i + s.mov i < cfg.K)
+
+theorem indexOracleM_exact : MExact (indexOracleM cfg) :=
+  ⟨fun _ _ h => by simpa [indexOracleM] using h,
+   fun _ _ _ h => by simpa [indexOracleM] using h⟩
+
+def obsTaintedHasSpace (obs : MOracle cfg) (s : MState cfg) : Prop :=
+  ∃ j, 0 < s.live j ∧ obs s j = true
+
+instance (obs : MOracle cfg) (s : MState cfg) : Decidable (obsTaintedHasSpace obs s) := by
+  unfold obsTaintedHasSpace; infer_instance
+
+theorem obsTaintedHasSpace_iff {obs : MOracle cfg} (h : MExact obs) (s : MState cfg) :
+    obsTaintedHasSpace obs s ↔ s.taintedHasSpace := by
+  constructor
+  · rintro ⟨j, hj, ho⟩; exact ⟨j, hj, h.1 s j ho⟩
+  · rintro ⟨j, hj, hlt⟩; exact ⟨j, hj, h.2 s j hj hlt⟩
+
+/-- `Sampled.SampledAdmissible` over the movable model. -/
+def MSampledAdmissible (obs : MOracle cfg) (π : MPolicy cfg) : Prop :=
+  ∀ s i, π s = some i →
+    (obsTaintedHasSpace obs s → 0 < s.live i ∧ obs s i = true) ∧
+    (¬ obsTaintedHasSpace obs s → s.live i = 0)
+
+def msampledCanonical (obs : MOracle cfg)
+    (pickSeen pickEmpty : MState cfg → Option (Fin cfg.nrSpb)) : MPolicy cfg :=
+  fun s => if obsTaintedHasSpace obs s then pickSeen s else pickEmpty s
+
+theorem msampledCanonical_admissible (obs : MOracle cfg)
+    (pickSeen pickEmpty : MState cfg → Option (Fin cfg.nrSpb))
+    (hS : ∀ s i, pickSeen s = some i → 0 < s.live i ∧ obs s i = true)
+    (hE : ∀ s i, pickEmpty s = some i → s.live i = 0) :
+    MSampledAdmissible obs (msampledCanonical obs pickSeen pickEmpty) := by
+  intro s i hi
+  unfold msampledCanonical at hi
+  split_ifs at hi with hsp
+  · exact ⟨fun _ => hS s i hi, fun h => absurd hsp h⟩
+  · exact ⟨fun h => absurd h hsp, fun _ => hE s i hi⟩
+
+/-- Oracle miss, as in `Sampled.missCost`. -/
+def missCost (obs : MOracle cfg) (s : MState cfg) : Nat :=
+  if s.taintedHasSpace ∧ ¬ obsTaintedHasSpace obs s then 1 else 0
+
+/-- Tainted regions whose movable content has eaten into the reserve `r`. -/
+def breached (r : Nat) (s : MState cfg) : Finset (Fin cfg.nrSpb) :=
+  Finset.univ.filter (fun i => 0 < s.live i ∧ cfg.K < s.mov i + r)
+
+/-- A movable page entering tainted region `i` *crosses* the reserve line: 1 when the
+region was within its reserve before and is not after.  Later pages into an already
+breached region cost nothing — the count is per region, not per page. -/
+def movBreach (r : Nat) (s : MState cfg) (i : Fin cfg.nrSpb) : Nat :=
+  if 0 < s.live i ∧ s.mov i + r ≤ cfg.K ∧ cfg.K < s.mov i + 1 + r then 1 else 0
+
+/-- Opening a clean region that has fewer than `r` free slots: the new tainted region
+starts breached.  `Rules.reserve` and `Rules.escape` forbid it (`openBreach_zero`). -/
+def openBreach (r : Nat) (s : MState cfg) (i : Fin cfg.nrSpb) : Nat :=
+  if s.live i = 0 ∧ cfg.K < s.mov i + r then 1 else 0
+
+/-- The general step: policy-driven non-movable placement under a sampled oracle,
+movable allocation/free under `R`, evacuation; tagged with (misses, breaches). -/
+inductive GStep (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg) (r : Nat) :
+    MState cfg → MState cfg → Nat → Nat → Prop
+  | alloc (s : MState cfg) (i : Fin cfg.nrSpb) :
+      π s = some i → s.live i + s.mov i < cfg.K → (s.live i = 0 → R.openFresh s i) →
+      GStep R obs π r s ⟨Function.update s.live i (s.live i + 1), s.mov, max s.peak (s.total + 1)⟩
+        (missCost obs s) (openBreach r s i)
+  | freeNM (s : MState cfg) (i : Fin cfg.nrSpb) :
+      0 < s.live i →
+      GStep R obs π r s ⟨Function.update s.live i (s.live i - 1), s.mov, s.peak⟩ 0 0
+  | allocMov (s : MState cfg) (i : Fin cfg.nrSpb) :
+      R.mov s i → s.live i + s.mov i < cfg.K →
+      GStep R obs π r s ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩ 0 (movBreach r s i)
+  | freeMov (s : MState cfg) (i : Fin cfg.nrSpb) :
+      0 < s.mov i →
+      GStep R obs π r s ⟨s.live, Function.update s.mov i (s.mov i - 1), s.peak⟩ 0 0
+  | evacuate (s : MState cfg) (i j : Fin cfg.nrSpb) :
+      0 < s.live i → 0 < s.mov i → s.live j = 0 → s.mov j < cfg.K →
+      GStep R obs π r s
+        ⟨s.live, Function.update (Function.update s.mov i (s.mov i - 1)) j (s.mov j + 1), s.peak⟩
+        0 0
+
+inductive GTrace (R : Rules cfg) (obs : MOracle cfg) (π : MPolicy cfg) (r : Nat) :
+    MState cfg → MState cfg → Nat → Nat → Prop
+  | refl (s : MState cfg) : GTrace R obs π r s s 0 0
+  | tail {s s' s'' : MState cfg} {m k β l : Nat} :
+      GTrace R obs π r s s' m β → GStep R obs π r s' s'' k l →
+      GTrace R obs π r s s'' (m + k) (β + l)
+
+/-- The composed invariant: capacities, at most `β` breached regions, and the peak
+accounts for all but `b + m + β + 1` tainted regions at `r` non-movable pages each. -/
+def GInv (r b m β : Nat) (s : MState cfg) : Prop :=
+  s.Bounded ∧ (breached r s).card ≤ β ∧
+  (s.nrTainted ≤ b + m + β ∨ (s.nrTainted - (b + m + β) - 1) * r + 1 ≤ s.peak)
+
+theorem count_mono {n n' c c' p p' r : Nat} (hn : n' ≤ n) (hc : c ≤ c') (hp : p ≤ p')
+    (h : n ≤ c ∨ (n - c - 1) * r + 1 ≤ p) : n' ≤ c' ∨ (n' - c' - 1) * r + 1 ≤ p' := by
+  rcases h with h | h
+  · left; omega
+  · right
+    have := Nat.mul_le_mul_right r (show n' - c' - 1 ≤ n - c - 1 by omega)
+    omega
+
+/-- With every tainted region full, the unbreached ones hold at least `r` non-movable
+pages each. -/
+theorem total_ge_unbreached (s : MState cfg) (r : Nat) (hK : ∀ j, s.live j + s.mov j ≤ cfg.K)
+    (hfull : ∀ j, 0 < s.live j → cfg.K ≤ s.live j + s.mov j) :
+    (s.nrTainted - (breached r s).card) * r ≤ s.total := by
+  have hsub : breached r s ⊆ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by
+    intro j hj
+    simp only [breached, State.tainted, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+    exact hj.1
+  have hge : ∀ j ∈ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ \ breached r s, r ≤ s.live j := by
+    intro j hj
+    simp only [breached, State.tainted, Finset.mem_sdiff, Finset.mem_filter, Finset.mem_univ,
+      true_and, not_and, not_lt] at hj
+    have := hfull j hj.1; have := hK j; have := hj.2 hj.1; omega
+  have h1 := Finset.card_nsmul_le_sum _ s.live r hge
+  have h2 : ∑ j ∈ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ \ breached r s, s.live j
+      ≤ ∑ j ∈ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩, s.live j :=
+    Finset.sum_le_sum_of_subset Finset.sdiff_subset
+  have h3 := Finset.card_sdiff_of_subset hsub
+  simp only [MState.nrTainted, MState.total, MState.proj, State.nrTainted]
+  rw [total_eq_sum_tainted]
+  simp only [smul_eq_mul] at h1
+  rw [h3] at h1
+  exact le_trans h1 h2
+
+/-- Preservation of the composed invariant. -/
+theorem ginv_step {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hπ : MSampledAdmissible obs π) {b m β k l : Nat} {s s' : MState cfg}
+    (hi : GInv r b m β s) (h : GStep R obs π r s s' k l) : GInv r b (m + k) (β + l) s' := by
+  obtain ⟨⟨hK, htp⟩, hβ, hinv⟩ := hi
+  cases h with
+  | alloc i hpi hlt hopen =>
+    have htot := total_update (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i + 1)
+      (max s.peak (s.total + 1))
+    have htaint := tainted_update_pos (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i + 1)
+      (max s.peak (s.total + 1)) (Nat.succ_pos _)
+    have hbd : MState.Bounded (cfg := cfg)
+        ⟨Function.update s.live i (s.live i + 1), s.mov, max s.peak (s.total + 1)⟩ := by
+      refine ⟨?_, ?_⟩
+      · intro j; by_cases hji : j = i
+        · subst hji; simp only [Function.update_self]; omega
+        · simp only [Function.update_of_ne hji]; exact hK j
+      · simp only [MState.total, MState.proj] at htot htp ⊢; omega
+    by_cases hpos : 0 < s.live i
+    · -- into a tainted region
+      have hmem : i ∈ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by simp [State.tainted, hpos]
+      rw [Finset.insert_eq_of_mem hmem] at htaint
+      have hbr : breached r ⟨Function.update s.live i (s.live i + 1), s.mov,
+          max s.peak (s.total + 1)⟩ ⊆ breached r s := by
+        intro j hj
+        simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+        by_cases hji : j = i
+        · subst hji; exact ⟨hpos, hj.2⟩
+        · simpa [Function.update_of_ne hji] using hj
+      have hob : openBreach r s i = 0 := by
+        unfold openBreach; split_ifs with hc
+        · omega
+        · rfl
+      refine ⟨hbd, le_trans (Finset.card_le_card hbr) (by omega), ?_⟩
+      simp only [MState.nrTainted, MState.proj, State.nrTainted] at hinv ⊢
+      rw [htaint]
+      exact count_mono le_rfl (by omega) (le_max_left _ _) hinv
+    · -- a fresh region is opened
+      have hz : s.live i = 0 := by omega
+      have hnotin : i ∉ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by simp [State.tainted, hz]
+      have hbr : (breached r ⟨Function.update s.live i (s.live i + 1), s.mov,
+          max s.peak (s.total + 1)⟩).card ≤ β + openBreach r s i := by
+        unfold openBreach
+        split_ifs with hb
+        · have hsub : breached r ⟨Function.update s.live i (s.live i + 1), s.mov,
+              max s.peak (s.total + 1)⟩ ⊆ insert i (breached r s) := by
+            intro j hj
+            simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and,
+              Finset.mem_insert] at hj ⊢
+            by_cases hji : j = i
+            · exact Or.inl hji
+            · simp only [Function.update_of_ne hji] at hj; exact Or.inr hj
+          exact le_trans (Finset.card_le_card hsub)
+            (le_trans (Finset.card_insert_le _ _) (by omega))
+        · have hsub : breached r ⟨Function.update s.live i (s.live i + 1), s.mov,
+              max s.peak (s.total + 1)⟩ ⊆ breached r s := by
+            intro j hj
+            simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+            by_cases hji : j = i
+            · subst hji; exact absurd ⟨hz, hj.2⟩ hb
+            · simpa [Function.update_of_ne hji] using hj
+          exact le_trans (Finset.card_le_card hsub) (by omega)
+      refine ⟨hbd, hbr, ?_⟩
+      simp only [MState.nrTainted, MState.proj, State.nrTainted] at hinv ⊢
+      rw [htaint, Finset.card_insert_of_notMem hnotin]
+      generalize openBreach r s i = l at hbr ⊢
+      unfold missCost
+      split_ifs with hmiss
+      · -- a miss: charged to the miss counter
+        refine count_mono (n := (State.tainted (cfg := cfg) ⟨s.live, s.peak⟩).card + 1)
+          (c := b + (m + 1) + β) le_rfl ?_ (le_max_left _ _) ?_
+        · omega
+        · rcases hinv with h | h
+          · left; omega
+          · right
+            have : (State.tainted (cfg := cfg) ⟨s.live, s.peak⟩).card + 1 - (b + (m + 1) + β) - 1
+                = (State.tainted (cfg := cfg) ⟨s.live, s.peak⟩).card - (b + m + β) - 1 := by omega
+            rw [this]; exact h
+      · -- no miss: nothing hidden, so every tainted region is full
+        have hnobs : ¬ obsTaintedHasSpace obs s := by
+          intro hobs
+          have := ((hπ s i hpi).1 hobs).1
+          omega
+        have hnsp : ¬ s.taintedHasSpace := fun hsp => hmiss ⟨hsp, hnobs⟩
+        have hfull : ∀ j, 0 < s.live j → cfg.K ≤ s.live j + s.mov j := by
+          intro j hj; by_contra hne
+          exact hnsp ⟨j, hj, by omega⟩
+        have hge := total_ge_unbreached s r hK hfull
+        simp only [MState.nrTainted, MState.total, MState.proj, State.nrTainted] at hge
+        have hpk : State.total (cfg := cfg) ⟨s.live, s.peak⟩ + 1
+            ≤ max s.peak (State.total (cfg := cfg) ⟨s.live, s.peak⟩ + 1) := le_max_right _ _
+        have hle : ((State.tainted (cfg := cfg) ⟨s.live, s.peak⟩).card + 1
+              - (b + (m + 0) + (β + l)) - 1) * r
+            ≤ ((State.tainted (cfg := cfg) ⟨s.live, s.peak⟩).card - (breached r s).card) * r :=
+          Nat.mul_le_mul_right _ (by omega)
+        right
+        simp only [MState.total, MState.proj]
+        omega
+  | freeNM i hpos =>
+    have htot := total_update (cfg := cfg) ⟨s.live, s.peak⟩ i (s.live i - 1) s.peak
+    have hsub : State.tainted (cfg := cfg) ⟨Function.update s.live i (s.live i - 1), s.peak⟩
+        ⊆ State.tainted (cfg := cfg) ⟨s.live, s.peak⟩ := by
+      intro j hj
+      simp only [State.tainted, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+      by_cases hji : j = i
+      · subst hji; simp only [Function.update_self] at hj; omega
+      · simpa [Function.update_of_ne hji] using hj
+    have hbr : breached r ⟨Function.update s.live i (s.live i - 1), s.mov, s.peak⟩
+        ⊆ breached r s := by
+      intro j hj
+      simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+      by_cases hji : j = i
+      · subst hji; simp only [Function.update_self] at hj; exact ⟨by omega, hj.2⟩
+      · simpa [Function.update_of_ne hji] using hj
+    refine ⟨⟨?_, ?_⟩, le_trans (Finset.card_le_card hbr) (by omega), ?_⟩
+    · intro j; by_cases hji : j = i
+      · subst hji; simp only [Function.update_self]; have := hK j; omega
+      · simp only [Function.update_of_ne hji]; exact hK j
+    · simp only [MState.total, MState.proj] at htot htp ⊢; omega
+    · simp only [MState.nrTainted, MState.proj, State.nrTainted] at hinv ⊢
+      exact count_mono (Finset.card_le_card hsub) (by omega) le_rfl hinv
+  | allocMov i hrule hlt =>
+    have hbr : (breached r ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩).card
+        ≤ β + movBreach r s i := by
+      unfold movBreach
+      split_ifs with hc
+      · have hsub : breached r ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩
+            ⊆ insert i (breached r s) := by
+          intro j hj
+          simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and,
+            Finset.mem_insert] at hj ⊢
+          by_cases hji : j = i
+          · exact Or.inl hji
+          · simp only [Function.update_of_ne hji] at hj; exact Or.inr hj
+        exact le_trans (Finset.card_le_card hsub) (le_trans (Finset.card_insert_le _ _) (by omega))
+      · have hsub : breached r ⟨s.live, Function.update s.mov i (s.mov i + 1), s.peak⟩
+            ⊆ breached r s := by
+          intro j hj
+          simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+          by_cases hji : j = i
+          · subst hji; simp only [Function.update_self] at hj
+            refine ⟨hj.1, ?_⟩
+            by_contra hle
+            exact hc ⟨hj.1, by omega, hj.2⟩
+          · simpa [Function.update_of_ne hji] using hj
+        exact le_trans (Finset.card_le_card hsub) (by omega)
+    refine ⟨⟨?_, htp⟩, hbr, ?_⟩
+    · intro j; by_cases hji : j = i
+      · subst hji; simp only [Function.update_self]; omega
+      · simp only [Function.update_of_ne hji]; exact hK j
+    · exact count_mono le_rfl (by omega) le_rfl hinv
+  | freeMov i hpos =>
+    have hbr : breached r ⟨s.live, Function.update s.mov i (s.mov i - 1), s.peak⟩
+        ⊆ breached r s := by
+      intro j hj
+      simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+      by_cases hji : j = i
+      · subst hji; simp only [Function.update_self] at hj; exact ⟨hj.1, by omega⟩
+      · simpa [Function.update_of_ne hji] using hj
+    refine ⟨⟨?_, htp⟩, le_trans (Finset.card_le_card hbr) (by omega), ?_⟩
+    · intro j; by_cases hji : j = i
+      · subst hji; simp only [Function.update_self]; have := hK j; omega
+      · simp only [Function.update_of_ne hji]; exact hK j
+    · exact count_mono le_rfl (by omega) le_rfl hinv
+  | evacuate i j hi hmi hj hmj =>
+    have hbr : breached r ⟨s.live,
+        Function.update (Function.update s.mov i (s.mov i - 1)) j (s.mov j + 1), s.peak⟩
+        ⊆ breached r s := by
+      intro l hl
+      simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and] at hl ⊢
+      by_cases hlj : l = j
+      · subst hlj; omega
+      · simp only [Function.update_of_ne hlj] at hl
+        by_cases hli : l = i
+        · subst hli; simp only [Function.update_self] at hl; exact ⟨hl.1, by omega⟩
+        · simpa [Function.update_of_ne hli] using hl
+    refine ⟨⟨?_, htp⟩, le_trans (Finset.card_le_card hbr) (by omega), ?_⟩
+    · intro l; by_cases hlj : l = j
+      · subst hlj; simp only [Function.update_self]; omega
+      · simp only [Function.update_of_ne hlj]
+        by_cases hli : l = i
+        · subst hli; simp only [Function.update_self]; have := hK l; omega
+        · simp only [Function.update_of_ne hli]; exact hK l
+    · exact count_mono le_rfl (by omega) le_rfl hinv
+
+theorem ginv_trace {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hπ : MSampledAdmissible obs π) {b m β : Nat} {s₀ s : MState cfg}
+    (h0 : GInv r b 0 0 s₀) (ht : GTrace R obs π r s₀ s m β) : GInv r b m β s := by
+  induction ht with
+  | refl => exact h0
+  | tail _ hstep ih => exact ginv_step hπ ih hstep
+
+/-- **The general bound.**  For *any* movable-side rule `R`, any sampled-admissible
+policy and any sound-or-not oracle, from a bounded start state whose tainted regions are
+within their reserve:
+
+> tainted ≤ boot + ⌈peak/r⌉ + misses + breaches
+
+where a miss is an allocation at which the sample hid a tainted region with room and a
+breach is a region whose movable content crossed the reserve line `r` (by a movable
+allocation into it, or by being opened with fewer than `r` free slots).  Every other bound
+of this file is a special case: `Rules.reserve` makes breaches 0
+(`taint_bound_reserve_sampled`), an exact oracle makes misses 0
+(`taint_bound_reserve_policy`), `Rules.escape` keeps the breach term
+(`taint_bound_escape`), and with `Rules.none` the term is unbounded
+(`MovableSide.movable_bound_fails`). -/
+theorem taint_bound_general {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+    (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
+    (ht : GTrace R obs π r s₀ s m β) :
+    s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m + β := by
+  have hb0 : breached r s₀ = ∅ := by
+    ext j
+    simp only [breached, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty,
+      iff_false, not_and, not_lt]
+    intro hj; exact hres j hj
+  have hinv0 : GInv r s₀.nrTainted 0 0 s₀ :=
+    ⟨h0, by rw [hb0]; simp, Or.inl (by omega)⟩
+  obtain ⟨_, _, hinv⟩ := ginv_trace hπ hinv0 ht
+  have := le_add_ceil hr hinv
+  omega
+
+/-! ### Corollaries -/
+
+theorem openBreach_zero {r : Nat} {s : MState cfg} {i : Fin cfg.nrSpb}
+    (h : s.live i = 0 → s.mov i + r ≤ cfg.K) : openBreach r s i = 0 := by
+  unfold openBreach; split_ifs with hc
+  · have := h hc.1; omega
+  · rfl
+
+theorem movBreach_reserve {r : Nat} {s : MState cfg} {i : Fin cfg.nrSpb}
+    (h : (Rules.reserve r).mov s i) : movBreach r s i = 0 := by
+  unfold movBreach; split_ifs with hc
+  · rcases h with h | h <;> omega
+  · rfl
+
+/-- Under `Rules.reserve` no step breaches. -/
+theorem gstep_reserve_breach {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    {s s' : MState cfg} {k l : Nat} (h : GStep (Rules.reserve r) obs π r s s' k l) : l = 0 := by
+  cases h with
+  | alloc i _ _ hopen => exact openBreach_zero hopen
+  | allocMov i hrule _ => exact movBreach_reserve hrule
+  | _ => rfl
+
+theorem gtrace_reserve_breaches {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    {s₀ s : MState cfg} {m β : Nat} (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) : β = 0 := by
+  induction ht with
+  | refl => rfl
+  | tail _ hstep ih => rw [ih, gstep_reserve_breach hstep]
+
+/-- **(1) Both gaps composed under R5**: a sampled pick over the movable model with a
+reserve of `r` keeps tainted ≤ boot + ⌈peak/r⌉ + misses. -/
+theorem taint_bound_reserve_sampled {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+    (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
+    (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) :
+    s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m := by
+  have := taint_bound_general hr hπ h0 hres ht
+  have hβ := gtrace_reserve_breaches ht
+  omega
+
+theorem missCost_exact {obs : MOracle cfg} (h : MExact obs) (s : MState cfg) :
+    missCost obs s = 0 := by
+  unfold missCost
+  split_ifs with hc
+  · exact absurd ((obsTaintedHasSpace_iff h s).2 hc.1) hc.2
+  · rfl
+
+theorem gtrace_exact_misses {R : Rules cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (h : MExact obs) {s₀ s : MState cfg} {m β : Nat} (ht : GTrace R obs π r s₀ s m β) : m = 0 := by
+  induction ht with
+  | refl => rfl
+  | tail _ hstep ih =>
+    rw [ih]
+    cases hstep with
+    | alloc i _ _ _ => simp [missCost_exact h]
+    | _ => rfl
+
+/-- R5 with an exact per-region index and any admissible policy: the policy form of
+`MovableSide.taint_bound_reserve`. -/
+theorem taint_bound_reserve_policy {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (h : MExact obs) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+    (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
+    (ht : GTrace (Rules.reserve r) obs π r s₀ s m β) :
+    s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r := by
+  have := taint_bound_reserve_sampled hr hπ h0 hres ht
+  have hm := gtrace_exact_misses h ht
+  omega
+
+/-! ### (3) The escape variant: breaches need all clean regions full -/
+
+/-- **(3)** Under `Rules.escape`: tainted ≤ boot + ⌈peak/r⌉ + misses + breaches.  The
+breach term cannot be dropped (`escape_bound_fails`); the extra hypothesis for the exact
+bound is "no breach", i.e. no movable page ever had to enter a tainted region beyond its
+reserve — which by `escape_breach_clean_full` means the live movable content never
+reached `(regions − tainted) · K`. -/
+theorem taint_bound_escape {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
+    (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β : Nat}
+    (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)
+    (ht : GTrace (Rules.escape r) obs π r s₀ s m β) :
+    s.nrTainted ≤ s₀.nrTainted + (s.peak + r - 1) / r + m + β :=
+  taint_bound_general hr hπ h0 hres ht
+
+/-- A breaching movable allocation under `Rules.escape` happens only when every clean
+region is full. -/
+theorem escape_breach_clean_full {r : Nat} {s : MState cfg} {i : Fin cfg.nrSpb}
+    (h : (Rules.escape r).mov s i) (hb : movBreach r s i = 1) :
+    ∀ j, s.live j = 0 → cfg.K ≤ s.mov j := by
+  unfold movBreach at hb
+  split_ifs at hb with hc
+  rcases h with h | h | h
+  · omega
+  · omega
+  · exact h
+
+/-- Every clean region full means the live movable content is at least
+`(regions − tainted) · K`: the movable demand parameter of the escape variant. -/
+theorem clean_full_movable_demand (s : MState cfg) (h : ∀ j, s.live j = 0 → cfg.K ≤ s.mov j) :
+    (cfg.nrSpb - s.nrTainted) * cfg.K ≤ ∑ j, s.mov j := by
+  have hC : (State.tainted (cfg := cfg) ⟨s.live, s.peak⟩)ᶜ
+      = Finset.univ.filter (fun j => s.live j = 0) := by
+    ext j
+    simp only [State.tainted, Finset.mem_compl, Finset.mem_filter, Finset.mem_univ, true_and]
+    omega
+  have hcard := Finset.card_compl (State.tainted (cfg := cfg) ⟨s.live, s.peak⟩)
+  rw [Fintype.card_fin] at hcard
+  have h1 := Finset.card_nsmul_le_sum (Finset.univ.filter (fun j => s.live j = 0)) s.mov cfg.K
+    (fun j hj => h j (by simpa using hj))
+  have h2 : ∑ j ∈ Finset.univ.filter (fun j => s.live j = 0), s.mov j ≤ ∑ j, s.mov j :=
+    Finset.sum_le_sum_of_subset (Finset.subset_univ _)
+  simp only [MState.nrTainted, MState.proj, State.nrTainted]
+  rw [← hcard, hC, ← smul_eq_mul]
+  exact le_trans h1 h2
+
+/-- Two regions, `K = 3`, reserve `r = 2`. -/
+abbrev cfg3 : Config := ⟨2, 3, by decide⟩
+
+def pickSeen3 (s : MState cfg3) : Option (Fin cfg3.nrSpb) :=
+  if 0 < s.live 0 ∧ indexOracleM cfg3 s 0 = true then some 0
+  else if 0 < s.live 1 ∧ indexOracleM cfg3 s 1 = true then some 1 else none
+
+def pickEmpty3 (s : MState cfg3) : Option (Fin cfg3.nrSpb) :=
+  if s.live 0 = 0 then some 0 else if s.live 1 = 0 then some 1 else none
+
+/-- The canonical policy with the exact index on `cfg3`. -/
+def π3 : MPolicy cfg3 := msampledCanonical (indexOracleM cfg3) pickSeen3 pickEmpty3
+
+theorem π3_admissible : MSampledAdmissible (indexOracleM cfg3) π3 := by
+  apply msampledCanonical_admissible
+  · intro s i h
+    unfold pickSeen3 at h
+    split_ifs at h with h0 h1 <;> cases h <;> assumption
+  · intro s i h
+    unfold pickEmpty3 at h
+    split_ifs at h with h0 h1 <;> cases h <;> assumption
+
+/-- **Counter-model for the escape variant**, exact oracle, admissible policy: one page
+taints region 0; three movable pages fill clean region 1; the escape clause then lets two
+movable pages into region 0, the second crossing its reserve (1 breach), and region 0 is
+full with one non-movable page; two movable frees make room in region 1; the next
+non-movable page must open it.  Two tainted regions at peak 2 with r = 2, against
+⌈2/2⌉ = 1 — and exactly boot + ⌈peak/r⌉ + breaches, so the breach term is tight. -/
+theorem escape_bound_fails :
+    ∃ (s : MState cfg3) (m β : Nat),
+      GTrace (Rules.escape 2) (indexOracleM cfg3) π3 2 (minit cfg3) s m β ∧
+      m = 0 ∧ β = 1 ∧
+      (s.peak + 2 - 1) / 2 < s.nrTainted ∧ s.nrTainted = (s.peak + 2 - 1) / 2 + β := by
+  refine ⟨_, _, _,
+    GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail (GTrace.tail
+      (GTrace.tail (GTrace.tail (GTrace.refl _)
+      (GStep.alloc _ 0 ?_ ?_ ?_))
+      (GStep.allocMov _ 1 ?_ ?_))
+      (GStep.allocMov _ 1 ?_ ?_))
+      (GStep.allocMov _ 1 ?_ ?_))
+      (GStep.allocMov _ 0 ?_ ?_))
+      (GStep.allocMov _ 0 ?_ ?_))
+      (GStep.freeMov _ 1 ?_))
+      (GStep.freeMov _ 1 ?_))
+      (GStep.alloc _ 1 ?_ ?_ ?_),
+    ?_, ?_, ?_, ?_⟩
+  all_goals decide
+
+end Combined
 
 end ModelGaps
 end MMSpecs

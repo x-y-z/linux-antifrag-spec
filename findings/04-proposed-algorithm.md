@@ -123,7 +123,13 @@ in its first three seconds. A per-region index of free buddies meets the obligat
 non-movable content: without the movable-side rule R5 one movable page can fill the only
 tainted region and force a fresh open even with an exact candidate list
 (`MovableSide.movable_bound_fails`); with a reserve of `r` slots per tainted region the
-bound is tainted ≤ boot + ⌈peak/r⌉ (`taint_bound_reserve`).
+bound is tainted ≤ boot + ⌈peak/r⌉ (`taint_bound_reserve`), and with both a sampled pick
+and the reserve, boot + ⌈peak/r⌉ + misses (`Combined.taint_bound_reserve_sampled`). The
+§3.3 wording "keep movable allocations out of tainted regions *while a clean region has
+room*" is `Rules.escape`: it keeps the bound only up to one extra region per tainted region
+whose free space a movable allocation pushed below `r`, which can happen only once live
+movable content reaches (regions − tainted)·K (`taint_bound_escape`, `escape_bound_fails`,
+`clean_full_movable_demand`; `10-model-gaps.md` §3b lists what `vm.steer_reserve` must enforce).
 
 ## 5. What the bound does and does not say
 
@@ -168,9 +174,9 @@ proposal answers the review thread rather than restating the patch.
 2. Extend the bin model with movable content inside tainted regions and an
    evacuation step, to make K dynamic and bound it from below; model the
    block-granularity version to state the reviewers' scenario as a theorem.
-   *Partly done 2026-10-30:* movable content and the R5 reserve are in
-   `ModelGaps.MovableSide` (`10-model-gaps.md` §3); the evacuation step and the
-   block-granularity version remain.
+   *Partly done 2026-10-30:* movable content, the R5 reserve and the evacuation step are
+   in `ModelGaps.MovableSide`/`Combined` (`10-model-gaps.md` §3, §3b); the
+   block-granularity version remains.
 3. Model pcp ownership together with partly-used block conversion (research
    report §D.14: PCPBuddy pages merging under a stale list index after a
    HIGHATOMIC/isolation/October-style conversion).

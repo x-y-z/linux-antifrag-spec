@@ -1,7 +1,7 @@
 # 10 — The two model gaps of the aging run, made explicit in the spec
 
-Date: 2026-10-30. Spec: `specs/MMSpecs/MMSpecs/ModelGaps.lean` (new, imported from
-`MMSpecs.lean`; `lake build` clean, no `sorry`). Evidence: `08-aging-run.md` §2.2, §3.2,
+Date: 2026-10-30 (second pass the same day: §3b). Spec: `specs/MMSpecs/MMSpecs/ModelGaps.lean`
+(new, imported from `MMSpecs.lean`; `lake build` clean, no `sorry`). Evidence: `08-aging-run.md` §2.2, §3.2,
 §3.5, §3.6. Design it refines: `04-proposed-algorithm.md` §2 (R5), §3.2–3.4, §4 (hook surface).
 
 ## 1. What the aging run showed and what the model assumed
@@ -113,20 +113,83 @@ all — the request must refuse (R4) or reclaim first. That is the regime of the
 is where `04` §3.4's slow path ("reclaim/compaction to *produce* a block inside a tainted
 region") has to act.
 
+## 3b. Both gaps at once, evacuation, and the escape variant (added 2026-10-30, second pass)
+
+`ModelGaps.Combined` puts a sampled oracle and a policy over the movable model and tags
+every step with (misses, breaches): a *miss* is `Sampled.missCost` over `MState`; a
+*breach* is a region whose movable content crosses the reserve line — a movable page
+entering tainted region `i` with `mov i + r ≤ K` before and `> K` after (`movBreach`, one
+per region, not per page), or a clean region opened with fewer than `r` free slots
+(`openBreach`). `breached r s` is the set of tainted regions currently beyond their
+reserve; the composed invariant `GInv` is `Bounded ∧ |breached| ≤ β ∧ (tainted ≤ boot + m + β
+∨ (tainted − boot − m − β − 1)·r + 1 ≤ peak)`, and `ginv_step` proves it for all five step
+kinds under *any* movable-side rule `R` (the rules only decide how large β gets). The one
+theorem the rest are instances of:
+
+> `taint_bound_general`: tainted ≤ boot + ⌈peak/r⌉ + misses + breaches.
+
+Instances:
+
+| rule / oracle | theorem | bound |
+|---|---|---|
+| `Rules.reserve r`, sampled oracle | `taint_bound_reserve_sampled` (item 1 of §4, done) | boot + ⌈peak/r⌉ + misses |
+| `Rules.reserve r`, exact index, any admissible policy | `taint_bound_reserve_policy` | boot + ⌈peak/r⌉ |
+| `Rules.escape r` (reserve, except that when every clean region is full a movable page may enter a tainted region) | `taint_bound_escape` | boot + ⌈peak/r⌉ + misses + breaches |
+| `Rules.none` | `MovableSide.movable_bound_fails` | none |
+
+Under `Rules.reserve` no step breaches (`gstep_reserve_breach`: the fresh rule's
+`mov i + r ≤ K` makes `openBreach` 0, the movable rule makes `movBreach` 0), which is why
+the breach term disappears. **Evacuation** (`MStep.evacuate`, `GStep.evacuate`: one movable
+page moved from a tainted region into a clean region with room) keeps both `ReserveInv`
+and `GInv`, so the background worker of `04` §3.4 can never break the bound; it is not
+needed for the bound, its role is liveness (keeping a tainted region with room), which is
+not proved.
+
+**The escape variant** (item 3 of §4). The breach term cannot be dropped:
+`escape_bound_fails` is a `decide`-checked trace on two regions with K = 3, r = 2, exact
+index and the canonical admissible policy — one page taints region 0, three movable pages
+fill clean region 1, the escape clause lets two movable pages into region 0 (the second
+crosses its reserve: one breach), region 0 is now full with a single non-movable page, two
+movable frees make room in region 1, and the next non-movable page has to open it: two
+tainted regions at peak 2 against ⌈2/2⌉ = 1, and exactly boot + ⌈peak/r⌉ + breaches.
+The extra hypothesis for the exact bound is therefore "no breach", and
+`escape_breach_clean_full` + `clean_full_movable_demand` say what that costs in movable
+demand: a breach happens only when every clean region is full, i.e. when the live movable
+content is at least (regions − tainted)·K. So the escape variant keeps the reserve bound
+exactly as long as movable demand stays below (regions − boot − ⌈peak/r⌉)·K; beyond that
+each region it has to breach costs one more tainted region, and the kernel is back to
+choosing between a movable allocation failure (reclaim) and a lost 1 GiB region.
+
+**For the kernel session prototyping `vm.steer_reserve` (patch 5).** The model's
+obligations are in the docstring of `Rules.reserve`; in short: (i) movable allocations,
+evacuation targets and compaction migration targets may not take a tainted region below
+`r` free slots (`live + mov + 1 + r ≤ K` before the page lands); (ii) the fresh rule may
+open a clean region only with at least `r` free slots (`mov + r ≤ K`) — opening a nearly
+full clean region is a breach even with an exact index; (iii) non-movable allocations may
+use the reserve, that is what it is for. Under (i)–(iii) with an exact index the guarantee
+is boot + ⌈peak/r⌉, so `r` is the unit of the bound: `r = K` is "no movable page in a
+tainted region", `r = K/2` doubles the admissible region count for the same peak. If the
+kernel implements the escape clause instead of failing movable allocations when every
+clean region is full, count breaches (regions whose free space fell below `r` by a movable
+allocation) and expect the region count to exceed the bound by exactly that number.
+
 ## 4. What remains
 
-* The combined statement, tainted ≤ boot + ⌈peak/r⌉ + misses (sampled oracle *and*
-  movable content). The two invariants have the same shape and the proofs compose
-  mechanically; not written.
-* The R5 variant "movable allocations stay out of tainted regions *while a clean region has
-  room*" (`04` §3.3). Once every clean region is full it lets movable pages into tainted
-  regions and the reserve invariant breaks; a bound for it needs movable demand as a
-  parameter. Not modelled.
-* Evacuation (`04` §3.4): a step that moves movable pages out of a tainted region restores
-  the reserve; adding it to `MStep` is straightforward and keeps `ReserveInv`. Not written.
+* ~~The combined statement~~ — done: `Combined.taint_bound_general` and
+  `taint_bound_reserve_sampled` (§3b).
+* ~~The R5 escape variant~~ — done with the breach term and its counter-model
+  (`taint_bound_escape`, `escape_bound_fails`); the exact bound needs "no breach", which
+  is a movable-demand condition (`clean_full_movable_demand`). A bound that *charges* the
+  demand directly (tainted ≤ boot + ⌈peak/r⌉ + f(movable peak)) is not written: the breach
+  count is the honest parameter, since the same movable peak breaches 0 or many regions
+  depending on when frees happen.
+* ~~Evacuation~~ — done as `MStep.evacuate` / `GStep.evacuate` (invariant kept); liveness
+  of evacuation (a tainted region with room exists while the worker keeps up) is not
+  stated.
 * Block granularity (the reviewers' scenario of `04` §7) and the pcp layer: still open
   items 2–3 of `04` §8.
 * Kernel side: the per-region free-buddy index of `steer-oct2026` patch 4 (commit
   `c0ade5c`, `steer4` arms) is the `Complete` obligation made concrete — its debugfs check
   against the free lists is the soundness/completeness test of `indexOracle`; the
-  movable-side reserve has no prototype yet.
+  movable-side reserve is being prototyped as `vm.steer_reserve` (patch 5, `steer5` arms)
+  with the obligations listed in §3b.
