@@ -11,7 +11,7 @@ fallbacks are steered into the 1 GiB region that already holds the most non-mova
 `/sys/kernel/debug/steer`); the `nosteal` arm token sets bit 2 (no non-movable steal from Movable blocks); `pack` sets bit 4
 (R3 best-fit refill). `findings/07`. Patch 4 (`findings/09`) replaces the sampled pick by an exact per-region, per-migratetype,
 per-order index of free buddies (`zone->steer_free`; debugfs lines `zone <z> region <r> <mt> free_buddies: <counts by order>` and
-`zone <z> index_check ok|MISMATCH ...`, plus the counters `claim_fresh_forced`, `claim_deferred`, `walk_miss`, `walk_steps`, `picks`;
+`zone <z> index_check ok|MISMATCH ...`; the region number in these lines is zone-relative, add `first_region`), plus the counters `claim_fresh_forced`, `claim_deferred`, `walk_miss`, `walk_steps`, `picks`;
 `vm.steer_scan` is now the cap on the free-list walk, default 4096). Arms of the patch-4 kernel use the stem `steer4`
 (`/raid/ziy/build/linux-steer4` is a symlink to the `linux-steer` build), so that `results/steeragecap/` keeps the patch-1–3 runs of `findings/08`. The `cap` token runs the phase-1 storm in a 512 MB memcg; the `age` token inserts a
 "phase A" of mixed churn (default `AGE_T=10800` s: anon alloc/free cycles of varying size, fork/pthread + compile loop, file-tree
@@ -26,6 +26,8 @@ host/run-arm.sh ARM REP [SCALE] # one VM on a private qcow2 overlay (/raid/ziy/v
 host/summarize.py results [glob]# markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread)
 host/taint_table.py results ARM..  # per-1 GiB-region taint tables per run and snapshot (from snap/<tag>.taint.json, region_taint.py --json)
 host/age_series.py results ARM..   # the phase-A sampler series of an `age` arm: tainted regions, claims, high-order free buddies over time
+host/claim_regions.py results ARM..# non-movable claims per 1 GiB region (churn / storm / rest) from extfrag.raw.gz, and the fresh claims that
+                                #   opened each boot-clean region (time, fallback order, task) (findings/12)
 guest/suite.sh ARM OUT [SCALE]  # phases p0–p6; writes OUT/{suite.log,snap/,probe/,extfrag_events.txt,extfrag.raw.gz,
                                 #   page_owner_agg.json,fragcg.txt,fio.json,iperf.json,slabtop.txt,dmesg.txt,DONE}
 guest/snap.sh, probe.sh         # one snapshot / one THP+hugetlb probe

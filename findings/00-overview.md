@@ -105,6 +105,23 @@
    (`Conservative.nrTainted_eq_claims`, `Combined.gtrace_nrTainted_eq`), so the bound is a
    bound on the kernel's `claim_fresh` counter (`claims_bound`, `fresh_claims_bound`).
 
+9. **An exact region index removes the sampling failure; the capped storm now meets the bound on
+   aged lists, but the churn still opens regions for lack of capacity (findings/12).** Patch 4 of
+   `steer-oct2026` keeps, per zone, 1 GiB region, migratetype and order, the number of free buddies
+   (`zone->steer_free`, maintained by the free-list helpers, verified page-exact against a walk of
+   every free list at 84 of 84 reads); the steered claim takes the most-tainted region with a buddy,
+   defers to a lower order while a tainted region still has one, and opens a clean region only when
+   every tainted region is empty (`claim_fresh_forced`). On the aged capped-storm arms
+   (`steer4agecap`, `steer4packagecap`) every fresh claim was forced (0 oracle misses), the
+   first-second burst of 08 is gone (one forced claim at +1–5 s), and the storm lands in exactly
+   two regions (boot + 1) against four on 08's steer kernel and five on v7.3. Yet 6–17 forced fresh
+   claims trickle in over the 3 h: the tainted region holds 1–4 % of the zone's free order-10
+   buddies (its Movable blocks are full of page cache and anon) and at 19 of 48 samples the zone has
+   no free pageblock at all, so with `ALLOC_NOFRAGMENT` there is nothing to place into. Regions
+   after the churn: 5 of 8 in three runs, 7 in one (08: 7 in all); 1 GiB probe 1/3 → 1–2/3. The
+   remaining taint is the `breaches` term of findings/10 §3b — R5's problem, not the pick's. R3
+   packing: 60 % more claims, no gain.
+
 ## Where each piece lives
 
 | topic | research | spec | findings |
@@ -119,6 +136,7 @@
 | Aging run: 3 h churn before the capped storm (`age` token; `baseagecap`, `steeragecap`, `steerpackagecap`), per-region taint and claim attribution | `experiments/quick-suite/` (`guest/region_taint.py`, `host/taint_table.py`, `host/age_series.py`) | — | `08-aging-run.md`, `08-aging-run-tables.md` |
 | The two model gaps of the aging run: sampled oracle (miss-counted bound, counter-model, `Complete` refinement obligation), movable content vs K (counter-model, R5 reserve invariant, bound in ⌈peak/r⌉), both composed with breaches, evacuation, the R5 escape variant, what `vm.steer_reserve` must enforce, and the conservative reading of 09 (claimed slots permanent: tainted = boot + fresh claims) | — | `ModelGaps.lean` | `10-model-gaps.md` (new file rather than edits to 04, so that 04 stays the design draft; 04 §4 and §8 point to it) |
 | Churn residue: what the ≈ 70 blocks of aging residue are (slab pages pinned by live objects, vmalloc bookkeeping), why no userspace knob removes them, and why only placement (not site segregation) can recover regions | `experiments/quick-suite/` (`guest/residue_probe.sh`, `host/residue_{run,steps,classify,table,sixruns}.{sh,py}`, `results/residue/`) | — | `09-churn-residue.md` |
+| Exact region index (steer-oct2026 patch 4, `steer4agecap`, `steer4packagecap`): fresh claims all forced, storm at boot + 1 on aged lists, churn still opens regions for lack of free pageblocks in tainted regions | `experiments/quick-suite/` (`kernels/steer-oct2026/0004-*.patch`, `host/claim_regions.py`) | `ModelGaps.Complete` / `indexOracle_exact` (findings/10 §2) | `12-region-index.md`, `12-region-index-tables.md` |
 
 ## Proof status
 
