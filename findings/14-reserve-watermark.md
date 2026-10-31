@@ -87,8 +87,8 @@ Five guests ran side by side from 02:51 to 06:10 on 2026-10-31 (ports 2351–235
 `steer10agecaprsv32wm/run1,2` (watermark-soft), `steer10agecaprsv32wmstrict/run1,2` (watermark-strict) and a fresh control
 `steer4agecap/run3`, all through `host/run-arm-wm.sh` → `guest/suite_wm.sh`. They are compared with findings/11's
 `steer4agecap/run1,2` (controls, 16:37 batch of 2026-10-30) and `steer9agecaprsv32strict/run1` (patch 9 strict, 17:49, alone on
-the host); a second patch-9 strict run (`steer9agecaprsv32strict/run2`, started 04:11 by the probe session) was still in its
-churn when this was written and will appear in the tables file when `host/wm_tables.sh` is re-run. All five new runs:
+the host) and `steer9agecaprsv32strict/run2` (patch 9 strict, started 04:11 by the probe session, 2 h alongside this batch
+and the last hour alone; `vm.steer_reserve_strict=1` rather than bit 16, the same `steer_strict()` test). All five new runs:
 `index_check ok … bad_slots 0` in every snapshot, DMA + Normal, and nothing in `dmesg` beyond the memcg OOM kills that the
 fragmentation cgroup is designed to take (the controls have the same four). Full rows: tables file, "Production mix".
 
@@ -97,7 +97,7 @@ fragmentation cgroup is designed to take (the controls have the same four). Full
 | arm (runs) | fresh claims (all forced): churn → end | regions labelled / by page_owner: after churn → end, of 8 | regions with **no** non-movable content at the end | breaches ; soft fallbacks ; strict refusals (churn) | non-movable blocks per region after the churn (regions 1…8) |
 |---|---|---|---|---|---|
 | control, patches 1–4 (3) | 8–11 → 8–11 | 5/4, 5/4, 7/6 → same | 2, 4, 4 | — | run3: `37 0 49 2 10 1 2 289` (7 tainted) |
-| patch 9 strict r = 32 (1) | 0 → 1 (1) | 3/2 → 4/3 | 5 | 0 ; — ; 46 M | `37 0 48 0 0 0 0 336` (3) |
+| patch 9 strict r = 32 (2) | 0 → 1 (1), 0 → 1 (1) | 3/2 → 4/3, 3/2 → 4/3 | 5, 5 | 0 ; — ; 46 M / 49 M | `37 0 48 0 0 0 0 336` (3), `37 0 48 0 0 0 0 334` (3) |
 | **watermark-soft** r = 32, wm = 32 (2) | 5 → 5, 10 → 11 | 4/3 → 4/3, 3/2 → 4/3 | 5, 5 | 18 053 / 8 362 ; 644 k / 311 k ; 0 | `37 0 52 2 0 0 0 301` (4), `37 0 48 0 0 0 0 298` (3) |
 | **watermark-strict** r = 32, wm = 32 (2) | 0 → 1 (1), 0 → 1 (1) | 3/2 → 4/3, 3/2 → 4/3 | 5, 5 | 0 ; 0 ; 215 M / 218 M | `37 0 48 0 0 0 0 326` (3), `37 0 48 0 0 0 0 336` (3) |
 
@@ -120,12 +120,12 @@ fragmentation cgroup is designed to take (the controls have the same four). Full
 | arm (runs) | THP faults in churn: fallback / allocated | pgsteal direct / kswapd, churn (M pages) | allocstall, run | compact_stall / compact_success, churn (k) | THP probe p99 µs ; 1 GiB got of 3 |
 |---|---|---|---|---|---|
 | control (3) | 2.1–2.6 k / 4.08–4.79 M (0.05–0.06 %) | 1.3–1.7 / 12.6–19.6 | 6.4–7.1 k | 46–57 / 34–43 | 83–128 ; 1–2 |
-| patch 9 strict (1) | 549 k / 3.98 M (13.8 %) | 165 / 0.0 | 906 k | 2 310 / 1.5 | 72 ; 1 |
+| patch 9 strict (2) | 549 k, 648 k / 3.98, 4.35 M (13.8 %, 14.9 %) | 165, 204 / 0.0, 0.0 | 906 k, 1 083 k | 2 310, 2 743 / 1.5, 1.4 | 72, 76 ; 1 |
 | watermark-soft (2) | 1.6 k, 1.3 k / 4.77, 4.87 M (0.03 %) | 0.8, 0.4 / 3.7, 3.1 | 2.9 k, 2.2 k | 19.7, 16.5 / 16.2, 14.3 | 90, 105 ; 1 |
 | watermark-strict (2) | 2.5 k, 2.9 k / 4.84, 4.92 M (0.05–0.06 %) | 1.1, 1.3 / 4.7, 3.9 | 4.8 k, 5.6 k | 22.6, 24.6 / 17.2, 18.2 | 73, 88 ; 1 |
 
-Patch 9 alone made the requesters pay for the reserve: 13.8 % of THP faults fell back, direct reclaim ran 100× the control's
-with kswapd idle, 906 k allocation stalls, 2.3 M direct-compaction attempts with 1.5 k successes. With the watermark the same
+Patch 9 alone made the requesters pay for the reserve (two runs, 16 h apart, agree): 14–15 % of THP faults fell back, direct
+reclaim ran 100× the control's with kswapd idle, 0.9–1.1 M allocation stalls, 2.3–2.7 M direct-compaction attempts with 1.5 k successes. With the watermark the same
 strict refusal costs the requesters **less than the control does**: THP fallback is at the control's rate (0.05–0.06 %) with
 the control's number of THPs allocated, direct reclaim is at the control's level, kswapd reclaim is a quarter of the control's,
 allocation stalls and direct compaction are halved. The THP latency probe at the end is unchanged (p99 73–105 µs vs 83–128).
@@ -138,7 +138,7 @@ The 1 GiB probe stays at 1 of 3 on every kernel for the reasons findings/13 give
 |---|---|---|---|---|---|---|
 | control run3 (same batch) | 2.1 / 1.1 | 321 ; — | — | 3.2 M | — | 129 762 / 27 025 / 2 836 / 238 |
 | control run1, run2 (16:37 batch) | n/a | 377, 407 ; — | — | 2.7 M, 2.5 M | — | 88 103, 88 317 / 21 203, 21 241 / 1 575, 1 585 / 236 |
-| patch 9 strict run1 (alone) | n/a | 0 ; — | — | 0 | — | 136 702 / 26 738 / 2 431 / 237 |
+| patch 9 strict run1 (alone), run2 (2 h with this batch, 1 h alone) | n/a | 0, 0 ; — | — | 0, 0 | — | 136 702, 174 332 / 26 738, 32 686 / 2 431, 3 601 / 237, 239 |
 | watermark-soft (2) | 0.4 / 212.8, 0.4 / 198.5 | 95, 53 ; 22 685, 20 837 ; 10 537, 9 219 ; 13 429, 11 904 | 47.6 k / 69.3 k, 17.4 k / 91.9 k | 56.9 M, 53.1 M | 309 M / 1 502 M, 288 M / 1 343 M | 127 776, 129 122 / 26 181, 26 097 / 2 911, 2 996 / 238 |
 | watermark-strict (2) | 0.7 / 189.0, 0.5 / 190.9 | 99, 80 ; 21 348, 21 040 ; 9 236, 9 123 ; 12 139, 11 949 | 13.7 k / 109.5 k, 13.8 k / 109.7 k | 51.8 M, 50.9 M | 275 M / 1 397 M, 285 M / 1 339 M | 131 281, 130 538 / 26 707, 26 320 / 2 966, 3 043 / 238 |
 
@@ -151,7 +151,7 @@ The 1 GiB probe stays at 1 of 3 on every kernel for the reasons findings/13 give
 * **Churn throughput is unchanged.** The five guests of this batch did 127.8–131.3 k compiles, 26.1–27.0 k cache passes,
   2.84–3.04 k tree cycles and 238 anon rounds each — within ± 1.5 % of one another, the control included. The spread across
   batches is far larger than any arm effect (88 k compiles for the two controls that ran together on 2026-10-30 16:37,
-  136.7 k for the patch-9 strict run that ran alone at 17:49), which is also the resolution of findings/11 §4's
+  136.7 k for the patch-9 strict run that ran alone at 17:49, 174.3 k for its repeat that overlapped this batch for 2 h and then ran alone), which is also the resolution of findings/11 §4's
   "−25–35 % churn throughput" for the strict form: that figure compared runs from different batches (and the suite logs
   show the strict run doing *more* work than its controls, not less), so it is a host-concurrency artefact, not a cost of the
   refusal. Within a batch, neither the refusal nor the watermark changes the work done.
@@ -190,7 +190,7 @@ What the two arms did:
    watermark, patch 9's refusal keeps its containment (0 fresh opens in 3 h, boot + 1 at the end, 5 of 8 regions with no
    non-movable content, the tainted region pinned at exactly r free blocks) while THP fallback falls from 13.8 % to the
    control's 0.05 % on the production mix and from 28–52 % to the control's 1.9 % on the memory-full pilot, direct reclaim from
-   165 M to 1 M pages, allocation stalls from 906 k to 5 k. "… instead of a refusal" — no: the watermark cannot replace the
+   165–204 M to 1 M pages, allocation stalls from 0.9–1.1 M to 5 k. "… instead of a refusal" — no: the watermark cannot replace the
    refusal. Once the allocator may take the reserve it does (8–18 k breaches in 3 h at 25 % headroom, 4.3 k in 25 min when
    memory is full), and the bound carries the breach term of 10 §3b: on the pilot the soft arm opened 122 regions against the
    controls' 64–77 and ended where the control ends. The production form of R5 is therefore **refusal + watermark**
@@ -228,8 +228,7 @@ What the two arms did:
 
 ## 6. Limitations
 
-* Two runs per watermark arm on the production mix and one per arm on the pilot; one patch-9 strict production run to compare
-  with (the second, `steer9agecaprsv32strict/run2`, was in flight when this was written). The arm differences reported are
+* Two runs per watermark arm and two patch-9 strict runs on the production mix, one per watermark arm on the pilot. The arm differences reported are
   10–100× (THP fallback, direct reclaim, stalls) or exact (fresh claims, breaches); the within-arm spread is small, but a third
   run would still be the normal next step before changing defaults.
 * The host was shared with the probe session's guests throughout (4–6 guests at a time). Absolute churn work therefore varies
