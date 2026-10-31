@@ -1,0 +1,47 @@
+From 59354f28fbf870901a368f0a2d6df79f19096995 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Sat, 31 Oct 2026 02:41:35 +0000
+Subject: [PATCH] mm/page_alloc: drain the LRU folio batches before scanning
+ contig candidates
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+alloc_contig_frozen_pages() checks every candidate range with
+pfn_range_valid_contig() under the zone lock before it calls
+alloc_contig_frozen_range(); only the latter drains the per-CPU LRU folio
+batches (lru_cache_disable()).  A folio held in such a batch — a new
+folio not yet on the LRU, or one taken off it for activation — has a
+reference and no PG_lru, so page_is_unmovable() calls it unmovable and a
+handful of them, left on idle CPUs by the last processes that ran, make
+every 1 GiB candidate they touch fail without any attempt.  Drain once
+before the scan.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 51c565a273cb..3cc08c007db3 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -8278,6 +8278,15 @@ struct page *alloc_contig_frozen_pages_noprof(unsigned long nr_pages,
+ 	bool skip_hugetlb = true;
+ 	bool skipped_hugetlb = false;
+ 
++	/*
++	 * Folios held in the per-CPU LRU folio batches (new folios not yet
++	 * on the LRU, folios taken off it for activation/deactivation) have
++	 * a reference and no PG_lru, so page_is_unmovable() rejects them and
++	 * pfn_range_valid_contig() refuses the whole range before
++	 * alloc_contig_frozen_range() gets to drain them.  Drain first.
++	 */
++	lru_add_drain_all();
++
+ retry:
+ 	zonelist = node_zonelist(nid, gfp_mask);
+ 	for_each_zone_zonelist_nodemask(zone, z, zonelist,
+-- 
+2.43.0
+

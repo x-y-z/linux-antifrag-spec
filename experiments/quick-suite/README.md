@@ -31,6 +31,12 @@ host/claim_regions.py results ARM..# non-movable claims per 1 GiB region (churn 
 guest/suite.sh ARM OUT [SCALE]  # phases p0–p6; writes OUT/{suite.log,snap/,probe/,extfrag_events.txt,extfrag.raw.gz,
                                 #   page_owner_agg.json,fragcg.txt,fio.json,iperf.json,slabtop.txt,dmesg.txt,DONE}
 guest/snap.sh, probe.sh         # one snapshot / one THP+hugetlb probe
+guest/probe_1g.sh OUT TAG [N]   # the 1 GiB hugetlb probe with kprobes on the alloc_contig path, one row per 1 GiB-aligned candidate and
+                                #   attempt (stage reached, the page that stopped it: pfn, kernel flags/refcount, kpageflags, page_owner), in
+                                #   three passes: as is / after lru_add_drain_all / after a root-fs journal flush (findings/13); called by
+                                #   suite.sh and suite_pilot.sh after the p0-after-probe, p5-before and p5-after-compact snapshots
+host/probe1g_table.py results [ARM_REGEX] [--tags ..] [--md]   # the corrected capability table: old probe, clean regions (page_owner),
+                                #   clean ZONE_NORMAL regions, content-free regions, and the three-pass probe with stop classes (findings/13)
 guest/blockscan.py              # kpageflags block classifier (FREE / MOVABLE_ONLY / HAS_UNMOVABLE), --order 18 for 1 GiB
 guest/pageowner_agg.py          # page_owner dump → pages by (page type, block type), blocks/regions with non-movable, call sites
 guest/thp_probe.py              # mmap N GiB + MADV_HUGEPAGE, fault timing, AnonHugePages
@@ -52,4 +58,8 @@ incrementally and an edit garbles the parse mid-run); a `>(tee …)` process sub
 `ALLOC_NOFRAGMENT` is implied for `ZONE_NORMAL` whenever a lower zone is populated (`-3g` arms avoid that);
 page_owner's page "type" is the allocation gfp's migratetype and travels with the record across migration, so
 "Unmovable in Movable block" includes LRU pages compaction moved there (look for "last migrate reason";
-`pageowner_agg.py` reports them separately); `gzip -c` on a debugfs file writes an empty archive — `cat` it through a pipe.
+`pageowner_agg.py` reports them separately); `gzip -c` on a debugfs file writes an empty archive — `cat` it through a pipe;
+the 1 GiB hugetlb probe (`probe.sh`) is refused for a whole 1 GiB candidate by a single page held in a per-CPU LRU folio
+batch or an ext4 metadata buffer the journal references, neither of which any userspace census shows — read the clean-region
+counts, and `probe_1g.sh` for why a candidate failed (findings/13); the arm token `strict` is not stripped by `run-arm5.sh`
+when it derives the kernel build from the arm name (pass `KERNEL=`).

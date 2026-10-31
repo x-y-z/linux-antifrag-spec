@@ -50,6 +50,7 @@ say "phase 0: baseline"
 "$G/snap.sh" "$OUT" p0-boot
 "$G/probe.sh" "$OUT" p0-boot
 "$G/snap.sh" "$OUT" p0-after-probe
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p0-boot   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 
 if [ $AGE = 1 ]; then
   T=${AGE_T:-10800}; AS=${AGE_SAMPLE:-900}
@@ -138,9 +139,11 @@ rm -rf $WORK/fio &
 say "phase 5: probes before/after compaction"
 "$G/probe.sh" "$OUT" p5-before
 "$G/snap.sh" "$OUT" p5-before
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p5-before   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 echo 1 > /proc/sys/vm/compact_memory
 "$G/probe.sh" "$OUT" p5-after-compact
 "$G/snap.sh" "$OUT" p5-after-compact
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p5-after-compact   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 
 say "phase 6: attribution"
 cat /sys/kernel/debug/page_owner_stacks/show_stacks > "$OUT/page_owner_stacks.txt" 2>/dev/null

@@ -350,6 +350,11 @@ reserve achieved during the churn.
 
 ## 7. Reproduce
 
+> Note (2026-10-31, findings/13 §6.1): the strict runs of this note (`steer9*strict`, `steer7pilotcaprsv32nowm`) had
+> `vm.steer_reserve_strict=1` (resp. `vm.steer_reserve_wm=0`) applied by hand from the host over ssh, because
+> `guest/suite_pilot.sh` did not parse the `strict` / `nowm` tokens while other guests were executing it (their `env.txt`
+> records the sysctl). As of the findings/13 commit the script parses both tokens, so the commands below are literal.
+
 ```bash
 cd ~/workspace1/repos/MM-specs/experiments/quick-suite
 # kernels: patches 1–9 in kernels/steer-r5/ on v7.3; the arms boot the build whose name matches the stem

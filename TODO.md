@@ -20,7 +20,7 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   the sampled pick a refinement obligation (a bounded sample is an oracle error the bound does not
   budget for); model movable allocations so that K = *free* capacity of a tainted region and R5 is what
   preserves "a tainted region with capacity exists".
-- [ ] **Why does the 1 GiB hugetlb probe fail on regions with no non-movable content?** (`findings/11` §3.4) After the
+- [x] **Why does the 1 GiB hugetlb probe fail on regions with no non-movable content?** (`findings/13`, 2026-10-31: `pfn_range_valid_contig()` → `page_is_unmovable()` refuses a whole 1 GiB candidate on one page held in a per-CPU LRU folio batch — a reference and no `PG_lru`, invisible to every userspace census — before `alloc_contig_range()` would have drained it; a second class, ext4 metadata buffer pages the journal references, fails migration after isolation. Fix: `guest/probe_1g.sh` three-pass probe with per-candidate kprobe report, `host/probe1g_table.py`, headline = clean regions by page_owner; kernel patch `kernels/probe-debug/0001-*.patch` drains first.) (`findings/11` §3.4) After the
   suite's phases 1–4 the strict-reserve runs end with regions 5 and 6 free of any non-movable allocation and the probe
   still gets 1 of 3; `test_pages_isolated` fires only for the `ZONE_DMA` region, so `alloc_contig_pages()` refuses or
   fails those ranges before the isolation test, and no userspace per-page census shows why. Instrument the return path of

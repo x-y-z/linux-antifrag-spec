@@ -28,13 +28,17 @@ SB=1; case "$ARM" in *nosteal*) SB=$((SB|2)) ;; esac; case "$ARM" in *pack*) SB=
 RSV=0; case "$ARM" in *rsv[0-9]*) RSV=$(echo "$ARM" | sed -E 's/.*rsv([0-9]+).*/\1/'); SB=$((SB|8)) ;; esac
 if [ $SB -ne 1 ]; then sysctl -w vm.steer_nonmovable=$SB; fi
 if [ $RSV -gt 0 ]; then sysctl -w vm.steer_reserve=$RSV || echo "WARN: no vm.steer_reserve on this kernel"; fi
+# strict: refuse instead of escaping (patch 9); nowm: watermark form off (patch 6).  Until 2026-10-31 these two tokens were applied
+# from the host over ssh (findings/11); a run whose env.txt lacks "vm.steer_reserve_strict = 1" ran the escape form (findings/13 §6).
+case "$ARM" in *strict*) sysctl -w vm.steer_reserve_strict=1 || echo "WARN: no vm.steer_reserve_strict on this kernel" ;; esac
+case "$ARM" in *nowm*) sysctl -w vm.steer_reserve_wm=0 || echo "WARN: no vm.steer_reserve_wm on this kernel" ;; esac
 PILOT=0; case "$ARM" in *pilot*) PILOT=1 ;; esac
 # cap: run the phase-1 storm inside a 512 MB memory cgroup so its slab peak stays well under one 1 GiB region
 CAP=0; case "$ARM" in *cap*) CAP=1 ;; esac
 # age: hours of mixed churn before phase 1 so that free-list order no longer tracks pfn order (findings/05 suite 2, findings/07 §3c);
 # AGE_T seconds (default 10800, not scaled by SCALE), a taint sample every AGE_SAMPLE s (default 900)
 AGE=0; case "$ARM" in *age*|*pilot*) AGE=1 ;; esac
-sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan vm.steer_reserve >> "$OUT/env.txt" 2>/dev/null || true
+sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan vm.steer_reserve vm.steer_reserve_wm vm.steer_reserve_strict >> "$OUT/env.txt" 2>/dev/null || true
 echo "pilot=$PILOT reserve=$RSV" >> "$OUT/env.txt"
 cp /proc/vmstat "$OUT/vmstat-start.txt"
 # per-region page census + cost counters next to every snapshot (snap.sh itself is shared with running VMs and is not edited)
@@ -66,6 +70,7 @@ say "phase 0: baseline"
 xsnap p0-boot
 "$G/probe.sh" "$OUT" p0-boot
 xsnap p0-after-probe
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p0-boot   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 
 if [ $AGE = 1 ]; then
   if [ $PILOT = 1 ]; then T=${AGE_T:-1500}; AS=${AGE_SAMPLE:-150}; PCTS=${AGE_PCTS:-"40 70 55 65 45 60"}; FNUM=${AGE_FILE_NUM:-3}; FDEN=${AGE_FILE_DEN:-8}
@@ -155,9 +160,11 @@ xsnap p4-cache
 say "phase 5: probes before/after compaction"
 "$G/probe.sh" "$OUT" p5-before
 xsnap p5-before
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p5-before   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 echo 1 > /proc/sys/vm/compact_memory
 "$G/probe.sh" "$OUT" p5-after-compact
 xsnap p5-after-compact
+[ -x "$G/probe_1g.sh" ] && "$G/probe_1g.sh" "$OUT" p5-after-compact   # per-candidate 1 GiB probe, as is + after lru_add_drain_all (findings/13)
 
 say "phase 6: attribution"
 cat /sys/kernel/debug/page_owner_stacks/show_stacks > "$OUT/page_owner_stacks.txt" 2>/dev/null
