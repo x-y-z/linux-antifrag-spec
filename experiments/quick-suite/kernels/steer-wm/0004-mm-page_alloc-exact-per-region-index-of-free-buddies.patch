@@ -1,0 +1,509 @@
+From 564da71f365b96318fd882277d21d8bb618222bd Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Fri, 30 Oct 2026 16:31:05 +0000
+Subject: [PATCH 04/10] mm/page_alloc: exact per-region index of free buddies
+ for the steered pick
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+steer_pick() sampled 64 entries of the fallback free list (head and tail).
+Under a mixed load the order-10 Movable list is a random permutation within
+a second, and whenever no sampled entry lay in the one tainted region the
+"highest clean region" rule opened a new region — four or five times in the
+first seconds of the aging run, once per clean region (MM-specs findings/08
+§3.2). A larger sample does not fix a random permutation; an exact view does.
+
+Keep, per zone, per 1 GiB region, per migratetype and per order, the number
+of free buddies on the list (zone->steer_free, [region][mt][order]), updated
+in __add_to_free_list / __del_page_from_free_list / move_to_free_list next to
+block_free_adjust(). The steered claim then (1) takes the most-tainted region
+whose count for this order is non-zero, (2) when no tainted region has a buddy
+at this order but one has a buddy at a lower order the claim loop will still
+reach, returns NULL and __rmqueue_claim moves on to that order instead of
+opening a clean region (claim_deferred), and (3) only when every tainted
+region is empty at every reachable order takes the highest clean region with
+a buddy (claim_fresh_forced). The buddy of the chosen region is found by
+walking the list from both ends (a booted list is in pfn order, tail = top
+region); vm.steer_scan (now 4096) caps the walk, a miss falls back to the
+list head and counts in walk_miss; walk_steps / picks gives the mean length
+(2 per pick on an 8 GiB guest). Steals are steered the same way without
+deferral. A buddy on a non-movable list always lies in a tainted region, so
+only the Movable list can ever yield a fresh claim.
+
+/sys/kernel/debug/steer prints the index (one line per region and
+migratetype with a free buddy, counts by order) and an exact check of the
+index against a walk of every free list under zone->lock ("index_check ok
+buddies N outside 0 bad_slots 0"). Verified page-exact on an 8 GiB arm64
+guest at boot and after an anon/fork/slab burst; the per-type sums also equal
+/proc/pagetypeinfo at boot. Like block_free, the index is memblock-allocated
+in zone_init_internals() (same modpost section-mismatch note as patch 3).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   7 +
+ mm/mm_init.c           |   4 +
+ mm/page_alloc.c        | 301 +++++++++++++++++++++++++++++++++--------
+ 3 files changed, 257 insertions(+), 55 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 71154b04601e..c7218f2c5b85 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1119,6 +1119,13 @@ struct zone {
+ 	unsigned short		*block_free;
+ 	unsigned long		block_free_base;
+ 	unsigned int		block_free_n;
++	/*
++	 * Region index: exact number of free buddies per 1 GiB region,
++	 * migratetype and order ([region][migratetype][order]), maintained by
++	 * the same free-list helpers under zone->lock. A steered pick uses it
++	 * to refuse a clean region while a tainted one still has a buddy.
++	 */
++	unsigned int		*steer_free;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 98e045dbb031..2fc5d51ccb32 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1401,6 +1401,10 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	zone->block_free = zone->block_free_n ?
+ 		memblock_alloc_or_panic(zone->block_free_n * sizeof(unsigned short),
+ 					SMP_CACHE_BYTES) : NULL;
++	zone->steer_free = zone->steer_nregions ?
++		memblock_alloc_or_panic((size_t)zone->steer_nregions * MIGRATE_TYPES *
++					NR_PAGE_ORDERS * sizeof(unsigned int),
++					SMP_CACHE_BYTES) : NULL;
+ 	zone->initialized = 1;
+ }
+ 
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 071e5d5e40b2..9b8fc83a281f 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -539,10 +539,17 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+  *                              pageblock (exact per-block free counts), and a
+  *                              steered claim prefers the fullest claimable block
+  *                              within the chosen region.
+- * vm.steer_scan: free-list entries examined per steered pick.
++ * The pick is exact: a per-region, per-migratetype, per-order count of free
++ * buddies (zone->steer_free, kept by the free-list helpers) says which regions
++ * hold a candidate at all, so a clean region is opened only when no tainted
++ * region has a claimable buddy at any order the claim loop may still take.
++ * The chosen region's buddy is then found by walking the list.
++ *
++ * vm.steer_scan: cap on the free-list walk of a steered pick (a miss falls
++ *                back to the list head and is counted in walk_miss).
+  */
+ int steer_nonmovable __read_mostly = 1;
+-int steer_scan __read_mostly = 64;
++int steer_scan __read_mostly = 4096;
+ int steer_pack_scan __read_mostly = 16;
+ 
+ static inline unsigned short *block_free_slot(struct zone *zone, unsigned long pfn)
+@@ -575,10 +582,13 @@ static inline void block_free_adjust(struct zone *zone, struct page *page,
+ 	}
+ }
+ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+-       STEER_STEAL_FRESH, STEER_STEAL_REFUSED, NR_STEER_STATS };
++       STEER_STEAL_FRESH, STEER_STEAL_REFUSED, STEER_CLAIM_FRESH_FORCED,
++       STEER_CLAIM_DEFERRED, STEER_WALK_MISS, STEER_WALK_STEPS, STEER_PICKS,
++       NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+-	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused" };
++	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
++	"claim_fresh_forced", "claim_deferred", "walk_miss", "walk_steps", "picks" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -593,6 +603,27 @@ static inline int steer_region_of(struct zone *zone, unsigned long pfn)
+ 	return r < zone->steer_nregions ? (int)r : -1;
+ }
+ 
++/* Region index slot: free buddies of migratetype mt and order in region r. */
++static inline unsigned int *steer_free_slot(struct zone *zone, int r, int mt,
++					    unsigned int order)
++{
++	return &zone->steer_free[((unsigned long)r * MIGRATE_TYPES + mt) *
++				 NR_PAGE_ORDERS + order];
++}
++
++/* A buddy never straddles a region (MAX_PAGE_ORDER < STEER_REGION_ORDER). */
++static inline void steer_free_adjust(struct zone *zone, struct page *page,
++				     unsigned int order, int mt, int sign)
++{
++	int r;
++
++	if (!zone->steer_free)
++		return;
++	r = steer_region_of(zone, page_to_pfn(page));
++	if (r >= 0)
++		*steer_free_slot(zone, r, mt, order) += sign;
++}
++
+ /* Called under zone->lock by every label change. */
+ static void steer_account(struct page *page, int old_mt, int new_mt)
+ {
+@@ -935,6 +966,7 @@ static inline void __add_to_free_list(struct page *page, struct zone *zone,
+ 		list_add(&page->buddy_list, &area->free_list[migratetype]);
+ 	area->nr_free++;
+ 	block_free_adjust(zone, page, order, 1);
++	steer_free_adjust(zone, page, order, migratetype, 1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, nr_pages);
+@@ -957,6 +989,8 @@ static inline void move_to_free_list(struct page *page, struct zone *zone,
+ 		     get_pageblock_migratetype(page), old_mt, nr_pages);
+ 
+ 	list_move_tail(&page->buddy_list, &area->free_list[new_mt]);
++	steer_free_adjust(zone, page, order, old_mt, -1);
++	steer_free_adjust(zone, page, order, new_mt, 1);
+ 
+ 	account_freepages(zone, -nr_pages, old_mt);
+ 	account_freepages(zone, nr_pages, new_mt);
+@@ -987,6 +1021,7 @@ static inline void __del_page_from_free_list(struct page *page, struct zone *zon
+ 	set_page_private(page, 0);
+ 	zone->free_area[order].nr_free--;
+ 	block_free_adjust(zone, page, order, -1);
++	steer_free_adjust(zone, page, order, migratetype, -1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, -nr_pages);
+@@ -2519,68 +2554,163 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	return NULL;
+ }
+ 
+-/* Score a candidate: tainted regions first (most non-movable blocks wins), then the highest clean region. */
+-static inline void steer_consider(struct zone *zone, struct page *page,
+-				  struct page **best, long *best_score)
++/*
++ * Does a tainted region hold a buddy that the claim loop could still take
++ * for start_mt at an order in [lo, hi]? Only the fallback lists of start_mt
++ * count; a buddy on a non-movable list always lies in a tainted region.
++ */
++static bool steer_tainted_has(struct zone *zone, int start_mt, int lo, int hi)
+ {
+-	unsigned long pfn = page_to_pfn(page);
+-	int r = steer_region_of(zone, pfn);
+-	long score = 0, fill = 0;
++	int r, i, o;
+ 
+-	if (steer_nonmovable & 4) {
+-		/* Prefer the fullest block that is still claimable (at least half free). */
+-		unsigned short *bf = block_free_slot(zone, pfn);
++	for (r = 0; r < zone->steer_nregions; r++) {
++		if (!zone->steer_nm[r])
++			continue;
++		for (i = 0; i < MIGRATE_PCPTYPES - 1; i++) {
++			int mt = fallbacks[start_mt][i];
+ 
+-		if (bf && *bf >= (pageblock_nr_pages >> 1))
+-			fill = (long)pageblock_nr_pages - *bf;
++			for (o = lo; o <= hi; o++)
++				if (*steer_free_slot(zone, r, mt, o))
++					return true;
++		}
+ 	}
+-	if (r >= 0)
+-		score = zone->steer_nm[r] ?
+-			(1L << 40) + ((long)zone->steer_nm[r] << 24) + (fill << 8) + r :
+-			((long)r << 12) + fill;
+-	if (score > *best_score) {
+-		*best_score = score;
+-		*best = page;
++	return false;
++}
++
++#define STEER_DEFER	-2
++
++/*
++ * Region for a steered pick from the fallback_mt list at order: the most
++ * tainted region that has a buddy there (ties: the highest region). When no
++ * tainted region has one at this order but one has a buddy at a lower order
++ * the claim loop may still take (min_order >= 0), return STEER_DEFER so the
++ * caller moves on instead of opening a clean region. Only when every tainted
++ * region is empty at every such order is the highest clean region with a
++ * buddy returned (*forced). -1: the index knows nothing for this list.
++ */
++static int steer_choose_region(struct zone *zone, unsigned int order,
++			       int min_order, int fallback_mt, int start_mt,
++			       bool *tainted, bool *forced)
++{
++	int r, best = -1;
++	unsigned int best_nm = 0;
++
++	*tainted = false;
++	*forced = false;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		if (zone->steer_nm[r] && zone->steer_nm[r] >= best_nm &&
++		    *steer_free_slot(zone, r, fallback_mt, order)) {
++			best_nm = zone->steer_nm[r];
++			best = r;
++		}
++	}
++	if (best >= 0) {
++		*tainted = true;
++		return best;
++	}
++	if (min_order >= 0 && (int)order > min_order &&
++	    steer_tainted_has(zone, start_mt, min_order, order - 1))
++		return STEER_DEFER;
++	*forced = true;
++	for (r = zone->steer_nregions - 1; r >= 0; r--)
++		if (!zone->steer_nm[r] && *steer_free_slot(zone, r, fallback_mt, order))
++			return r;
++	return -1;
++}
++
++/*
++ * Find a buddy of region r on the fallback_mt list of area. Below pageblock
++ * order prefer a buddy whose block is still claimable (at least half free);
++ * with R3 packing on, the fullest such block among the walked entries. The
++ * walk is capped at steer_scan entries; NULL means the cap was hit first.
++ */
++static struct page *steer_walk(struct zone *zone, struct free_area *area,
++			       int fallback_mt, unsigned int order, int r)
++{
++	struct list_head *list = &area->free_list[fallback_mt];
++	struct list_head *f = list->next, *b = list->prev;
++	struct page *first = NULL, *best = NULL;
++	unsigned int best_free = ~0u;
++	bool pack = steer_nonmovable & 4, fwd = true;
++	int steps = 0;
++
++	/*
++	 * Walk from both ends: a freshly booted list is in pfn order with the
++	 * highest region at the tail (FPI_TO_TAIL), and on a scrambled list
++	 * the region's buddies are as likely to sit near either end.
++	 */
++	while (f != list && b != list && steps < steer_scan) {
++		struct page *page = list_entry(fwd ? f : b, struct page, buddy_list);
++		unsigned long pfn = page_to_pfn(page);
++		unsigned short *bf;
++
++		steps++;
++		if (steer_region_of(zone, pfn) == r) {
++			if (!first)
++				first = page;
++			if (order >= pageblock_order)
++				break;
++			bf = block_free_slot(zone, pfn);
++			if (!bf)
++				break;
++			if (*bf >= (pageblock_nr_pages >> 1) && *bf < best_free) {
++				best_free = *bf;
++				best = page;
++				if (!pack)
++					break;
++			}
++		}
++		if (f == b)
++			break;
++		if (fwd)
++			f = f->next;
++		else
++			b = b->prev;
++		fwd = !fwd;
+ 	}
++	atomic_long_add(steps, &steer_stat[STEER_WALK_STEPS]);
++	return best ? best : first;
+ }
+ 
+ /*
+  * Choose the fallback buddy for a request of start_mt from the fallback_mt
+- * free list of area. Non-movable requests are steered (see steer_nonmovable);
+- * everything else takes the list head as before.
++ * free list of area (order). Non-movable requests are steered (see
++ * steer_nonmovable); everything else takes the list head as before. For a
++ * claim, min_order is the lowest order the caller will still try and NULL
++ * tells it to move on to the next lower order; a steal passes min_order -1.
+  */
+ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+-			       int fallback_mt, int start_mt, bool *tainted)
++			       unsigned int order, int min_order,
++			       int fallback_mt, int start_mt, bool *tainted,
++			       bool *forced)
+ {
+-	struct page *page, *best = NULL;
+-	long best_score = -1;
+-	int scanned = 0;
++	struct page *page;
++	int r;
+ 
+ 	*tainted = false;
++	*forced = false;
+ 	if (!(steer_nonmovable & 1) || !zone->steer_nregions ||
+-	    !steer_mt_nonmovable(start_mt))
++	    !zone->steer_free || !steer_mt_nonmovable(start_mt))
+ 		return get_page_from_free_area(area, fallback_mt);
+ 
+-	/*
+-	 * Sample both ends of the list: boot-time frees are queued at the
+-	 * tail in pfn order (FPI_TO_TAIL), so the head alone would only ever
+-	 * show the lowest region of a freshly booted zone.
+-	 */
+-	list_for_each_entry(page, &area->free_list[fallback_mt], buddy_list) {
+-		steer_consider(zone, page, &best, &best_score);
+-		if (++scanned >= (steer_scan + 1) / 2)
+-			break;
++	atomic_long_inc(&steer_stat[STEER_PICKS]);
++	r = steer_choose_region(zone, order, min_order, fallback_mt, start_mt,
++				tainted, forced);
++	if (r == STEER_DEFER) {
++		atomic_long_inc(&steer_stat[STEER_CLAIM_DEFERRED]);
++		return NULL;
+ 	}
+-	scanned = 0;
+-	list_for_each_entry_reverse(page, &area->free_list[fallback_mt], buddy_list) {
+-		steer_consider(zone, page, &best, &best_score);
+-		if (++scanned >= steer_scan / 2)
+-			break;
++	if (r >= 0) {
++		page = steer_walk(zone, area, fallback_mt, order, r);
++		if (page)
++			return page;
++		atomic_long_inc(&steer_stat[STEER_WALK_MISS]);
+ 	}
+-	if (!best)
+-		return get_page_from_free_area(area, fallback_mt);
+-	*tainted = best_score >= (1L << 40);
+-	return best;
++	page = get_page_from_free_area(area, fallback_mt);
++	*forced = false;
++	r = page ? steer_region_of(zone, page_to_pfn(page)) : -1;
++	*tainted = r >= 0 && zone->steer_nm[r];
++	return page;
+ }
+ 
+ /*
+@@ -2600,7 +2730,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	int min_order = order;
+ 	struct page *page;
+ 	int fallback_mt;
+-	bool tainted;
++	bool tainted, forced;
+ 
+ 	/*
+ 	 * Do not steal pages from freelists belonging to other pageblocks
+@@ -2629,15 +2759,21 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		if (result == FALLBACK_NOCLAIM)
+ 			break;
+ 
+-		page = steer_pick(zone, area, fallback_mt, start_migratetype,
+-				  &tainted);
++		page = steer_pick(zone, area, current_order, min_order,
++				  fallback_mt, start_migratetype, &tainted,
++				  &forced);
++		if (!page)	/* a tainted region has a buddy at a lower order */
++			continue;
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+ 		if (page) {
+-			if (steer_mt_nonmovable(start_migratetype))
++			if (steer_mt_nonmovable(start_migratetype)) {
+ 				atomic_long_inc(&steer_stat[tainted ?
+ 					STEER_CLAIM_TAINTED : STEER_CLAIM_FRESH]);
++				if (forced)
++					atomic_long_inc(&steer_stat[STEER_CLAIM_FRESH_FORCED]);
++			}
+ 			trace_mm_page_alloc_extfrag(page, order, current_order,
+ 						    start_migratetype, fallback_mt);
+ 			return page;
+@@ -2658,7 +2794,7 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 	int current_order;
+ 	struct page *page;
+ 	int fallback_mt;
+-	bool tainted;
++	bool tainted, forced;
+ 
+ 	for (current_order = order; current_order < NR_PAGE_ORDERS; current_order++) {
+ 		enum fallback_result result;
+@@ -2669,8 +2805,8 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 		if (result == FALLBACK_EMPTY)
+ 			continue;
+ 
+-		page = steer_pick(zone, area, fallback_mt, start_migratetype,
+-				  &tainted);
++		page = steer_pick(zone, area, current_order, -1, fallback_mt,
++				  start_migratetype, &tainted, &forced);
+ 
+ 		/*
+ 		 * Proposal rule 5 / van Riel 4/5: a non-movable request never
+@@ -8355,7 +8491,7 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+@@ -8392,6 +8528,61 @@ static int steer_show(struct seq_file *m, void *v)
+ 			seq_printf(m, "zone %s nm_fill: 0:%lu 1-127:%lu 128-255:%lu 256-383:%lu 384-511:%lu 512:%lu free_in_nm:%lu\n",
+ 				   zone->name, hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], nmfree);
+ 		}
++		if (zone->steer_free) {
++			/*
++			 * Region index: one line per (region, migratetype) with
++			 * a free buddy, counts by order; then an exact check of
++			 * the index against the free lists themselves.
++			 */
++			size_t n = (size_t)zone->steer_nregions * MIGRATE_TYPES * NR_PAGE_ORDERS;
++			unsigned int *tally = kcalloc(n, sizeof(unsigned int), GFP_KERNEL);
++			unsigned long buddies = 0, bad = 0, outside = 0;
++			int r, mt, o;
++
++			spin_lock_irqsave(&zone->lock, flags);
++			for (r = 0; r < zone->steer_nregions; r++) {
++				for (mt = 0; mt < MIGRATE_TYPES; mt++) {
++					unsigned long sum = 0;
++
++					for (o = 0; o < NR_PAGE_ORDERS; o++)
++						sum += *steer_free_slot(zone, r, mt, o);
++					if (!sum)
++						continue;
++					seq_printf(m, "zone %s region %d %s free_buddies:",
++						   zone->name, r, migratetype_names[mt]);
++					for (o = 0; o < NR_PAGE_ORDERS; o++)
++						seq_printf(m, " %u", *steer_free_slot(zone, r, mt, o));
++					seq_putc(m, '\n');
++				}
++			}
++			if (tally) {
++				struct page *page;
++
++				for (o = 0; o < NR_PAGE_ORDERS; o++) {
++					for (mt = 0; mt < MIGRATE_TYPES; mt++) {
++						list_for_each_entry(page, &zone->free_area[o].free_list[mt], buddy_list) {
++							r = steer_region_of(zone, page_to_pfn(page));
++							buddies++;
++							if (r < 0)
++								outside++;
++							else
++								tally[((size_t)r * MIGRATE_TYPES + mt) * NR_PAGE_ORDERS + o]++;
++						}
++					}
++				}
++				for (r = 0; r < zone->steer_nregions; r++)
++					for (mt = 0; mt < MIGRATE_TYPES; mt++)
++						for (o = 0; o < NR_PAGE_ORDERS; o++)
++							if (tally[((size_t)r * MIGRATE_TYPES + mt) * NR_PAGE_ORDERS + o] !=
++							    *steer_free_slot(zone, r, mt, o))
++								bad++;
++			}
++			spin_unlock_irqrestore(&zone->lock, flags);
++			if (tally)
++				seq_printf(m, "zone %s index_check %s buddies %lu outside %lu bad_slots %lu\n",
++					   zone->name, bad ? "MISMATCH" : "ok", buddies, outside, bad);
++			kfree(tally);
++		}
+ 	}
+ 	return 0;
+ }
+-- 
+2.43.0
+

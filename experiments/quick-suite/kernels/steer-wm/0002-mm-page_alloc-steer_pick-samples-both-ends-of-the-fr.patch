@@ -1,0 +1,77 @@
+From d5f5ca55c40994e5f07fe8558050eb5143125e7e Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Thu, 29 Oct 2026 19:48:47 +0000
+Subject: [PATCH 02/10] mm/page_alloc: steer_pick samples both ends of the free
+ list
+
+Boot frees are queued at the tail in pfn order (FPI_TO_TAIL), so a head-only
+scan never saw the top region that memblock reservations had already tainted
+and opened the lowest region instead.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 40 +++++++++++++++++++++++++++++-----------
+ 1 file changed, 29 insertions(+), 11 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 24d08dbcf8c5..cdf91f62cab7 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2451,6 +2451,22 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	return NULL;
+ }
+ 
++/* Score a candidate: tainted regions first (most non-movable blocks wins), then the highest clean region. */
++static inline void steer_consider(struct zone *zone, struct page *page,
++				  struct page **best, long *best_score)
++{
++	int r = steer_region_of(zone, page_to_pfn(page));
++	long score = 0;
++
++	if (r >= 0)
++		score = zone->steer_nm[r] ?
++			(1L << 20) + ((long)zone->steer_nm[r] << 8) + r : r;
++	if (score > *best_score) {
++		*best_score = score;
++		*best = page;
++	}
++}
++
+ /*
+  * Choose the fallback buddy for a request of start_mt from the fallback_mt
+  * free list of area. Non-movable requests are steered (see steer_nonmovable);
+@@ -2468,18 +2484,20 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 	    !steer_mt_nonmovable(start_mt))
+ 		return get_page_from_free_area(area, fallback_mt);
+ 
++	/*
++	 * Sample both ends of the list: boot-time frees are queued at the
++	 * tail in pfn order (FPI_TO_TAIL), so the head alone would only ever
++	 * show the lowest region of a freshly booted zone.
++	 */
+ 	list_for_each_entry(page, &area->free_list[fallback_mt], buddy_list) {
+-		int r = steer_region_of(zone, page_to_pfn(page));
+-		long score = 0;
+-
+-		if (r >= 0)
+-			score = zone->steer_nm[r] ?
+-				(1L << 20) + ((long)zone->steer_nm[r] << 8) + r : r;
+-		if (score > best_score) {
+-			best_score = score;
+-			best = page;
+-		}
+-		if (++scanned >= steer_scan)
++		steer_consider(zone, page, &best, &best_score);
++		if (++scanned >= (steer_scan + 1) / 2)
++			break;
++	}
++	scanned = 0;
++	list_for_each_entry_reverse(page, &area->free_list[fallback_mt], buddy_list) {
++		steer_consider(zone, page, &best, &best_score);
++		if (++scanned >= steer_scan / 2)
+ 			break;
+ 	}
+ 	if (!best)
+-- 
+2.43.0
+

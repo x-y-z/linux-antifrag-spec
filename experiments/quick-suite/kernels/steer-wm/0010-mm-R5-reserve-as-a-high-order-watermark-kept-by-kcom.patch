@@ -1,0 +1,639 @@
+From c66a8e7f553a0a945b026781b24571e1768a9dda Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Sat, 31 Oct 2026 02:50:17 +0000
+Subject: [PATCH 10/10] mm: R5 reserve as a high-order watermark kept by
+ kcompactd (steer-wm patch 10)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The strict reserve of patch 9 holds the region bound but makes the
+requester pay: a movable whole-block request whose only candidates are
+reserve blocks is refused, so THP faults fall back and reclaim/compact
+directly while kswapd and kcompactd, whose tests count the reserve
+blocks as free, stay idle (MM-specs findings/11 §5.3).
+
+Turn the reserve into a per-zone high-order watermark that background
+work maintains:
+
+ * vm.steer_wm_blocks (default 0 = off): whole free pageblocks that must
+   exist OUTSIDE the tainted regions' reserves (clean regions in full, a
+   tainted region above r), computed from the per-region whole-block
+   counters of patches 4/7 (steer_avail_blocks / steer_blocks_low).
+ * kcompactd: while a zone is below the watermark (kcompactd_work_requested,
+   plus the 500 ms proactive tick), compact one 1 GiB region at a time with
+   both scanners pinned inside the region — the tainted region with the
+   most free fragments first (04 §3.4: produce a block inside a tainted
+   region out of its own fragments), then the clean one — until the
+   watermark holds. A pass that gains no block defers its region 2 s; a
+   zone with nothing to work on backs off 0.5 s .. 4 s.
+ * kswapd: pgdat_balanced() treats a zone as unbalanced for a whole-block
+   request while it is below the watermark (reclaims a compaction gap,
+   drops the order, wakes kcompactd — the defrag_mode pattern).
+ * direct compaction of a movable whole-block request and kcompactd's
+   regular work no longer stop at a free block they may not take
+   (compaction_suit_allocation_order, __compact_finished).
+ * the movable pick of patch 9 becomes a soft preference: when the only
+   whole blocks are reserve blocks it marks the zone (ZONE_STEER_WM_LOW,
+   rmqueue wakes kcompactd once the lock is dropped) and takes the head
+   (a breach, wm_soft_fallback) unless bit 16 of vm.steer_nonmovable or
+   vm.steer_reserve_strict asks for the refusal — the watermark-soft and
+   watermark-strict arms.
+
+Counters in /sys/kernel/debug/steer: wm_wakeups, wm_runs,
+wm_blocks_tainted / wm_blocks_clean, wm_noprogress, wm_backoff,
+wm_kswapd_unbalanced, wm_suit_continue, wm_finish_continue,
+wm_soft_fallback, wm_migrate_scanned / wm_free_scanned, and a per-zone
+"wm:" line (avail, low, backoff). Verified: the per-region whole-block
+sums equal nr_free_pages_blocks at every read and index_check reports
+bad_slots 0 under load; dmesg clean.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  16 ++++
+ mm/compaction.c        | 122 +++++++++++++++++++++++-
+ mm/internal.h          |  37 ++++++++
+ mm/mm_init.c           |   4 +
+ mm/page_alloc.c        | 207 ++++++++++++++++++++++++++++++++++++++++-
+ mm/vmscan.c            |  13 +++
+ 6 files changed, 390 insertions(+), 9 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index d53a57612dfc..1339a9304f25 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1135,6 +1135,18 @@ struct zone {
+ 	unsigned long		steer_free_pages[STEER_MAX_REGIONS];
+ 	/* ... and whole free pageblocks per region (free buddies of order >= pageblock_order, in pageblocks) */
+ 	unsigned int		steer_free_blocks[STEER_MAX_REGIONS];
++	/*
++	 * R5 as a high-order watermark (patch 10): kcompactd keeps at least
++	 * vm.steer_wm_blocks whole free pageblocks OUTSIDE the tainted
++	 * regions' reserves by compacting one 1 GiB region at a time.
++	 * steer_wm_next: jiffies before which the zone is not retried (back
++	 * off when a pass produced nothing); steer_wm_region_next: the same
++	 * per region; steer_wm_last_wake: rate limit of the allocator's wake.
++	 */
++	unsigned long		steer_wm_next;
++	unsigned long		steer_wm_backoff;
++	unsigned long		steer_wm_last_wake;
++	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+@@ -1213,6 +1225,10 @@ enum zone_flags {
+ 					 */
+ 	ZONE_RECLAIM_ACTIVE,		/* kswapd may be scanning the zone. */
+ 	ZONE_BELOW_HIGH,		/* zone is below high watermark. */
++	ZONE_STEER_WM_LOW,		/* a movable request met the R5 reserve:
++					 * wake kcompactd once the zone lock is
++					 * dropped (rmqueue).
++					 */
+ };
+ 
+ static inline unsigned long wmark_pages(const struct zone *z,
+diff --git a/mm/compaction.c b/mm/compaction.c
+index e204d041472b..70f74dfa7c1e 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2311,6 +2311,10 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 			return COMPACT_PARTIAL_SKIPPED;
+ 	}
+ 
++	/* R5 watermark pass: done once the zone is back above vm.steer_wm_blocks */
++	if (cc->steer_wm)
++		return steer_blocks_low(cc->zone) ? COMPACT_CONTINUE : COMPACT_SUCCESS;
++
+ 	if (cc->proactive_compaction) {
+ 		int score, wmark_low;
+ 		pg_data_t *pgdat;
+@@ -2358,6 +2362,18 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 		return COMPACT_CONTINUE;
+ 	}
+ 
++	/*
++	 * R5 watermark: a whole-block request of a movable caller (and kcompactd
++	 * working for one) may not take the blocks inside the tainted regions'
++	 * reserve, so a free block there does not finish the job.
++	 */
++	if (cc->order >= pageblock_order && steer_wm_on(cc->zone) &&
++	    (!cc->direct_compaction || cc->migratetype == MIGRATE_MOVABLE) &&
++	    steer_avail_blocks(cc->zone) < (1L << (cc->order - pageblock_order))) {
++		steer_wm_add(STEER_WM_FINISH_CONTINUE, 1);
++		return COMPACT_CONTINUE;
++	}
++
+ 	/* Direct compactor: Is a suitable page free? */
+ 	ret = COMPACT_NO_SUITABLE_PAGE;
+ 	for (order = cc->order; order < NR_PAGE_ORDERS; order++) {
+@@ -2540,8 +2556,20 @@ compaction_suit_allocation_order(struct zone *zone, unsigned int order,
+ 
+ 	watermark = wmark_pages(zone, alloc_flags & ALLOC_WMARK_MASK);
+ 	if (__zone_watermark_ok(zone, order, watermark, highest_zoneidx,
+-				alloc_flags, free_pages))
+-		return COMPACT_SUCCESS;
++				alloc_flags, free_pages)) {
++		/*
++		 * R5 watermark: the free whole blocks that satisfied the
++		 * order check may all be reserve blocks, which a movable
++		 * request (no ALLOC_STEER_NM) cannot take; compaction has to
++		 * make one outside the reserve.
++		 */
++		if (order >= pageblock_order && !(alloc_flags & ALLOC_STEER_NM) &&
++		    steer_wm_on(zone) &&
++		    steer_avail_blocks(zone) < (1L << (order - pageblock_order)))
++			steer_wm_add(STEER_WM_SUIT_CONTINUE, 1);
++		else
++			return COMPACT_SUCCESS;
++	}
+ 
+ 	/*
+ 	 * For unmovable allocations (without ALLOC_CMA), check if there is enough
+@@ -2616,7 +2644,11 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 	 * by ensuring the values are within zone boundaries.
+ 	 */
+ 	cc->fast_start_pfn = 0;
+-	if (cc->whole_zone) {
++	if (cc->steer_wm) {
++		/* R5 watermark pass: both scanners stay inside one 1 GiB region */
++		cc->migrate_pfn = cc->steer_lo;
++		cc->free_pfn = pageblock_start_pfn(cc->steer_hi - 1);
++	} else if (cc->whole_zone) {
+ 		cc->migrate_pfn = start_pfn;
+ 		cc->free_pfn = pageblock_start_pfn(end_pfn - 1);
+ 	} else {
+@@ -3060,7 +3092,78 @@ void compaction_unregister_node(struct node *node)
+ static inline bool kcompactd_work_requested(pg_data_t *pgdat)
+ {
+ 	return pgdat->kcompactd_max_order > 0 || kthread_should_stop() ||
+-		pgdat->proactive_compact_trigger;
++		pgdat->proactive_compact_trigger || steer_node_blocks_low(pgdat);
++}
++
++/*
++ * R5 reserve as a high-order watermark (MM-specs patch 10): while a zone has
++ * fewer than vm.steer_wm_blocks whole free pageblocks outside the tainted
++ * regions' reserves, compact one 1 GiB region at a time — the tainted region
++ * with the most free fragments first, then the clean one — with both
++ * scanners pinned inside the region, so that the fragments of a region are
++ * assembled into whole blocks of that region (a tainted region thereby gets
++ * back capacity for non-movable claims, 04 §3.4). A pass that produces no
++ * block defers its region; a zone with no region to work on backs off
++ * exponentially (0.5 s .. 4 s). kswapd is not involved beyond its balance
++ * test; the requester pays nothing here.
++ */
++void steer_wm_kcompactd(pg_data_t *pgdat)
++{
++	int zoneid;
++
++	for (zoneid = 0; zoneid < MAX_NR_ZONES; zoneid++) {
++		struct zone *zone = &pgdat->node_zones[zoneid];
++		int passes = 0;
++
++		if (!populated_zone(zone) || !steer_blocks_low(zone) ||
++		    time_before(jiffies, READ_ONCE(zone->steer_wm_next)))
++			continue;
++		/* enough order-0 room for migration targets, as compaction_suitable asks */
++		if (!__compaction_suitable(zone, pageblock_order, min_wmark_pages(zone),
++					   zoneid, zone_page_state(zone, NR_FREE_PAGES))) {
++			steer_wm_zone_backoff(zone, false);
++			continue;
++		}
++		while (steer_blocks_low(zone) && passes < 8 && !kthread_should_stop()) {
++			struct compact_control cc = {
++				.order = -1,
++				.search_order = -1,
++				.highest_zoneidx = zoneid,
++				.mode = MIGRATE_SYNC_LIGHT,
++				.ignore_skip_hint = true,
++				.no_set_skip_hint = true,
++				.gfp_mask = GFP_KERNEL,
++				.alloc_flags = ALLOC_WMARK_MIN,
++				.steer_wm = true,
++			};
++			unsigned long lo, hi;
++			bool tainted;
++			long before, after;
++			int r;
++
++			r = steer_wm_pick_region(zone, &lo, &hi, &tainted);
++			if (r < 0) {
++				steer_wm_zone_backoff(zone, false);
++				break;
++			}
++			cc.zone = zone;
++			cc.steer_lo = lo;
++			cc.steer_hi = hi;
++			before = READ_ONCE(zone->steer_free_blocks[r]);
++			compact_zone(&cc, NULL);
++			/* freed pages sit on the pcp lists until drained; let them coalesce */
++			drain_all_pages(zone);
++			after = READ_ONCE(zone->steer_free_blocks[r]);
++			steer_wm_region_done(zone, r, after - before, tainted);
++			steer_wm_zone_backoff(zone, after > before);
++			steer_wm_add(STEER_WM_MIGRATE_SCANNED, cc.total_migrate_scanned);
++			steer_wm_add(STEER_WM_FREE_SCANNED, cc.total_free_scanned);
++			count_compact_events(KCOMPACTD_MIGRATE_SCANNED, cc.total_migrate_scanned);
++			count_compact_events(KCOMPACTD_FREE_SCANNED, cc.total_free_scanned);
++			passes++;
++			cond_resched();
++		}
++	}
+ }
+ 
+ static bool kcompactd_node_suitable(pg_data_t *pgdat)
+@@ -3226,7 +3329,11 @@ static int kcompactd(void *p)
+ 			!pgdat->proactive_compact_trigger) {
+ 
+ 			psi_memstall_enter(&pflags);
+-			kcompactd_do_work(pgdat);
++			if (pgdat->kcompactd_max_order > 0)
++				kcompactd_do_work(pgdat);
++			/* R5 watermark: keep whole blocks outside the reserve */
++			if (steer_node_blocks_low(pgdat))
++				steer_wm_kcompactd(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 			/*
+ 			 * Reset the timeout value. The defer timeout from
+@@ -3244,6 +3351,11 @@ static int kcompactd(void *p)
+ 		 * on the fragmentation score, this timeout is updated.
+ 		 */
+ 		timeout = default_timeout;
++		if (steer_node_blocks_low(pgdat)) {
++			psi_memstall_enter(&pflags);
++			steer_wm_kcompactd(pgdat);
++			psi_memstall_leave(&pflags);
++		}
+ 		if (should_proactive_compact_node(pgdat)) {
+ 			unsigned int prev_score, score;
+ 
+diff --git a/mm/internal.h b/mm/internal.h
+index e04f849c1d15..dc8f3b0a7251 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -858,6 +858,9 @@ struct compact_control {
+ 					 * ensure forward progress.
+ 					 */
+ 	bool alloc_contig;		/* alloc_contig_range allocation */
++	bool steer_wm;			/* R5 watermark pass of kcompactd over [steer_lo, steer_hi) */
++	unsigned long steer_lo;
++	unsigned long steer_hi;
+ };
+ 
+ /*
+@@ -1658,4 +1661,38 @@ static inline bool can_spin_trylock(void)
+ void steer_init_reserved(void);
+ bool steer_compact_target_ok(struct zone *zone, unsigned long pfn);
+ 
++/*
++ * R5 reserve as a high-order watermark (patch 10). steer_wm_on: the reserve
++ * is on and vm.steer_wm_blocks > 0. steer_avail_blocks: whole free pageblocks
++ * of the zone outside the tainted regions' reserves (clean regions count in
++ * full, a tainted region counts max(0, free blocks - r)); advisory, read
++ * without zone->lock. steer_blocks_low: below the watermark.
++ */
++bool steer_wm_on(struct zone *zone);
++long steer_avail_blocks(struct zone *zone);
++bool steer_blocks_low(struct zone *zone);
++/* Region for the next kcompactd pass: pfn range, or -1 when none qualifies. */
++int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi,
++			 bool *tainted);
++void steer_wm_region_done(struct zone *zone, int r, long gained, bool tainted);
++void steer_wm_zone_backoff(struct zone *zone, bool progress);
++void steer_wm_kcompactd(pg_data_t *pgdat);
++bool steer_node_blocks_low(pg_data_t *pgdat);
++enum steer_wm_stat {
++	STEER_WM_WAKEUPS,		/* allocator wakes of kcompactd (rate-limited) */
++	STEER_WM_RUNS,			/* kcompactd region passes */
++	STEER_WM_BLOCKS_TAINTED,	/* whole blocks gained by passes over tainted regions */
++	STEER_WM_BLOCKS_CLEAN,		/* ... over clean regions */
++	STEER_WM_NOPROGRESS,		/* passes that gained nothing */
++	STEER_WM_BACKOFF,		/* zone-level back-offs (no region to work on) */
++	STEER_WM_KSWAPD_UNBALANCED,	/* pgdat_balanced: zone held unbalanced by the watermark */
++	STEER_WM_SUIT_CONTINUE,		/* compaction_suit_allocation_order: not SUCCESS because of the reserve */
++	STEER_WM_FINISH_CONTINUE,	/* compact_finished: kept going because the only blocks are reserve */
++	STEER_WM_SOFT_FALLBACK,		/* soft arm: movable request took a reserve block (escape) */
++	STEER_WM_MIGRATE_SCANNED,	/* pages scanned by the passes' migrate scanner */
++	STEER_WM_FREE_SCANNED,
++	NR_STEER_WM_STATS,
++};
++void steer_wm_add(enum steer_wm_stat s, long n);
++
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 5197fc816a56..ad58a92ee500 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1397,6 +1397,10 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	memset(zone->steer_nm, 0, sizeof(zone->steer_nm));
+ 	memset(zone->steer_free_pages, 0, sizeof(zone->steer_free_pages));
+ 	memset(zone->steer_free_blocks, 0, sizeof(zone->steer_free_blocks));
++	memset(zone->steer_wm_region_next, 0, sizeof(zone->steer_wm_region_next));
++	zone->steer_wm_next = 0;
++	zone->steer_wm_backoff = 0;
++	zone->steer_wm_last_wake = 0;
+ 	zone->block_free_base = pageblock_start_pfn(zone_start_pfn);
+ 	zone->block_free_n = size ? ((zone_start_pfn + size - 1) >> pageblock_order)
+ 				    - (zone->block_free_base >> pageblock_order) + 1 : 0;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 51c565a273cb..b09305ef931e 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -593,8 +593,42 @@ int steer_pack_scan __read_mostly = 16;
+ int steer_reserve __read_mostly;
+ int steer_reserve_wm __read_mostly = 1;
+ int steer_reserve_strict __read_mostly;
++/*
++ * vm.steer_wm_blocks (default 0 = off): R5 as a high-order watermark. With
++ * the reserve on, kcompactd keeps at least this many whole free pageblocks
++ * per zone OUTSIDE the tainted regions' reserves (clean regions in full,
++ * tainted regions above r), compacting one 1 GiB region at a time — tainted
++ * regions first (04 §3.4: produce a block inside a tainted region), then the
++ * clean region with the most free fragments. kswapd treats a zone as
++ * unbalanced for a whole-block request while it is below this watermark, and
++ * direct compaction of a movable whole-block request does not stop at a
++ * block it may not take. The movable pick itself becomes a soft preference:
++ * when the only whole blocks are inside the reserve it wakes kcompactd and
++ * takes the head (a breach, counted in wm_soft_fallback) unless bit 16 of
++ * vm.steer_nonmovable (or vm.steer_reserve_strict) asks for the refusal of
++ * patch 9.
++ */
++int steer_wm_blocks __read_mostly;
++#define STEER_WM_BACKOFF_MIN	(HZ / 2)
++#define STEER_WM_BACKOFF_MAX	(4 * HZ)
++#define STEER_WM_REGION_DEFER	(2 * HZ)
++static atomic_long_t steer_wm_stat[NR_STEER_WM_STATS];
++static const char * const steer_wm_stat_name[NR_STEER_WM_STATS] = {
++	"wm_wakeups", "wm_runs", "wm_blocks_tainted", "wm_blocks_clean",
++	"wm_noprogress", "wm_backoff", "wm_kswapd_unbalanced", "wm_suit_continue",
++	"wm_finish_continue", "wm_soft_fallback", "wm_migrate_scanned", "wm_free_scanned" };
+ static DEFINE_PER_CPU(bool, steer_refused);	/* set under zone->lock by steer_mov_pick(), read by __rmqueue() */
+ 
++void steer_wm_add(enum steer_wm_stat s, long n)
++{
++	atomic_long_add(n, &steer_wm_stat[s]);
++}
++
++static inline bool steer_strict(void)
++{
++	return steer_reserve_strict || (steer_nonmovable & 0x10000);
++}
++
+ static inline unsigned short *block_free_slot(struct zone *zone, unsigned long pfn)
+ {
+ 	unsigned long b = (pfn - zone->block_free_base) >> pageblock_order;
+@@ -757,6 +791,142 @@ bool steer_compact_target_ok(struct zone *zone, unsigned long pfn)
+ 	return false;
+ }
+ 
++/* ---- R5 as a high-order watermark (patch 10) ---- */
++
++bool steer_wm_on(struct zone *zone)
++{
++	return steer_wm_blocks > 0 && steer_reserve_on(zone);
++}
++
++/* Whole free pageblocks outside the reserve; clean regions in full, tainted above r. */
++long steer_avail_blocks(struct zone *zone)
++{
++	long sum = 0;
++	int r;
++
++	if (!steer_reserve_on(zone))
++		return zone_page_state(zone, NR_FREE_PAGES_BLOCKS) >> pageblock_order;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		long fb = READ_ONCE(zone->steer_free_blocks[r]);
++
++		if (!READ_ONCE(zone->steer_nm[r]))
++			sum += fb;
++		else if (fb > steer_reserve)
++			sum += fb - steer_reserve;
++	}
++	return sum;
++}
++
++bool steer_blocks_low(struct zone *zone)
++{
++	return steer_wm_on(zone) && steer_avail_blocks(zone) < steer_wm_blocks;
++}
++
++bool steer_node_blocks_low(pg_data_t *pgdat)
++{
++	int i;
++
++	for (i = 0; i < MAX_NR_ZONES; i++) {
++		struct zone *zone = &pgdat->node_zones[i];
++
++		if (populated_zone(zone) && steer_blocks_low(zone) &&
++		    !time_before(jiffies, READ_ONCE(zone->steer_wm_next)))
++			return true;
++	}
++	return false;
++}
++
++/* Called under zone->lock by the movable pick when the only whole blocks are reserve blocks. */
++static inline void steer_wm_low(struct zone *zone)
++{
++	if (steer_wm_on(zone) && !test_bit(ZONE_STEER_WM_LOW, &zone->flags))
++		set_bit(ZONE_STEER_WM_LOW, &zone->flags);
++}
++
++/* Called by rmqueue() without the lock: wake kcompactd at most once per jiffy. */
++static void steer_wm_wake(struct zone *zone)
++{
++	pg_data_t *pgdat = zone->zone_pgdat;
++
++	if (!steer_wm_on(zone) || time_before(jiffies, zone->steer_wm_next) ||
++	    READ_ONCE(zone->steer_wm_last_wake) == jiffies)
++		return;
++	WRITE_ONCE(zone->steer_wm_last_wake, jiffies);
++	if (!wq_has_sleeper(&pgdat->kcompactd_wait))
++		return;
++	steer_wm_add(STEER_WM_WAKEUPS, 1);
++	wake_up_interruptible(&pgdat->kcompactd_wait);
++}
++
++/*
++ * The region kcompactd should compact next: among the regions not deferred
++ * whose free pages outside whole blocks amount to at least one pageblock, a
++ * tainted one (the most fragments) before a clean one (the most fragments).
++ * Produces whole blocks out of a region's own fragments, i.e. 04 §3.4's
++ * "produce a block inside a tainted region" when a tainted region qualifies.
++ */
++int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi,
++			 bool *tainted)
++{
++	int r, best = -1;
++	long best_frag = 0;
++	bool best_tainted = false;
++	unsigned long flags;
++
++	if (!steer_wm_on(zone))
++		return -1;
++	spin_lock_irqsave(&zone->lock, flags);
++	for (r = 0; r < zone->steer_nregions; r++) {
++		long frag = (long)zone->steer_free_pages[r] -
++			    ((long)zone->steer_free_blocks[r] << pageblock_order);
++		bool t = zone->steer_nm[r] != 0;
++
++		if (frag < (long)pageblock_nr_pages ||
++		    time_before(jiffies, zone->steer_wm_region_next[r]))
++			continue;
++		if (best < 0 || (t && !best_tainted) ||
++		    (t == best_tainted && frag > best_frag)) {
++			best = r;
++			best_frag = frag;
++			best_tainted = t;
++		}
++	}
++	spin_unlock_irqrestore(&zone->lock, flags);
++	if (best < 0)
++		return -1;
++	*lo = max(zone->zone_start_pfn,
++		  (zone->steer_first_region + best) << STEER_REGION_ORDER);
++	*hi = min(zone_end_pfn(zone),
++		  (zone->steer_first_region + best + 1) << STEER_REGION_ORDER);
++	*tainted = best_tainted;
++	return best;
++}
++
++void steer_wm_region_done(struct zone *zone, int r, long gained, bool tainted)
++{
++	steer_wm_add(STEER_WM_RUNS, 1);
++	if (gained > 0)
++		steer_wm_add(tainted ? STEER_WM_BLOCKS_TAINTED : STEER_WM_BLOCKS_CLEAN, gained);
++	else {
++		steer_wm_add(STEER_WM_NOPROGRESS, 1);
++		WRITE_ONCE(zone->steer_wm_region_next[r], jiffies + STEER_WM_REGION_DEFER);
++	}
++}
++
++/* No region to work on (all deferred or without fragments): back off exponentially. */
++void steer_wm_zone_backoff(struct zone *zone, bool progress)
++{
++	if (progress) {
++		zone->steer_wm_backoff = 0;
++		return;
++	}
++	zone->steer_wm_backoff = zone->steer_wm_backoff ?
++		min_t(unsigned long, zone->steer_wm_backoff * 2, STEER_WM_BACKOFF_MAX) :
++		STEER_WM_BACKOFF_MIN;
++	WRITE_ONCE(zone->steer_wm_next, jiffies + zone->steer_wm_backoff);
++	steer_wm_add(STEER_WM_BACKOFF, 1);
++}
++
+ /* Must be called after current_gfp_context() which can change gfp_mask */
+ static inline unsigned int alloc_flags_steer(gfp_t gfp_mask)
+ {
+@@ -2325,7 +2495,8 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 			return page;
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
+-		if (steer_reserve_strict)
++		steer_wm_low(zone);
++		if (steer_strict())
+ 			goto refuse;
+ 		steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
+ 		return head;
+@@ -2341,9 +2512,12 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 		}
+ 	}
+ 	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_FALLBACK]);
+-	if (steer_reserve_strict)
++	steer_wm_low(zone);
++	if (steer_strict())
+ 		goto refuse;
+ 	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
++	if (steer_wm_on(zone))
++		steer_wm_add(STEER_WM_SOFT_FALLBACK, 1);
+ 	return head;
+ refuse:
+ 	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_STRICT]);
+@@ -4109,6 +4283,11 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 		clear_bit(ZONE_BOOSTED_WATERMARK, &zone->flags);
+ 		wakeup_kswapd(zone, 0, 0, zone_idx(zone));
+ 	}
++	/* R5 watermark: a movable pick met the reserve under zone->lock; wake kcompactd now */
++	if (unlikely(test_bit(ZONE_STEER_WM_LOW, &zone->flags))) {
++		clear_bit(ZONE_STEER_WM_LOW, &zone->flags);
++		steer_wm_wake(zone);
++	}
+ 
+ 	VM_BUG_ON_PAGE(page && bad_range(zone, page), page);
+ 	return page;
+@@ -7700,6 +7879,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_wm_blocks",
++		.data		= &steer_wm_blocks,
++		.maxlen		= sizeof(steer_wm_blocks),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -8811,12 +8999,16 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+-		   steer_reserve, steer_reserve_wm, steer_reserve_strict);
++		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
++		   steer_strict());
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
++	for (i = 0; i < NR_STEER_WM_STATS; i++)
++		seq_printf(m, "%s %ld\n", steer_wm_stat_name[i],
++			   atomic_long_read(&steer_wm_stat[i]));
+ 	for_each_populated_zone(zone) {
+ 		unsigned long flags;
+ 
+@@ -8842,6 +9034,13 @@ static int steer_show(struct seq_file *m, void *v)
+ 					   zone->steer_free_pages[i] >> pageblock_order);
+ 			spin_unlock_irqrestore(&zone->lock, flags);
+ 			seq_printf(m, " reserved_free %ld\n", steer_reserved_free(zone));
++			/* The watermark: whole blocks available outside the reserve against vm.steer_wm_blocks */
++			seq_printf(m, "zone %s wm: on %d blocks %d avail %ld low %d backoff_ms %u next_in_ms %ld\n",
++				   zone->name, steer_wm_on(zone), steer_wm_blocks,
++				   steer_avail_blocks(zone), steer_blocks_low(zone),
++				   jiffies_to_msecs(zone->steer_wm_backoff),
++				   time_after(zone->steer_wm_next, jiffies) ?
++				   (long)jiffies_to_msecs(zone->steer_wm_next - jiffies) : 0L);
+ 		}
+ 		if (zone->block_free) {
+ 			/* non-movable-labelled blocks by free pages: 0 | 1-127 | 128-255 | 256-383 | 384-511 | 512 */
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index f11491ee9ed5..9fe881c7432e 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -7010,6 +7010,19 @@ static bool pgdat_balanced(pg_data_t *pgdat, int order, int highest_zoneidx)
+ 		if (zone->percpu_drift_mark && free_pages < zone->percpu_drift_mark)
+ 			free_pages = zone_page_state_snapshot(zone, item);
+ 
++		/*
++		 * R5 watermark: for a whole-block request a zone whose free
++		 * blocks outside the tainted regions' reserve are below
++		 * vm.steer_wm_blocks is not balanced, however many reserve
++		 * blocks the order check above would see. kswapd then reclaims
++		 * a compaction gap (kswapd_shrink_node drops the order) and
++		 * wakes kcompactd, as in defrag_mode.
++		 */
++		if (order >= pageblock_order && steer_blocks_low(zone)) {
++			steer_wm_add(STEER_WM_KSWAPD_UNBALANCED, 1);
++			continue;
++		}
++
+ 		if (__zone_watermark_ok(zone, order, mark, highest_zoneidx,
+ 					0, free_pages))
+ 			return true;
+-- 
+2.43.0
+

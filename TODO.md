@@ -25,7 +25,7 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   still gets 1 of 3; `test_pages_isolated` fires only for the `ZONE_DMA` region, so `alloc_contig_pages()` refuses or
   fails those ranges before the isolation test, and no userspace per-page census shows why. Instrument the return path of
   `alloc_contig_range()` and fix the probe; until then read the region counts, not the probe.
-- [ ] **R5 as a high-order watermark instead of a refusal.** (`findings/11` §5.3, §6) The strict reserve holds the bound but
+- [x] **R5 as a high-order watermark instead of a refusal.** (done 2026-10-31, `findings/14`: as a complement to the refusal, yes — requester cost gone, kcompactd pays ≈ 0.25 % of the guest; as a replacement, no — the soft form breaches and ties the control when memory is full) (`findings/11` §5.3, §6) The strict reserve holds the bound but
   costs 12 % THP fallbacks, ~100× direct reclaim with kswapd idle and 25–35 % of the churn's throughput at 25 % headroom,
   because the mixes exhaust whole free blocks rather than free memory. Let kswapd/kcompactd balance on whole free blocks
   outside the tainted regions' reserve so that background compaction, not the requester, pays.

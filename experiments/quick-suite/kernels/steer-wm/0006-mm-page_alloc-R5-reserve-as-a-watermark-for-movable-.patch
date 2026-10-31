@@ -1,0 +1,183 @@
+From 83b1234f26e653bb5b887406d74844076d5cb1df Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Fri, 30 Oct 2026 17:09:53 +0000
+Subject: [PATCH 06/10] mm/page_alloc: R5 reserve as a watermark for movable
+ requests
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The soft form of patch 5 keeps movable pages out of a tainted region's
+reserve only while some other free buddy exists. In the memory-full pilot
+mix nothing else is free: every free page is one that reclaim or an
+munmap just produced, the request finds no acceptable buddy at any order
+and takes the head (mov_refused_fallback: 2.4 M times in the first three
+minutes at r = 32), and the next non-movable fallback again finds the
+tainted regions without a buddy and opens a fresh one. The model's
+alternative is to refuse or reclaim (findings/10 §3b).
+
+vm.steer_reserve_wm (default 1, effective only with the reserve on): the
+pages the reserve protects, per tainted region min(free, r pageblocks),
+are added to the unusable free pages of the watermark check for every
+request that is not non-movable (ALLOC_STEER_NM, set from the gfp
+migratetype next to ALLOC_CMA at the three places alloc_flags are built)
+and for kswapd's balance test, exactly like nr_free_highatomic. A movable
+request that would have to eat into the reserve therefore wakes kswapd or
+reclaims directly, and kswapd keeps reclaiming until the zone is balanced
+with the reserve excluded; non-movable requests see the whole free count
+and so can always take the reserved buddies. 0 restores the preference-
+only behaviour. The debugfs nm_blocks line reports the current deduction
+(reserved_free).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 58 ++++++++++++++++++++++++++++++++++++++++++++-----
+ mm/page_alloc.h |  1 +
+ 2 files changed, 53 insertions(+), 6 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3b285e4801e7..2175f086ac36 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -562,11 +562,21 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+  * or to reclaim. The symmetric fresh rule (openFresh) lets a non-movable
+  * claim open a clean region only if r pageblocks of it are free, falling
+  * back to the highest clean region with a buddy when none qualifies.
++ *
++ * vm.steer_reserve_wm (default 1): with the reserve on, the free pages that
++ * the reserve protects (per tainted region, min(free, r pageblocks)) count
++ * as unusable in the watermark check of movable requests and of kswapd's
++ * balance test, like the highatomic reserve. A movable request that would
++ * have to eat into the reserve therefore wakes kswapd / reclaims instead of
++ * taking the head (the "refuse or reclaim" cost of the model). Non-movable
++ * requests (ALLOC_STEER_NM) see the whole free count. 0 = the preference
++ * alone: when nothing else is free the reserve is broken, never reclaimed for.
+  */
+ int steer_nonmovable __read_mostly = 1;
+ int steer_scan __read_mostly = 4096;
+ int steer_pack_scan __read_mostly = 16;
+ int steer_reserve __read_mostly;
++int steer_reserve_wm __read_mostly = 1;
+ 
+ static inline unsigned short *block_free_slot(struct zone *zone, unsigned long pfn)
+ {
+@@ -671,6 +681,30 @@ static inline bool steer_mov_ok(struct zone *zone, int r, unsigned int order)
+ 	       zone->steer_free_pages[r] >= steer_reserve_pages() + (1UL << order);
+ }
+ 
++/*
++ * Free pages of the zone that the R5 reserve protects: per tainted region
++ * min(free, r pageblocks). Read without zone->lock by the watermark checks.
++ */
++static inline long steer_reserved_free(struct zone *zone)
++{
++	long sum = 0;
++	int r;
++
++	if (!steer_reserve_wm || !steer_reserve_on(zone))
++		return 0;
++	for (r = 0; r < zone->steer_nregions; r++)
++		if (READ_ONCE(zone->steer_nm[r]))
++			sum += min(READ_ONCE(zone->steer_free_pages[r]),
++				   steer_reserve_pages());
++	return sum;
++}
++
++/* Must be called after current_gfp_context() which can change gfp_mask */
++static inline unsigned int alloc_flags_steer(gfp_t gfp_mask)
++{
++	return gfp_migratetype(gfp_mask) == MIGRATE_MOVABLE ? 0 : ALLOC_STEER_NM;
++}
++
+ /* Called under zone->lock by every label change. */
+ static void steer_account(struct page *page, int old_mt, int new_mt)
+ {
+@@ -4131,6 +4165,9 @@ static inline long __zone_watermark_unusable_free(struct zone *z,
+ 	if (!(alloc_flags & ALLOC_CMA))
+ 		unusable_free += zone_page_state(z, NR_FREE_CMA_PAGES);
+ #endif
++	/* R5: movable requests (and kswapd) do not see the tainted regions' reserve */
++	if (!(alloc_flags & ALLOC_STEER_NM))
++		unusable_free += steer_reserved_free(z);
+ 
+ 	return unusable_free;
+ }
+@@ -5122,7 +5159,7 @@ alloc_flags_slowpath(gfp_t gfp_mask, unsigned int order)
+ 	} else if (unlikely(rt_or_dl_task(current)) && in_task())
+ 		alloc_flags |= ALLOC_MIN_RESERVE;
+ 
+-	alloc_flags |= alloc_flags_cma(gfp_mask);
++	alloc_flags |= (alloc_flags_cma(gfp_mask) | alloc_flags_steer(gfp_mask));
+ 
+ 	if (defrag_mode)
+ 		alloc_flags |= ALLOC_NOFRAGMENT;
+@@ -5433,7 +5470,7 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 
+ 	reserve_flags = __gfp_pfmemalloc_flags(gfp_mask);
+ 	if (reserve_flags)
+-		alloc_flags = alloc_flags_cma(gfp_mask) | reserve_flags |
++		alloc_flags = (alloc_flags_cma(gfp_mask) | alloc_flags_steer(gfp_mask)) | reserve_flags |
+ 				ac->alloc_flags | (alloc_flags & ALLOC_KSWAPD);
+ 
+ 	/*
+@@ -5666,7 +5703,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
+ 	    should_fail_alloc_page(gfp_mask, order))
+ 		return false;
+ 
+-	*alloc_flags |= alloc_flags_cma(gfp_mask);
++	*alloc_flags |= (alloc_flags_cma(gfp_mask) | alloc_flags_steer(gfp_mask));
+ 
+ 	/* Dirty zone balancing only done in the fast path */
+ 	ac->spread_dirty_pages = (gfp_mask & __GFP_WRITE);
+@@ -7550,6 +7587,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_reserve_wm",
++		.data		= &steer_reserve_wm,
++		.maxlen		= sizeof(steer_reserve_wm),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -8661,9 +8707,9 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+-		   steer_reserve);
++		   steer_reserve, steer_reserve_wm);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+@@ -8686,7 +8732,7 @@ static int steer_show(struct seq_file *m, void *v)
+ 				seq_printf(m, " %lu%s", zone->steer_free_pages[i] >> pageblock_order,
+ 					   !zone->steer_nm[i] ? "c" : steer_mov_ok(zone, i, 0) ? "t" : "T");
+ 			spin_unlock_irqrestore(&zone->lock, flags);
+-			seq_putc(m, '\n');
++			seq_printf(m, " reserved_free %ld\n", steer_reserved_free(zone));
+ 		}
+ 		if (zone->block_free) {
+ 			/* non-movable-labelled blocks by free pages: 0 | 1-127 | 128-255 | 256-383 | 384-511 | 512 */
+diff --git a/mm/page_alloc.h b/mm/page_alloc.h
+index b9259deddb59..89c8dcd854e5 100644
+--- a/mm/page_alloc.h
++++ b/mm/page_alloc.h
+@@ -56,6 +56,7 @@
+  * alloc_tag_sub_check().
+  */
+ #define ALLOC_NO_CODETAG       0x1000
++#define ALLOC_STEER_NM		0x2000 /* non-movable request: may use the R5 reserve of tainted regions */
+ 
+ /* Flags that allow allocations below the min watermark. */
+ #define ALLOC_RESERVES (ALLOC_NON_BLOCK|ALLOC_MIN_RESERVE|ALLOC_HIGHATOMIC|ALLOC_OOM)
+-- 
+2.43.0
+

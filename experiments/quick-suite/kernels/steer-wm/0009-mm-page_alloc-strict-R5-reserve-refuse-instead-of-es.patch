@@ -1,0 +1,162 @@
+From cdc3074c4f3c66fce657dbceb1b635f7234188cf Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Fri, 30 Oct 2026 17:25:56 +0000
+Subject: [PATCH 09/10] =?UTF-8?q?mm/page=5Falloc:=20strict=20R5=20reserve?=
+ =?UTF-8?q?=20=E2=80=94=20refuse=20instead=20of=20escaping?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The steer7 runs of the pilot mix show the escape clause at work: within
+the first 20 s the 3 GiB dd (large page-cache folios, order 9) and the
+anon rounds split every whole free block of the clean regions, and the
+next order-9 movable requests find whole blocks only in the tainted
+region's reserve; after one breach per region the rule lets them all in
+(703 refused-then-taken picks at r = 128 by the first sample) and the
+reserve is gone before any non-movable fallback needs it. The watermark
+form does not stop this: free memory stays far above the watermark as
+fragments, and an order-9 request cannot use fragments.
+
+vm.steer_reserve_strict (default 0): Rules.reserve itself. When a movable
+request has no acceptable buddy at any order (or the walk for the chosen
+region missed), steer_mov_pick() refuses; __rmqueue_smallest() returns
+NULL and __rmqueue() skips the claim/steal fallbacks (a per-cpu flag set
+under zone->lock), so the request fails in this zone: a THP fault or a
+large folio falls back to smaller pages, an order-0 request moves to the
+next zone and then wakes kswapd or reclaims directly, which produce
+fragments it may use. Counted as mov_refused_strict. The cost is
+hugepage capability inside tainted regions and extra reclaim; the
+guarantee is boot + ceil(peak / r) with no breach term.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 45 +++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 41 insertions(+), 4 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 6fa1272e6f30..51c565a273cb 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -576,12 +576,24 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+  * taking the head (the "refuse or reclaim" cost of the model). Non-movable
+  * requests (ALLOC_STEER_NM) see the whole free count. 0 = the preference
+  * alone: when nothing else is free the reserve is broken, never reclaimed for.
++ *
++ * vm.steer_reserve_strict (default 0): Rules.reserve itself instead of the
++ * escape clause. A movable request whose only candidates are reserve blocks
++ * (no acceptable buddy at any order, or the walk for the chosen region
++ * missed) gets NULL from __rmqueue() — no fallback to the typed lists — and
++ * so fails in this zone: an order-9 THP fault or large folio falls back to
++ * smaller pages, an order-0 request goes to the next zone and then to
++ * kswapd / direct reclaim, which produce fragments it can use. The reserve
++ * is then never consumed by movable content; the cost is hugepage
++ * capability inside the tainted regions and extra reclaim.
+  */
+ int steer_nonmovable __read_mostly = 1;
+ int steer_scan __read_mostly = 4096;
+ int steer_pack_scan __read_mostly = 16;
+ int steer_reserve __read_mostly;
+ int steer_reserve_wm __read_mostly = 1;
++int steer_reserve_strict __read_mostly;
++static DEFINE_PER_CPU(bool, steer_refused);	/* set under zone->lock by steer_mov_pick(), read by __rmqueue() */
+ 
+ static inline unsigned short *block_free_slot(struct zone *zone, unsigned long pfn)
+ {
+@@ -619,7 +631,7 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REDIRECT_CLEAN, STEER_MOV_REDIRECT_TAINTED, STEER_MOV_DEFERRED,
+        STEER_MOV_REFUSED_FALLBACK, STEER_MOV_WALK_MISS, STEER_MOV_WALK_STEPS,
+        STEER_FRESH_RESERVE_OK, STEER_FRESH_RESERVE_MISS, STEER_MOV_BREACH,
+-       STEER_COMPACT_REFUSED, NR_STEER_STATS };
++       STEER_COMPACT_REFUSED, STEER_MOV_REFUSED_STRICT, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -627,7 +639,7 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"mov_picks", "mov_head_clean", "mov_head_tainted", "mov_redirect_clean",
+ 	"mov_redirect_tainted", "mov_deferred", "mov_refused_fallback", "mov_walk_miss",
+ 	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach",
+-	"compact_refused" };
++	"compact_refused", "mov_refused_strict" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -2313,6 +2325,8 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 			return page;
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
++		if (steer_reserve_strict)
++			goto refuse;
+ 		steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
+ 		return head;
+ 	}
+@@ -2327,8 +2341,14 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 		}
+ 	}
+ 	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_FALLBACK]);
++	if (steer_reserve_strict)
++		goto refuse;
+ 	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
+ 	return head;
++refuse:
++	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_STRICT]);
++	__this_cpu_write(steer_refused, true);
++	return ERR_PTR(-ENOMEM);
+ }
+ 
+ /*
+@@ -2351,6 +2371,8 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 			continue;
+ 		if (migratetype == MIGRATE_MOVABLE) {
+ 			page = steer_mov_pick(zone, area, order, current_order, page);
++			if (IS_ERR(page))	/* strict reserve: refuse (steer_refused is set) */
++				return NULL;
+ 			if (!page)	/* an acceptable buddy exists at a higher order */
+ 				continue;
+ 		}
+@@ -3141,9 +3163,15 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 	 */
+ 	switch (*mode) {
+ 	case RMQUEUE_NORMAL:
++		__this_cpu_write(steer_refused, false);
+ 		page = __rmqueue_smallest(zone, order, migratetype);
+ 		if (page)
+ 			return page;
++		/* R5 strict: a movable request refused by the reserve does not fall back to the typed lists */
++		if (migratetype == MIGRATE_MOVABLE && __this_cpu_read(steer_refused)) {
++			__this_cpu_write(steer_refused, false);
++			return NULL;
++		}
+ 		fallthrough;
+ 	case RMQUEUE_CMA:
+ 		if (alloc_flags & ALLOC_CMA) {
+@@ -7663,6 +7691,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_reserve_strict",
++		.data		= &steer_reserve_strict,
++		.maxlen		= sizeof(steer_reserve_strict),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -8774,9 +8811,9 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+-		   steer_reserve, steer_reserve_wm);
++		   steer_reserve, steer_reserve_wm, steer_reserve_strict);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+-- 
+2.43.0
+
