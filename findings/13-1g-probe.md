@@ -195,6 +195,7 @@ Old probe = got / asked; clean = regions with no page_owner non-movable page; cl
 | `steer4agecap` (`12`) | 2 | 1, 2 / 3 | 2, 4 / 8 | **0, 2 / 5** | 1, 2 / 8 |
 | `steer5*`, `steer7*` escape forms (`11`) | 1–2 each | 1 / 3 | 1–3 / 8 (`steer7agecaprsv32`: 5 / 8) | 0–1 / 5 (`steer7agecaprsv32`: 3 / 5) | 1 / 8 |
 | **`steer9*` strict** (`11`), r = 32 / 128 | 2 + 2 + 1 | 1 / 3 in every run | **5 / 8** (regions 1, 2, 4, 5, 6) | **3 / 5** in every run | 1 / 8 |
+| `steer9pilotcaprsv32strict/run4`, `steer9agecaprsv32strict/run2` (§6.2, §6.5, new probe) | 1 + 1 | 1 / 3 ; new probe after flush 3 / 3 and 2 / 3 (3 / 3 after compaction) | 5 / 8 | 3 / 5 | 1 / 8 |
 | `steer9pilotcaprsv8strict` (`11`) | 2 | 1 / 3 | 4, 5 / 8 | 2, 3 / 5 | 1 / 8 |
 
 Two things the old column hid: the strict reserve ends every run with three of the five `ZONE_NORMAL` regions
@@ -260,8 +261,36 @@ seconds earlier).
 The number to report is the clean-region count (§5.2). For the probe itself the three passes plus the stop
 classes are enough to read any result: a candidate that fails on an anon or file page with no `PG_lru`, or on an
 ext4 buffer page, is a clean region that was busy; a candidate that fails on a slab folio, a page table or a
-reserved page is a tainted one. The aged strict run (`steer9agecaprsv32strict/run2`, in progress at the time of
-writing; its rows are appended below when it finishes) completes the picture for the 3 h mix.
+reserved page is a tainted one. The aged strict run (§6.5) completes the picture for the 3 h mix.
+
+### 6.5 The aged strict run, `steer9agecaprsv32strict/run2` (3 h mix, strict in effect)
+
+`env.txt`: `vm.steer_reserve = 32`, `vm.steer_reserve_wm = 1`, `vm.steer_reserve_strict = 1`; `fresh_reserve_ok 1`,
+`fresh_reserve_miss 0`. End state as in `11` §5 and as in run 1 of this arm (strict applied by hand there):
+`nm_blocks 0 0 0 114 447` for regions 4–8, page_owner regions 1, 2, 4, 5, 6 clean → clean regions **5 / 8**, clean
+`ZONE_NORMAL` **3 / 5**; old probe **1 / 3** at `p5-before`, **2 / 3** at `p5-after-compact` (run 1: 1 / 3 at both).
+The traced probe (request time 67–95 ms at `p5-before`, 15 ms at `p5-after-compact`):
+
+| tag | pass | got | region 4 | region 5 | region 6 | regions 7, 8 / 1, 3 |
+|---|---|---|---|---|---|---|
+| `p5-before` | as is | 1 / 3 (region 2) | att. 1 anon page, refcount 1, no `PG_lru` (A); att. 2 `test_pages_isolated` on bdev buffer page 0x10335b (B) | A, then B on 0x1490b3 | A, then B on 0x19a852 | slab folio (order 3, Reclaimable) at the first pfn of each (D) / reserved (C) |
+| | after drain | 1 / 3 | att. 1 anon page, refcount 2, no `PG_lru` (live); att. 2 B on 0x10335b | B on 0x1490b3 already at att. 1 (the scan passes: the batches were drained) | B on 0x19a852 at att. 1 | D / C |
+| | after flush | **2 / 3** (6, 2) | att. 1 a buffer page in flight (refcount 3, `private`, a free buddy a second later); att. 2–3 B on a *new* page 0x1103bb | B on a new page 0x17b014 at every attempt | **allocated** (8 migration rounds) | D / C |
+| `p5-after-compact` | as is | **2 / 3** (6, 2) | att. 1 anon page (a buddy a second later); then B on 0x1103bb (`DIRTY`) | B on 0x17b014 (`DIRTY ACTIVE`) | allocated | D / C |
+| | after drain | 2 / 3 | B on 0x1103bb | B on 0x17b014 | allocated | D / C |
+| | after flush | **3 / 3** (5, 6, 2) | B on 0x1103bb (clean again, still pinned) | **allocated** | allocated | D / C |
+
+The same two classes as in the pilot (§6.2), in the same order per candidate, with one difference that the 3 h
+mix makes: class B does not go away with one flush. The region-4 and region-5 pins that the flush at `p5-before`
+removed (0x10335b, 0x1490b3) were replaced within the same request by new ones (0x1103bb, 0x17b014) that were
+`DIRTY` 30 s later — metadata buffers of transactions that the still-running background deletion of the
+phase-4 files opened after the checkpoint; the flush at `p5-after-compact`, with the deletion finished, released
+0x17b014 and the probe got its three pages. 0x1103bb stayed pinned across both flushes, clean, with a reference:
+one of the buffers ext4 keeps referenced for the life of the mount (§4.2). So on the 3 h mix the strict reserve's
+three clean `ZONE_NORMAL` regions yield two gigantic pages while the guest is still writing metadata and three
+once it is quiet, against one for the old probe at the same instant — and zero clean `ZONE_NORMAL` regions, and
+therefore no second page from `ZONE_NORMAL` at any instant, for the aged controls of `08`. The `fio` memcg OOM
+kills in `dmesg-issues.txt` are the capped storm's, as in every `cap` run.
 
 ## 7. What this changes in the earlier notes
 
@@ -286,7 +315,7 @@ writing; its rows are appended below when it finishes) completes the picture for
 ## 8. Limitations and next steps
 
 * The kernel fix is checked on the debug guest after short phase-4-like loads (seven probes) and in the suite
-  runs below only indirectly (pass 2 emulates it from userspace); a full suite run on the `probe-debug` kernel
+  runs of §6 only indirectly (pass 2 emulates it from userspace; §6.3 is the one full run on the fixed kernel); a full suite run on the `probe-debug` kernel
   would confirm that the as-is pass matches the drain pass at the end of a real run.
 * `suite_pilot.sh` now parses the `strict` and `nowm` tokens (`vm.steer_reserve_strict=1`, `vm.steer_reserve_wm=0`) and
   records both sysctls in `env.txt`; `11`'s strict runs had them applied by hand (note at `11` §7), and a "strict" run whose
