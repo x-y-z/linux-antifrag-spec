@@ -31,7 +31,7 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   outside the tainted regions' reserve so that background compaction, not the requester, pays.
 - [x] **Confirm the fresh-claim mechanism directly.** (superseded by patch 4: `claim_fresh == claim_fresh_forced` at every snapshot, `findings/12` §3.1; the remaining question is how empty the index was at each forced claim, `12` §4) A debugfs dump of the order-10 Movable list by
   region at the first fresh claim (the trace only shows that no tainted candidate was in the sample).
-- [ ] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** on this guest in every run
+- [x] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** (fixed 2026-10-31: `--exec` dropped, shell exec loop added; no VM was running) on this guest in every run
   (`stressor terminated with unexpected signal 4`), taking the fork/pthread stressors down with it; the
   gcc loop still provides the churn. Drop `--exec` or replace it with a shell exec loop (phase A already
   avoids it).
