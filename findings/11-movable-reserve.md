@@ -225,6 +225,10 @@ path of `alloc_contig_range()` (TODO).
 
 ## 4. Results on the production mix (3 h churn, ≤ 75 % utilisation)
 
+> **Erratum (2026-10-31, `14` §5.6).** The "−25–35 % churn throughput" attributed below to the strict reserve compared runs
+> from different host batches; same-batch data in `findings/14-reserve-watermark.md` §3.3 shows no throughput effect of the
+> refusal. The THP-fallback, direct-reclaim and allocstall costs stand and are what patch 10 (`14`) removes.
+
 One run per R5 arm (r = 32) against the two `steer4agecap` runs of the patch-4 kernel that another
 session ran the same afternoon (same suite, same churn, `08`'s production mix: anon 25–50 %, a 1/4-of-RAM
 file, ≈ 25 % headroom, MemFree 1.6–4.3 GB at the samples).
