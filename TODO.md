@@ -13,7 +13,7 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   room, then rerun the memory-full pilot mix (`results/steerpackagecap/pilot-pressure`: anon up to 70 %
   + 3/8-of-RAM file), where even an exact pick has no free buddy in the tainted region to take.
   Result: only the strict form (refuse) holds the bound; the escape form ties the control; the cost is THP and direct reclaim.
-- [ ] **Residue lifetime.** (in progress: `findings/09-churn-residue.md` session) Identify the ≈ 70 blocks / ≈ 10 MB of churn residue that taint four regions
+- [x] **Residue lifetime.** (`findings/09-churn-residue.md`, commit 910f930: slab pages pinned by live objects + vmalloc bookkeeping, 5–14 sites per block; no userspace knob and no site rule recovers a region — only not opening it) Identify the ≈ 70 blocks / ≈ 10 MB of churn residue that taint four regions
   on every kernel (`page_owner_stacks.txt`; candidates: `__getblk_slow` buffer pages, kernfs/proc inodes,
   `alloc_slab_obj_exts`) and test whether a lifetime-aware `pick_tainted` (H5) changes the region count.
 - [x] **Spec gaps (`Proposal.lean`, `BinModel.lean`).** (`ModelGaps.lean`, commit 016cf2b, `findings/10-model-gaps.md`) State the taint bound for an exact oracle and make
@@ -29,7 +29,7 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   costs 12 % THP fallbacks, ~100× direct reclaim with kswapd idle and 25–35 % of the churn's throughput at 25 % headroom,
   because the mixes exhaust whole free blocks rather than free memory. Let kswapd/kcompactd balance on whole free blocks
   outside the tainted regions' reserve so that background compaction, not the requester, pays.
-- [ ] **Confirm the fresh-claim mechanism directly.** A debugfs dump of the order-10 Movable list by
+- [x] **Confirm the fresh-claim mechanism directly.** (superseded by patch 4: `claim_fresh == claim_fresh_forced` at every snapshot, `findings/12` §3.1; the remaining question is how empty the index was at each forced claim, `12` §4) A debugfs dump of the order-10 Movable list by
   region at the first fresh claim (the trace only shows that no tainted candidate was in the sample).
 - [ ] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** on this guest in every run
   (`stressor terminated with unexpected signal 4`), taking the fork/pthread stressors down with it; the
