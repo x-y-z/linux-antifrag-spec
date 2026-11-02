@@ -1,14 +1,17 @@
 # TODO
 
 Follow-ups noticed while running experiments; check off or move into a findings note when done.
+Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15` §8; the batch
+`DONE` markers under `results/logs/` are run bookkeeping, not items here.
 
 ## From the aging run (`findings/08-aging-run.md`, 2026-10-30)
 
-- [x] **Per-region free-buddy index in `steer_pick`.** (patch 4, commit c0ade5c, `steer4` arms running 2026-10-30) The 64-entry sample of the order-10 free list
+- [x] **Per-region free-buddy index in `steer_pick`.** (patch 4, commit c0ade5c, `steer4` arms, `findings/12`) The 64-entry sample of the order-10 free list
   misses the tainted region within 0.5–3 s of load and the fresh rule then opens every clean region once
   (4–5 fresh claims per run, none later). Replace the sample by per-region free lists or a per-region
   count of free order-≥9 buddies, rerun `steeragecap`; expected: fresh claims disappear, regions after
   the churn drop from 7 to 4 (boot + 1), 1 GiB probe recovers from 1/3.
+  Result: unforced fresh claims 0, storm at boot + 1 on aged lists; the churn still opens regions for lack of capacity (R5).
 - [x] **Movable-side rule (R5).** (`steer-r5` patches 5–9, `findings/11-movable-reserve.md`, 2026-10-30) Keep movable allocations out of tainted regions while clean ones have
   room, then rerun the memory-full pilot mix (`results/steerpackagecap/pilot-pressure`: anon up to 70 %
   + 3/8-of-RAM file), where even an exact pick has no free buddy in the tainted region to take.
@@ -29,12 +32,65 @@ Follow-ups noticed while running experiments; check off or move into a findings 
   costs 12 % THP fallbacks, ~100× direct reclaim with kswapd idle and 25–35 % of the churn's throughput at 25 % headroom,
   because the mixes exhaust whole free blocks rather than free memory. Let kswapd/kcompactd balance on whole free blocks
   outside the tainted regions' reserve so that background compaction, not the requester, pays.
-- [x] **Confirm the fresh-claim mechanism directly.** (superseded by patch 4: `claim_fresh == claim_fresh_forced` at every snapshot, `findings/12` §3.1; the remaining question is how empty the index was at each forced claim, `12` §4) A debugfs dump of the order-10 Movable list by
+  (The throughput figure was a cross-batch artefact, `findings/14` §5.6; the other costs were real and are what patch 10 removes.)
+- [x] **Confirm the fresh-claim mechanism directly.** (superseded by patch 4: `claim_fresh == claim_fresh_forced` at every snapshot, `findings/12` §3.1; the remaining question is how empty the index was at each forced claim, `12` §4 — see the open item below) A debugfs dump of the order-10 Movable list by
   region at the first fresh claim (the trace only shows that no tainted candidate was in the sample).
 - [x] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** (fixed 2026-10-31: `--exec` dropped, shell exec loop added; no VM was running) on this guest in every run
   (`stressor terminated with unexpected signal 4`), taking the fork/pthread stressors down with it; the
   gcc loop still provides the churn. Drop `--exec` or replace it with a shell exec loop (phase A already
   avoids it).
-- [ ] **Suite: R3 pack arm makes 2× the claims during churn** (784–842 vs 382–398) with no end-of-run
+- [ ] **Suite: R3 pack arm makes 2× the claims during churn** (784–842 vs 382–398 in `08`; 615–616 vs 337–385 in `12`) with no end-of-run
   difference — check whether best-fit refill drains the typed pool's fuller blocks and empties it more
   often, or whether it is relabelling traffic worth avoiding.
+- [ ] **Forced-claim dump** (`findings/12` §4): a trace event or ratelimited printk in rule 3 of the steered claim with the
+  per-region order-9/10 counts at each forced fresh claim, to show how empty "every tainted region empty" was — one buddy
+  short or hundreds. The 15-min sampler cannot resolve it.
+
+## From the 1 GiB probe (`findings/13` §8, 2026-10-31)
+
+- [ ] **Full suite run on the `probe-debug` kernel** (`lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()`): confirm that
+  the as-is pass of `probe_1g.sh` equals the drain pass at the end of a real run (checked so far on the debug guest after short
+  loads, seven probes, and in one full pilot run, `probefixpilotcaprsv32strict/run1`, where live readers refilled the batches).
+- [ ] **`host/summarize.py` headline column.** It still reports the old hugetlb "got / asked" (the kpageflags content view, `13` §5.1);
+  the clean-region count by page_owner (`host/probe1g_table.py`) should be the headline there too. Not changed while other
+  sessions' VMs were running the suite.
+- [ ] **Class-B pins** (ext4 metadata buffers referenced by jbd2 or the mount): whether `buffer_migrate_folio_norefs()` could migrate
+  a buffer whose only reference is a journal head on the checkpoint list is a kernel question outside this study; on this
+  guest it costs one `ZONE_NORMAL` region permanently in every configuration. Record, do not pursue here.
+- [x] **`suite_pilot.sh` parses `strict` / `nowm`** (2026-10-31) and records `vm.steer_reserve_wm` / `vm.steer_reserve_strict` in
+  `env.txt`; `11`'s strict runs had the sysctl applied by hand (note at `11` §7). A "strict" run whose `env.txt` lacks
+  `vm.steer_reserve_strict = 1` ran the escape form (`13` §6.1, re-filed as `results/steer9pilotcaprsv32/run1`).
+
+## From the watermark form (`findings/14` §6, 2026-10-31)
+
+- [ ] **Parameter sweep of the watermark.** 32 blocks, 0.5–4 s zone back-off, 2 s region defer, ≤ 8 region passes per wake and the
+  "≥ 1 block of fragments" trigger were set once from the smoke A/B; 43–50 % of passes gain no block in a memory-full zone, and
+  `wm_blocks = reserve` was a convenience. Sweep `vm.steer_wm_blocks` (smaller: less kcompactd CPU for the same containment if the
+  reserve is what matters; larger: THP supply) and the trigger.
+- [ ] **Third runs before changing any default** (two per watermark arm, two patch-9 strict production runs, one per watermark arm on the
+  pilot). The arm differences are 10–100× or exact; the within-arm spread is small; a third run is still the normal step.
+- [ ] **kswapd interaction in memory-full mixes.** `pgdat_balanced()` keeps the node unbalanced below the watermark: a quarter of the
+  control's kswapd reclaim at 25 % headroom, twice the control's when memory is full. Not isolated; a mix with page cache to
+  lose could pay more. Daemon cost from `/proc/<pid>/schedstat` (`suite_wm.sh` records it), not from `pgsteal_*` (inflated by
+  large folios).
+- [ ] **Evacuation (`MStep.evacuate`) never prototyped.** Patch 10's intra-region passes assemble a tainted region's blocks from its own
+  fragments; moving the tainted region's *movable* pages out into clean regions (04 §3.4) would need an inverted scanner pair and
+  was not built. The model says it keeps every invariant; liveness is not stated in Lean (`10` §4).
+- [ ] **Scaling.** Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
+  same rule reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that finds no clean whole
+  block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
+- [ ] **Same-batch controls.** Only same-batch comparisons of cost are meaningful (4–6 guests shared the host; churn work varies 2×
+  between batches). Any new arm needs a control in the same batch.
+
+## Model and design (`findings/10` §4, `04` §8, `15` §8)
+
+- [ ] **Block granularity and the pcp layer** in the bin model (04 §8 items 2–3): the reviewers' scenario of 04 §7 as a theorem, and
+  pcp ownership together with partly-used block conversion. `11` §5.2 measured the block-granularity gap (K is whole free
+  pageblocks under `ALLOC_NOFRAGMENT`); it is not in Lean.
+- [ ] **The eBPF hook surface** (04 §4) is not built; the prototype's policy is fixed C. The hook would receive the per-region index
+  (`zone->steer_free`), taint counts (`steer_nm`), whole-free-block counts and r; its candidate list must be `Complete` (10 §2) and
+  the kernel around it must enforce 10 §3b (i)–(iii). `15` §8 item 8.
+- [ ] **A bound that charges movable demand directly** instead of the breach count (10 §4): not written; the breach count is the honest
+  parameter since the same movable peak breaches 0 or many regions depending on when frees happen.
+- [ ] **Quantify `peak` under DCPerf-like workloads** (04 §8 item 4) to turn the bound into an expected number of 1 GB ranges per
+  machine size. Untouched.

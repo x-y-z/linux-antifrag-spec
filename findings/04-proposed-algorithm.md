@@ -1,6 +1,6 @@
 # A general anti-fragmentation algorithm for unmovable pages, with eBPF hooks
 
-Status: design draft, 2026-10-29. Formal counterpart: `specs/MMSpecs/MMSpecs/Proposal.lean`
+Status: design draft, 2026-10-29; §9 (added 2026-10-31) records what the prototype series built and tested of it. Formal counterpart: `specs/MMSpecs/MMSpecs/Proposal.lean`
 (theorem `taint_bound_policy`) building on `Patchsets.lean` (`BinModel.taint_bound`,
 `BinModel.base_can_scatter`, `SPB.taint_only_when_unavoidable`).
 
@@ -182,3 +182,28 @@ proposal answers the review thread rather than restating the patch.
    HIGHATOMIC/isolation/October-style conversion).
 4. Quantify `peak` under DCPerf-like workloads (see `05-experiments.md`) to turn the
    bound into an expected number of 1 GB ranges per machine size.
+
+## 9. Status after the prototype series (added 2026-10-31)
+
+The body above is the design draft of 2026-10-29 and is left as written; `15-synthesis.md` is
+the account of what was built on v7.3 between 2026-10-29 and 10-31 and what it showed. Kernel
+series: `steer-oct2026` patches 1–4, `steer-r5` patches 5–9, `steer-wm` patch 10, all exported
+under `experiments/quick-suite/kernels/`. Per requirement of §2:
+
+| req. | built as | tested in | status |
+|---|---|---|---|
+| R1 content tracking | label-based only: per-region count of non-movable-labelled blocks (`steer_nm`, patch 1), per-block free pages (patch 3), per-region free-buddy index by migratetype and order (`zone->steer_free`, patch 4), per-region whole-free-block count (patch 7); boot-reserved blocks counted once | 07, 12 (index page-exact at every read), 11, 14 | partial — labels, not content bits; blocks polluted by steals stay invisible to the policy (07 §4) |
+| R2 no pollution | `nosteal` (bit 2, van Riel's patch 4/5); otherwise v7.3's rules unchanged — `ALLOC_NOFRAGMENT` is implied on the two-zone guest anyway | 06, 07; `TypeFollowsContent.nonmovable_alloc_not_in_movable_block` proved | available; not the limiting factor in any run |
+| R3 pack regions | steered claim: most-tainted region with a buddy, else highest clean one — sampled (patches 1–2), then exact with deferral to lower orders and `claim_fresh_forced` (patch 4); within-region best-fit refill (`pack`, patch 3) | 07 (bound met with equality), 08 (sampled pick fails in the first second), 12 (exact pick: 0 misses, storm at boot + 1), 10 §2 (`Complete`) | **done** for the region choice; best-fit refill helps only on the full 3 GiB guest and doubles claims during churn |
+| R4 refuse rather than taint | not implemented for non-movable requests (`Proposal.refuse_admissible` covers it); the strict reserve refuses *movable* requests instead (patch 9) | — | unbuilt on the non-movable side |
+| R5 keep capacity in tainted regions | reserve of r whole free pageblocks per tainted region that movable allocations, pcp refills and compaction targets may not take (patches 5–8, escape form; patch 9, strict); the reserve as a per-zone high-order watermark kept by kcompactd compacting one region at a time, tainted first, with kswapd's balance test aware of it (patch 10) | 11 (only strict holds; whole blocks, not pages), 14 (strict + watermark = containment at the control's requester cost, ≈ 0.25 % of the guest in kcompactd; soft watermark alone breaches), 10 §3–3b (`Rules.reserve`, `Rules.escape`, obligations (i)–(iii)) | **done** as refusal + watermark; **evacuation of movable content out of tainted regions (§3.4) never prototyped** (`MStep.evacuate` proved safe, liveness open) |
+| R6 unmovable vs reclaimable inside tainted regions | not built | — | unbuilt |
+| R7 lock-free fast path | nothing added on the fast path: the index and counters are maintained under `zone->lock` in the free-list helpers; the strict reserve costs one buddy-order comparison per movable pick (11 §3.3) | 11, 14 (`walk_steps`, `index_check`) | not addressed; pcp ownership (Weiner) not integrated |
+| §4 eBPF hook surface | not built; the policy is fixed C. It would receive the per-region index, taint and whole-free-block counts and r, must see a `Complete` candidate list (10 §2) and sit inside a kernel that enforces 10 §3b (i)–(iii) | — | unbuilt (15 §8 item 8) |
+
+The theorem the kernel now instantiates is `ModelGaps.Combined.taint_bound_general`
+(tainted ≤ boot + ⌈peak/r⌉ + misses + breaches); the exact index makes misses 0 and the strict
+reserve makes breaches 0, and the measured region count is boot + 1 in every aged run of both
+mixes (15 §5). What §5 of this note says about K is sharpened by 10 §3 and 11 §5.2: K is the
+capacity *reserved* for non-movable content, in whole free pageblocks. The production form and its
+sysctls are in 14 §5.1 and 15 §6.
