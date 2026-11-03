@@ -28,10 +28,11 @@ cd "$VMDIR"
 case "$ARM" in *-[0-9]g|*-[0-9][0-9]g) MEM=${ARM##*-}; MEM=${MEM%g}G ;; *) MEM=${MEM:-8G} ;; esac   # arm suffix -4g => 4 GiB guest
 KSTEM=${ARM%%-*}   # arm prefix tfc/steer => kernel build linux-tfc/linux-steer: strip the suffix tokens in any order
 KSTEM=$(echo "$KSTEM" | sed -E "s/(defrag|cap|nosteal|pack|age|pilot|rsv[0-9]+)//g")
+case "${KERNEL:-}" in */*|"") ;; *) KERNEL=${KBUILDS:-/raid/ziy/build}/linux-$KERNEL/arch/arm64/boot/Image ;; esac   # KERNEL=steer10 (a stem) means that build (2026-11-03)
 if [ -z "${KERNEL:-}" ] && [ -n "$KSTEM" ] && [ "$KSTEM" != base ]; then
   KERNEL=${KBUILDS:-/raid/ziy/build}/linux-$KSTEM/arch/arm64/boot/Image
-  [ -f "$KERNEL" ] || { log "no kernel image for arm '$ARM': $KERNEL"; exit 1; }
 fi
+[ -z "${KERNEL:-}" ] || [ -f "$KERNEL" ] || { log "no kernel image for arm '$ARM': $KERNEL"; exit 1; }
 { echo "arm=$ARM mem=$MEM kernel=${KERNEL:-default(kdev.env)}"; [ -n "${KERNEL:-}" ] && sha256sum "$KERNEL"; } > "$RES/kernel.txt"
 log "booting VM port=$PORT mem=$MEM kernel=${KERNEL:-default} overlay=$OVL share=$ROOT"
 ( MEM=$MEM IMG=$OVL SHARE=$ROOT SSH_PORT=$PORT timeout $((MAXT+600)) ./run.sh "${KERNEL:-}" page_owner=on transparent_hugepage=madvise </dev/null > "$RES/console.log" 2>&1 || true ) &

@@ -31,19 +31,22 @@ esac
 SB=1; case "$ARM" in *nosteal*) SB=$((SB|2)) ;; esac; case "$ARM" in *pack*) SB=$((SB|4)) ;; esac
 RSV=0; case "$ARM" in *rsv[0-9]*) RSV=$(echo "$ARM" | sed -E 's/.*rsv([0-9]+).*/\1/'); SB=$((SB|8)) ;; esac
 STRICT=0; case "$ARM" in *strict*) STRICT=1; SB=$((SB|65536)) ;; esac
-WM=0; case "$ARM" in *wm*) WM=$(echo "$ARM" | sed -E 's/.*wm([0-9]*).*/\1/'); [ -z "$WM" ] && WM=32 ;; esac
+NOWM=0; case "$ARM" in *nowm*) NOWM=1 ;; esac   # patch 6's watermark form off (2026-11-03: was read as `wm`)
+WM=0; case "$ARM" in *nowm*) ;; *wm*) WM=$(echo "$ARM" | sed -E 's/.*wm([0-9]*).*/\1/'); [ -z "$WM" ] && WM=32 ;; esac
 if [ $SB -ne 1 ]; then sysctl -w vm.steer_nonmovable=$SB; fi
 if [ $RSV -gt 0 ]; then sysctl -w vm.steer_reserve=$RSV || echo "WARN: no vm.steer_reserve on this kernel"; fi
 if [ $STRICT = 1 ]; then sysctl -w vm.steer_reserve_strict=1 || echo "WARN: no vm.steer_reserve_strict on this kernel"; fi
 if [ $WM -gt 0 ]; then sysctl -w vm.steer_wm_blocks=$WM || echo "WARN: no vm.steer_wm_blocks on this kernel"; fi
+if [ $NOWM = 1 ]; then sysctl -w vm.steer_reserve_wm=0 || echo "WARN: no vm.steer_reserve_wm on this kernel"; fi
 PILOT=0; case "$ARM" in *pilot*) PILOT=1 ;; esac
 # cap: run the phase-1 storm inside a 512 MB memory cgroup so its slab peak stays well under one 1 GiB region
 CAP=0; case "$ARM" in *cap*) CAP=1 ;; esac
 # age: hours of mixed churn before phase 1 so that free-list order no longer tracks pfn order (findings/05 suite 2, findings/07 §3c);
 # AGE_T seconds (default 10800, not scaled by SCALE), a taint sample every AGE_SAMPLE s (default 900)
 AGE=0; case "$ARM" in *age*|*pilot*) AGE=1 ;; esac
-sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan vm.steer_reserve vm.steer_reserve_strict vm.steer_wm_blocks >> "$OUT/env.txt" 2>/dev/null || true
-echo "pilot=$PILOT reserve=$RSV strict=$STRICT wm=$WM" >> "$OUT/env.txt"
+sysctl vm.defrag_mode >> "$OUT/env.txt"; sysctl vm.steer_nonmovable vm.steer_scan vm.steer_pack_scan vm.steer_reserve vm.steer_reserve_wm vm.steer_reserve_strict vm.steer_wm_blocks vm.steer_r4 >> "$OUT/env.txt" 2>/dev/null || true
+echo "pilot=$PILOT reserve=$RSV strict=$STRICT wm=$WM nowm=$NOWM" >> "$OUT/env.txt"
+echo "script $(basename "$0") sha256 $(sha256sum "$0" | cut -c1-16)" >> "$OUT/env.txt"
 # CPU time of the background workers: schedstat = run_ns wait_ns timeslices; stat fields 14/15 = utime stime (ticks)
 kcost() { for k in kswapd0 kcompactd0; do p=$(pgrep -x $k | head -1); [ -n "$p" ] && echo "$k schedstat $(cat /proc/$p/schedstat) utime_stime $(awk '{print $14, $15}' /proc/$p/stat)"; done; }
 cp /proc/vmstat "$OUT/vmstat-start.txt"
@@ -130,7 +133,8 @@ rm -rf $WORK/files &
 xsnap p1-slab
 
 T=$(dur 300); say "phase 2: process churn ${T}s"
-stress-ng --fork 4 --exec 2 --pthread 2 --vfork 1 -t $T -q &
+stress-ng --fork 4 --pthread 2 --vfork 1 -t $T -q &   # --exec dropped (SIGILL on this guest took the stressor down; suite.sh had the fix since 2026-10-31, here since 2026-11-03)
+( end=$((SECONDS+T)); while [ $SECONDS -lt $end ]; do for i in 1 2 3 4; do bash -c 'exec /bin/true' & done; wait; done ) &   # exec churn in its place
 ( end=$((SECONDS+T)); i=0; while [ $SECONDS -lt $end ]; do
     printf 'int main(){return %d;}\n' $i > $WORK/t.c; gcc -O1 -o $WORK/t $WORK/t.c 2>/dev/null; $WORK/t; i=$((i+1)); done; echo "compiles: $i" ) &
 wait

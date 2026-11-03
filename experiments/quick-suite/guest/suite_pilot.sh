@@ -125,7 +125,8 @@ rm -rf $WORK/files &
 xsnap p1-slab
 
 T=$(dur 300); say "phase 2: process churn ${T}s"
-stress-ng --fork 4 --exec 2 --pthread 2 --vfork 1 -t $T -q &
+stress-ng --fork 4 --pthread 2 --vfork 1 -t $T -q &   # --exec dropped (SIGILL on this guest took the stressor down; suite.sh had the fix since 2026-10-31, here since 2026-11-03)
+( end=$((SECONDS+T)); while [ $SECONDS -lt $end ]; do for i in 1 2 3 4; do bash -c 'exec /bin/true' & done; wait; done ) &   # exec churn in its place
 ( end=$((SECONDS+T)); i=0; while [ $SECONDS -lt $end ]; do
     printf 'int main(){return %d;}\n' $i > $WORK/t.c; gcc -O1 -o $WORK/t $WORK/t.c 2>/dev/null; $WORK/t; i=$((i+1)); done; echo "compiles: $i" ) &
 wait

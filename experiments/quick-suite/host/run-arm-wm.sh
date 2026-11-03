@@ -28,10 +28,11 @@ cd "$VMDIR"
 case "$ARM" in *-[0-9]g|*-[0-9][0-9]g) MEM=${ARM##*-}; MEM=${MEM%g}G ;; *) MEM=${MEM:-8G} ;; esac   # arm suffix -4g => 4 GiB guest
 KSTEM=${ARM%%-*}   # arm prefix tfc/steer => kernel build linux-tfc/linux-steer: strip the suffix tokens in any order
 KSTEM=$(echo "$KSTEM" | sed -E "s/(defrag|cap|nosteal|pack|age|pilot|rsv[0-9]+|wm[0-9]*|strict)//g")
+case "${KERNEL:-}" in */*|"") ;; *) KERNEL=${KBUILDS:-/raid/ziy/build}/linux-$KERNEL/arch/arm64/boot/Image ;; esac   # KERNEL=steer10 (a stem) means that build (2026-11-03)
 if [ -z "${KERNEL:-}" ] && [ -n "$KSTEM" ] && [ "$KSTEM" != base ]; then
   KERNEL=${KBUILDS:-/raid/ziy/build}/linux-$KSTEM/arch/arm64/boot/Image
-  [ -f "$KERNEL" ] || { log "no kernel image for arm '$ARM': $KERNEL"; exit 1; }
 fi
+[ -z "${KERNEL:-}" ] || [ -f "$KERNEL" ] || { log "no kernel image for arm '$ARM': $KERNEL"; exit 1; }
 { echo "arm=$ARM mem=$MEM kernel=${KERNEL:-default(kdev.env)}"; [ -n "${KERNEL:-}" ] && sha256sum "$KERNEL"; } > "$RES/kernel.txt"
 log "booting VM port=$PORT mem=$MEM kernel=${KERNEL:-default} overlay=$OVL share=$ROOT"
 ( MEM=$MEM IMG=$OVL SHARE=$ROOT SSH_PORT=$PORT timeout $((MAXT+600)) ./run.sh "${KERNEL:-}" page_owner=on transparent_hugepage=madvise </dev/null > "$RES/console.log" 2>&1 || true ) &
@@ -40,6 +41,7 @@ cleanup() { kill $QPID 2>/dev/null || true; rm -f "$OVL"; }
 trap cleanup EXIT
 for i in $(seq 1 60); do $SSH true 2>/dev/null && break; sleep 3; done
 $SSH true || { log "ssh never came up"; exit 1; }
+"$HERE/host_record.sh" "$OVL" "$RES/host-start.txt" || true   # host side of the run (review D10, 2026-11-03)
 log "guest up; starting suite detached (scale=$SCALE)"
 $SSH "cd /root && nohup setsid env ${SUITE_ENV:-} bash /mnt/host/guest/${SUITE:-suite_wm.sh} $ARM /mnt/host/results/$ARM/run$REP $SCALE >/dev/null 2>&1 </dev/null &"
 t0=$SECONDS
@@ -48,6 +50,7 @@ while [ ! -f "$RES/DONE" ]; do
   kill -0 $QPID 2>/dev/null || { log "VM exited before suite finished"; exit 1; }
   [ $((SECONDS-t0)) -lt $MAXT ] || { log "suite timed out after ${MAXT}s"; $SSH "dmesg > /mnt/host/results/$ARM/run$REP/dmesg.txt" || true; exit 1; }
 done
+"$HERE/host_record.sh" "$OVL" "$RES/host-end.txt" || true
 log "suite finished in $((SECONDS-t0))s; collecting dmesg and powering off"
 $SSH "dmesg > /mnt/host/results/$ARM/run$REP/dmesg.txt; poweroff" 2>/dev/null || true
 wait $QPID || true

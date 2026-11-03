@@ -44,7 +44,9 @@ def row(run, tag):
         r['content_free'] = '%d / %d' % (nreg - len(content), nreg)
         r['clean_list'] = ','.join(str(x) for x in range(1, nreg + 1) if x not in dirty)
     elif po and 'nonmovable_alloc' in po:
-        r['clean'] = '%d / %d' % (nreg - po['nonmovable_alloc']['regions_1g'], nreg)
+        # the taint rule excludes migrated records; the older aggregate field includes them (triage A7, 2026-11-03)
+        nm = po.get('nonmovable_alloc_excl_migrated') or po['nonmovable_alloc']
+        r['clean'] = '%d / %d' % (nreg - nm['regions_1g'], nreg)
         r['clean_normal'] = '-'; r['content_free'] = '%d / %d' % (b['FREE'] + b['MOVABLE_ONLY'], nreg) if b else '-'
     for mode in ('asis', 'drain', 'flush'):
         p = load(os.path.join(run, 'probe', '%s.p1g.%s.json' % (tag, mode)))
