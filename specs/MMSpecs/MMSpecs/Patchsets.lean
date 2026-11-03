@@ -79,14 +79,29 @@ theorem firstStealFallback_not_movable (z : Zone g) (c : Nat) (mt mt' : MT)
   simp only [List.mem_filter, decide_eq_true_eq] at hmem
   exact hmem.2
 
-/-- The patched step relation: identical to `Linux.Step` except for the claim
-threshold and the steal fallback list (compaction capture is not modelled). -/
+/-- The patched step relation: `Linux.Step` with exactly two constructors replaced —
+`claimBlock` uses `claimThresholdMet'` (patch 3/5) and `steal` consults
+`firstStealFallback` (patch 4/5); every other constructor is copied unchanged
+(compaction capture is not modelled). Spelling the constructors out, rather than
+wrapping `Linux.Step` behind an event-level guard, keeps the whole-block claim
+`claimBig` from a movable list (allowed by the series: movable → non-movable always)
+and removes the old threshold for movable requests as well. -/
 inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
-  | base {z z' : Zone g} {e : Event} :
-      Linux.Step fl z e z' →
-      (∀ p o mt, e = .alloc p o mt → ¬ ∃ c mt', fl.nofragment = false ∧ o ≤ c ∧
-          firstFallback z c mt = some mt' ∧ mt' = .movable ∧ mt ≠ .movable) →
-      Step fl z e z'
+  | smallest {z : Zone g} {o c : Nat} {mt : MT} {p : Nat} :
+      smallestAt z o c mt p →
+      Step fl z (.alloc p o mt) (allocate (expand z p c o mt) p o mt)
+  | fromReserve {z : Zone g} {o c : Nat} {mt : MT} {p : Nat} :
+      (fl.highatomic = true ∨ fl.mayUseReserve = true) →
+      smallestAt z o c .highatomic p →
+      Step fl z (.alloc p o mt) (allocate (expand z p c o .highatomic) p o mt)
+  | claimBig {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} :
+      noFreeOfType z o mt →
+      claimMinOrder g o fl ≤ c → c ≤ g.maxOrder → g.pageblockOrder ≤ c →
+      shouldTryClaim g c mt = true →
+      firstFallback z c mt = some mt' → p ∈ z.freeList c mt' →
+      Step fl z (.alloc p o mt) (allocate (expand (setLabelRange z p c mt) p c o mt) p o mt)
+  /-- `try_to_claim_block` below pageblock order with the series' threshold
+  `should_claim_used_block()` in place of v7.3's. -/
   | claimBlock {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} {c' p' : Nat} :
       noFreeOfType z o mt →
       claimMinOrder g o fl ≤ c → c < g.pageblockOrder →
@@ -97,11 +112,54 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
       smallestAt (relabelBlock z (g.blockOf p) mt) o c' mt p' →
       Step fl z (.alloc p' o mt)
         (allocate (expand (relabelBlock z (g.blockOf p) mt) p' c' o mt) p' o mt)
+  /-- `__rmqueue_steal` over the series' fallback list (no MOVABLE list for a
+  non-movable request). -/
   | steal {z : Zone g} {o c : Nat} {mt mt' : MT} {p : Nat} :
       fl.nofragment = false →
       noFreeOfType z o mt →
       o ≤ c → firstStealFallback z c mt = some mt' → p ∈ z.freeList c mt' →
       Step fl z (.alloc p o mt) (allocate (expand z p c o mt') p o mt)
+  | freeDirect {z : Zone g} {p o : Nat} :
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
+      (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
+      Step fl z (.free p o) (freeOne z p o (z.label (g.blockOf p)))
+  | pcpPut {z : Zone g} {p o : Nat} :
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o →
+      Step fl z (.pcpPut p o)
+        { z with pcp := (p, o, pcpListType (z.label (g.blockOf p))) :: z.pcp }
+  /-- `rmqueue_bulk` refills through the *patched* `__rmqueue`. -/
+  | pcpBulk {z z' : Zone g} {p o : Nat} {mt : MT} :
+      Step fl z (.alloc p o mt) z' → pcpAllowedOrder g o →
+      Step fl z (.pcpPut p o) { z' with pcp := (p, o, mt) :: z'.pcp }
+  | pcpDrain {z : Zone g} {p o : Nat} {lmt : MT} :
+      (p, o, lmt) ∈ z.pcp →
+      (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
+      (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
+      Step fl z (.pcpDrain p o)
+        (freeOne { z with pcp := z.pcp.erase (p, o, lmt) } p o (z.label (g.blockOf p)))
+  | pcpAlloc {z : Zone g} {p o : Nat} {lmt : MT} :
+      (p, o, lmt) ∈ z.pcp →
+      Step fl z (.alloc p o lmt) (allocate { z with pcp := z.pcp.erase (p, o, lmt) } p o lmt)
+  | migrate {z : Zone g} {a d : Nat} :
+      (z.page a).isMovableContent = true → a < g.nrPages → z.page d = .free 0 →
+      z.label (g.blockOf d) = .movable →
+      Step fl z (.migrate a d) (freeOne (allocate z d 0 .movable) a 0 (z.label (g.blockOf a)))
+  | reserveHA {z : Zone g} {b q : Nat} :
+      (z.label b).mergeable = true → b < g.nrBlocks →
+      g.blockOf q = b → (z.page q).isUsed = true →
+      Step fl z (.reserveHA b) (relabelBlock z b .highatomic)
+  | unreserveHA {z : Zone g} {b p c : Nat} {mt : MT} :
+      z.label b = .highatomic → mt.isPcp = true →
+      g.blockOf p = b → z.page p = .free c → c < g.pageblockOrder →
+      Step fl z (.unreserveHA b mt) (relabelBlock z b mt)
+  | unreserveHABig {z : Zone g} {p c : Nat} {mt : MT} :
+      z.freeMT p = .highatomic → mt.isPcp = true →
+      z.page p = .free c → g.pageblockOrder ≤ c →
+      Step fl z (.unreserveHA (g.blockOf p) mt)
+        { setLabelRange z p c mt with freeMT := Function.update z.freeMT p mt }
 
 /-- **Goal property of the series** (cover letter: "keeps new placements to
 their own type and stops polluting movable blocks"): through the buddy paths,
@@ -117,33 +175,20 @@ theorem nonmovable_alloc_not_in_movable_block {fl : AllocFlags}
     ∀ q, p ≤ q → q < p + 2 ^ o → z'.label (g.blockOf q) ≠ .movable := by
   intro q h1 h2
   cases hs with
-  | base hs' hcond =>
-    cases hs' with
-    | smallest hsm =>
-      obtain ⟨hoc, hmem, -⟩ := hsm
-      rw [mem_freeList] at hmem
-      simp only [allocate_label, expand_label]
-      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; exact hmt
-    | fromReserve _ hsm =>
-      obtain ⟨hoc, hmem, -⟩ := hsm
-      rw [mem_freeList] at hmem
-      simp only [allocate_label, expand_label]
-      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; decide
-    | claimBig _ hmin _ hc _ _ hmem =>
-      rw [mem_freeList] at hmem
-      have hoc := le_trans (le_claimMinOrder g o fl) hmin
-      rw [claimBig_label hwf hmem.2.1 hc hoc q h1 h2]; exact hmt
-    | claimBlock _ _ hc _ _ hmem _ hsm =>
-      rw [mem_freeList] at hmem
-      simp only [allocate_label, expand_label]
-      rw [claimBlock_label hwf hh hmem.2.1 hc hsm q h1 h2]; exact hmt
-    | steal hnf _ hoc hff hmem _ =>
-      rw [mem_freeList] at hmem
-      simp only [allocate_label, expand_label]
-      rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]
-      intro hmov
-      exact hcond p o mt rfl ⟨_, _, hnf, hoc, hff, hmov, hmt⟩
-    | pcpAlloc hmem => exact absurd hmem (hnotpcp _)
+  | smallest hsm =>
+    obtain ⟨hoc, hmem, -⟩ := hsm
+    rw [mem_freeList] at hmem
+    simp only [allocate_label, expand_label]
+    rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; exact hmt
+  | fromReserve _ hsm =>
+    obtain ⟨hoc, hmem, -⟩ := hsm
+    rw [mem_freeList] at hmem
+    simp only [allocate_label, expand_label]
+    rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]; decide
+  | claimBig _ hmin _ hc _ _ hmem =>
+    rw [mem_freeList] at hmem
+    have hoc := le_trans (le_claimMinOrder g o fl) hmin
+    rw [claimBig_label hwf hmem.2.1 hc hoc q h1 h2]; exact hmt
   | claimBlock _ _ hc _ _ hmem _ hsm =>
     rw [mem_freeList] at hmem
     simp only [allocate_label, expand_label]
@@ -153,6 +198,7 @@ theorem nonmovable_alloc_not_in_movable_block {fl : AllocFlags}
     simp only [allocate_label, expand_label]
     rw [label_of_head hwf hh hmem.2.1 hmem.2.2 hoc q h1 h2]
     exact firstStealFallback_not_movable z _ mt _ hmt hff
+  | pcpAlloc hmem => exact absurd hmem (hnotpcp _)
 
 end TypeFollowsContent
 

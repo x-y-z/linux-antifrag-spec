@@ -1370,9 +1370,11 @@ theorem taint_bound_reserve_policy {F : FreeGate cfg}
 
 /-- **(3)** Under `Rules.escape`: tainted ≤ boot + ⌈peak/r⌉ + misses + breaches.  The
 breach term cannot be dropped (`escape_bound_fails`); the extra hypothesis for the exact
-bound is "no breach", i.e. no movable page ever had to enter a tainted region beyond its
-reserve — which by `escape_breach_clean_full` means the live movable content never
-reached `(regions − tainted) · K`. -/
+bound is "no breach", i.e. no movable page ever entered a tainted region beyond its
+reserve.  `escape_breach_clean_full` gives one direction only: a breach *requires* every
+clean region to be full (so, by `clean_full_movable_demand`, live movable content of at
+least `(regions − tainted) · K` at that moment); reaching that demand does not force a
+breach, and a breach adds at most one to the bound, not exactly one. -/
 theorem taint_bound_escape {F : FreeGate cfg} {obs : MOracle cfg} {π : MPolicy cfg} {r : Nat}
     (hr : 0 < r) (hπ : MSampledAdmissible obs π) {s₀ s : MState cfg} {m β f : Nat}
     (h0 : s₀.Bounded) (hres : ∀ i, 0 < s₀.live i → s₀.mov i + r ≤ cfg.K)

@@ -2,10 +2,20 @@
 # Spec 1, continued — freelist hygiene is an invariant of the v7.3 step relation
 
 `Zone.Hygiene` (every free buddy sits on the list of its block's label; large
-buddies cover uniformly labelled blocks) is preserved by every `Linux.Step`.
-The allocation side is proved here in full; the merge-free side
-(`freeOne_hygiene`) is stated with its exact precondition and proved for the
-non-merging case, see the end of the file for what remains.
+buddies cover uniformly labelled blocks) is preserved by every `Linux.Step`
+(`hygiene_invariant`, at the end of the file): allocation, block claiming, the
+HIGHATOMIC reserve, pcp traffic, compaction moves, and the merge loop of
+`__free_one_page` (`freeOne_hygiene_gen`, strong induction on the order).
+
+What the theorem says, precisely: it is *one-step preservation from a
+well-formed source state* — `WF z → Hygiene z → Step fl z e z' → Hygiene z'`.
+Well-formedness (`Basic.WF`: aligned, in-zone free heads with `tail` frames
+behind them) is a hypothesis, not a proved invariant of the step relation: `WF`
+does not constrain the pcp lists, so the model admits a pcp entry pointing into a
+free buddy's tail frames, and `Step.pcpAlloc` from such a state breaks `WF`.  A
+trace-level statement needs a pcp consistency invariant (entries are allocated,
+aligned, disjoint ranges) and its preservation; that is open (findings/review
+2026-11-03, pass B item 9).
 -/
 import MMSpecs.Linux
 
