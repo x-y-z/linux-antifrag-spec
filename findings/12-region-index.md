@@ -185,8 +185,10 @@ took an order-9 buddy in a tainted one instead.
 The capped storm — the experiment the bound ⌈peak/K⌉ was stated for — lands in two regions on every
 run (boot region 8 plus the region the churn opened first), against four on `08`'s steer kernel
 and five on v7.3. That is boot + 1, as in the un-aged `07` §3c, but now on scrambled lists where
-v7.3 scatters. The oracle term of `10` §2 (`misses`) is zero in the kernel, as `Complete` says it
-must be.
+v7.3 scatters. The oracle term of `10` §2 (`misses`) reads zero in the kernel (`claim_fresh == claim_fresh_forced`,
+`walk_miss` 0): `Complete` says the index makes it so, and the bounded walk that follows the index could
+still miss and take the list head (`walk_miss`) — it did not in any run (erratum 2026-11-03: "is zero, as
+`Complete` says it must be").
 
 ### 3.2 What remains is capacity, not observation
 
@@ -206,7 +208,9 @@ the region count from here on, not the pick.
 The regions opened this way do not stay label-tainted: the churn's movable claims take the blocks
 back within minutes (run2 ended with regions 5 and 7 label-clean after having been opened), so
 `claim_fresh` (8) exceeds the regions opened (2 beyond boot) — the conservative bound
-tainted ≤ boot + fresh claims of `10` §3c holds with room to spare. What stays is the residue those
+tainted ≤ boot + fresh claims of `10` §3c holds with room to spare — and the *equality* of the conservative
+reading (`freeNever`) does not describe the kernel: the churn hands opened regions back, so `claim_fresh`
+over-counts regions and the region count is the measured quantity (15 §7; note added 2026-11-03). What stays is the residue those
 opened blocks leave behind (`09`): one or two blocks per region, enough to deny the 1 GiB page.
 
 ### 3.3 The 1 GiB probe moves from 1/3 to 1–2/3

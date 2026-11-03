@@ -9,16 +9,30 @@ disagreement named. Guest throughout: arm64 QEMU, 8 GiB / 8 vCPU, kernel v7.3 wi
 taint regions 1, 3 and 8, so "boot" = 3 and the best any policy can reach after one storm that fits
 a region is boot + 1 = 4 of 8.
 
+> **Erratum, 2026-11-03.** An independent review (Codex; raw output and the author's verdict on every item in
+> `review/codex-2026-11-03/`, `triage.md`) found a number of statements here stronger than the data or the theorems:
+> the controls do keep clean `ZONE_NORMAL` regions (§6), the strict arms' one fresh claim is the storm's and not the
+> probe's (§5), two THP-fallback denominators were mixed (§5), the breach term omits `fresh_reserve_miss` and the
+> "tainted = boot + fresh claims" equality is not what the kernel shows (§3, §7), "no single site category cleans a
+> block" and "in either order" misquote 09 (§7), the cost figures mixed strict and soft arms and cross-batch pilots
+> (§6), and the reproduce commands passed a stem where a path is required (§9). Every change below is marked
+> *(corrected 2026-11-03)*; numbers were corrected in place with the old value named. The conclusions that survive
+> unchanged: zero fresh opens in the churn and boot + 1 at the end in every strict run, zero breaches, the watermark
+> removing the refusal's requester cost within its batch, and the probe diagnosis.
+
 ## 1. The question
 
 A 1 GiB range is usable for a gigantic page only while every frame in it is free or migratable;
 one slab page, page table or kernel stack pins it for as long as that allocation lives, and
-compaction cannot help. v7.3 places such non-movable fallbacks wherever the head of a free list
-happens to point, so the number of pinned 1 GiB regions tracks the number of *events*, not the
-live volume of non-movable memory (van Riel: 0 of 754 ranges free after 53 days). The study asks
+compaction cannot help. v7.3 places such non-movable fallbacks at the head of the first fallback
+list that has a buddy — the largest free buddy of a compatible type, under the claim rules — with no
+regard to which 1 GiB region holds it, so the number of pinned 1 GiB regions tracks the number of
+*events*, not the live volume of non-movable memory (van Riel: on a 765 GB node after 53 days, none
+of 754 1 GiB ranges was free *of non-movable pageblocks* — a pageblock-type census, (corrected 2026-11-03)). The study asks
 whether a placement rule for non-movable memory — general enough to leave the policy to an eBPF
 hook — can carry a proof that the number of tainted regions is bounded by the live volume, and
-whether a kernel that implements it keeps that bound under hours of realistic churn, at what cost.
+whether a kernel that implements it keeps that bound under hours of mixed synthetic churn (§5; not the
+application mix of `research/workloads.md`), at what cost.
 
 ## 2. The proposal, in one paragraph
 
@@ -43,15 +57,22 @@ kernel exports.
 | layer (file, namespace) | theorem | statement | the empirical quantity |
 |---|---|---|---|
 | bin model (`Patchsets.lean`, `BinModel`) | `base_can_scatter` | v7.3's placement has no bound: n pages can taint n regions | 06/07: an uncapped storm taints 7 of 8 regions; 08: under churn v7.3's claims land uniformly in all 8 |
-| | `taint_bound`, `gigaCapable_bound` | "fill a tainted region with room before opening a clean one" keeps tainted ≤ ⌈peak/K⌉, hence regions − ⌈peak/K⌉ stay 1 GiB-capable | 07: the storm's live reclaimable slab peaks at 3.7 GiB, 3 + ⌈3.7⌉ = 7 of 8 regions, met with equality by both kernels |
+| | `taint_bound`, `gigaCapable_bound` | "fill a tainted region with room before opening a clean one" keeps tainted ≤ ⌈peak/K⌉, hence regions − ⌈peak/K⌉ stay 1 GiB-capable | 07: a standalone 240 s storm on the steer kernel (one run, warm pool) peaks at 3.7 GiB of live reclaimable slab; the theorem's `peak` also counts the start state's content, 232 MB at boot here, so the bound evaluates to 3 + ⌈3.7 + 0.23⌉ = 7 of 8, and both suite kernels end at 7 — consistent with the bound, not a measurement of it inside the suite runs (corrected 2026-11-03) |
 | policy (`Proposal.lean`) | `taint_bound_policy`, `admissible_choice`, `refuse_admissible`, `canonical_admissible` | every `Admissible` policy (any tie-break, including refusal) inherits the bound | 07: 1029 of 1033 claims into tainted regions, regions fill 492–512 of 512 blocks one by one |
-| sampled oracle (`ModelGaps.lean`, `Sampled`) | `taint_bound_misses`; `sampled_bound_fails`, `sampled_one_miss`; `sampledAdmissible_iff_admissible`, `taint_bound_exact`; `indexOracle_exact` vs `sampleOracle_sound` | a policy acting on a *sample* of the free state keeps only tainted ≤ boot + ⌈peak/K⌉ + misses; the term is needed and tight; a `Complete` observation (per-region index) removes it | misses = fresh claims not forced: 4–5 per run with the 64-entry sample (08), 0 with the per-region index (12: `claim_fresh == claim_fresh_forced` at every snapshot) |
+| sampled oracle (`ModelGaps.lean`, `Sampled`) | `taint_bound_misses`; `sampled_bound_fails`, `sampled_one_miss`; `sampledAdmissible_iff_admissible`, `taint_bound_exact`; `indexOracle_exact` vs `sampleOracle_sound` | a policy acting on a *sample* of the free state keeps only tainted ≤ boot + ⌈peak/K⌉ + misses; the term is needed and tight; a `Complete` observation (per-region index) removes it | misses = fresh claims not forced: 4–5 per run with the 64-entry sample (08; that kernel had no forced counter, the attribution is inferred from the claims' timing), 0 with the per-region index (12: `claim_fresh == claim_fresh_forced` at every snapshot, `walk_miss` 0 — the bounded walk after the index can still miss and take the list head, which would be a miss the index does not see; it never did) (corrected 2026-11-03) |
 | movable side (`MovableSide`) | `movable_bound_fails`; `taint_bound_reserve`, `reserve_K_mov`, `reserve_K_openFresh` | without a movable-side rule one movable page can fill the only tainted region and force a fresh open under an exact oracle; with a reserve of r slots per tainted region, tainted ≤ boot + ⌈peak/r⌉ (r = K is "no movable page in a tainted region") | 12: 6–17 *forced* fresh claims per 3 h because the tainted region holds 1–4 % of the zone's free order-10 buddies; r = `vm.steer_reserve` in whole free pageblocks (11) |
-| both at once (`Combined`) | **`taint_bound_general`**; `taint_bound_reserve_sampled`, `taint_bound_reserve_policy`; `taint_bound_escape`, `escape_bound_fails`, `clean_full_movable_demand` | tainted ≤ boot + ⌈peak/r⌉ + misses + breaches for any movable-side rule; under `Rules.reserve` breaches = 0; under `Rules.escape` (let movable pages in when every clean region is full) the breach term stays and is tight, and a breach needs live movable content ≥ (regions − tainted)·K | breaches = `mov_breach`: 0 in every strict run; 1.9–5.7 k in the escape pilots (11); 8–18 k on the aged mix and 4.3 k on the pilot for the soft watermark (14) |
-| lifetime (`Combined` free gate, `Conservative`) | `gtrace_nrTainted_eq`, `nrTainted_eq_claims`, `fresh_claims_bound`, `claims_bound`, `taint_bound_conservative` | if a claimed slot is never given back, tainted = boot + fresh claims exactly, so the bound is a bound on the kernel's `claim_fresh` counter; every bound holds under any free gate by inclusion | 09: no userspace knob recovers a region, so the conservative reading is the one the data supports |
+| both at once (`Combined`) | **`taint_bound_general`**; `taint_bound_reserve_sampled`, `taint_bound_reserve_policy`; `taint_bound_escape`, `escape_bound_fails`, `clean_full_movable_demand` | tainted ≤ boot + ⌈peak/r⌉ + misses + breaches for any movable-side rule; under `Rules.reserve` breaches = 0; under `Rules.escape` (let movable pages in when every clean region is full) the breach term stays and is tight, and a breach needs live movable content ≥ (regions − tainted)·K | the kernel counts two of the theorem's breach events: `mov_breach` (a movable allocation crossing the reserve line, rule (i)) and `fresh_reserve_miss` (a clean region opened below the reserve, `openBreach`, rule (ii)); a compaction target crossing the line had no counter before patch 11. Both 0 in every strict run, so the trace is a `Rules.reserve` trace and β = 0 follows (`gtrace_reserve_breaches`); in the escape runs `mov_breach` counts crossings of rule (i), a stronger event than the theorem's `movBreach` (mov > K − r), so it is an upper proxy for β, not β: 1.9–5.7 k in the escape pilots (11); 8–18 k + 0–4 `fresh_reserve_miss` on the aged mix and 4.3 k on the pilot for the soft watermark (14) (corrected 2026-11-03) |
+| lifetime (`Combined` free gate, `Conservative`) | `gtrace_nrTainted_eq`, `nrTainted_eq_claims`, `fresh_claims_bound`, `claims_bound`, `taint_bound_conservative` | if a claimed slot is never given back (`freeNever`), tainted = boot + fresh claims and the bound becomes a bound on fresh claims; under any other free gate only tainted ≤ boot + fresh claims holds (`gtrace_nrTainted_le`), and every taint bound holds by inclusion | 09: no userspace knob recovered a residue block's region within 15 min, which motivates the reading; 12 §3.2 saw the churn hand opened regions back (`claim_fresh` 8 against 2 regions opened), so the kernel is *not* in the `freeNever` regime: `claim_fresh` over-counts regions, the region count is the measured quantity and the reading is an assumption (corrected 2026-11-03) |
 
-The exact-index, strict-reserve kernel makes both error terms zero, and its measured region count
-is boot + 1 in every run of both mixes (§5). `MStep.evacuate` / `GStep.evacuate` show that an
+On the exact-index, strict-reserve kernel the counters of both error terms read zero in every run
+(`walk_miss`, `fresh_reserve_miss`, `mov_breach`) and its measured region count is boot + 1 in every
+run of both mixes (§5). *Read zero, not forced to zero* (corrected 2026-11-03): the kernel does not enforce the
+terms — a walk miss falls back to the list head and a fresh claim that finds no clean region with r
+free blocks opens one anyway (R4 on the non-movable side is unbuilt) — so the instantiation is per
+run, by counters. Nor is there a formal refinement from the kernel's blocks to the model's slots;
+what the instantiation assumes is: slot = whole pageblock, `live` = blocks a non-movable claim took,
+`mov` = whole blocks movable allocations took, fragments uncounted (11 §5.2), r = `vm.steer_reserve`
+(TODO). `MStep.evacuate` / `GStep.evacuate` show that an
 evacuation worker can never break the bound; its liveness role is not proved and the worker was
 never built.
 
@@ -80,12 +101,12 @@ a 2 GiB page-cache file with `drop_caches` — then the capped slab storm (512 M
 "clean" = regions with no allocated non-movable page at the end (the headline metric of 13).
 Churn-phase deltas; 08's arms have no churn-phase split (whole-run values in brackets).
 
-| kernel, arm (runs) | regions after churn → end | clean at end | fresh claims: churn → end (of which forced) | breaches | THP faults fallen back in churn | direct reclaim in churn, M pages | kcompactd CPU s in churn |
+| kernel, arm (runs) | regions after churn → end | clean at end | fresh claims: churn → end (of which forced) | breaches | THP faults fallen back in churn, of attempts (= allocated + fallen back) | direct reclaim in churn, M pages | kcompactd CPU s in churn |
 |---|---|---|---|---|---|---|---|
-| v7.3, `baseagecap` (2) | — / 6, 7 → — / 6, 7 | 2, 1 | no counter; 400 claims spread over all 8 regions | — | [2.6–2.9 k, whole run] | [2.6–2.8, whole run] | — |
-| patches 1–3, `steeragecap` (2) | 7 / 6 → 7 / 6 | 2 | 4–5 → 4–5 (0: all were sampling misses) | — | [as above] | [as above] | — |
+| v7.3, `baseagecap` (2) | — / 6, 7 → — / 6, 7 | 2, 1 | no counter; 400 claims spread over all 8 regions | — | 2.8–2.9 k of 5.3 M (0.06 %) | 1.4–1.6 | — |
+| patches 1–3, `steeragecap` (2) | 7 / 6 → 7 / 6 | 2 | 4–5 → 4–5 (no forced counter on this kernel; 08 §3.2 reads them as sampling misses from their timing — four of five in the first 3 s, one at +2570 s) | — | 2.6–2.7 k of 5.1–5.2 M (0.05 %) | 1.8 | — |
 | patches 1–4, `steer4agecap` (3) | 7 / 6, 5 / 4, 5 / 4 → same | 2, 4, 4 | 8–11 → 8–11 (all) | — | 2.1–2.6 k of 4.1–4.8 M (0.05–0.06 %) | 1.3–1.7 | 1.1 (one run) |
-| patches 1–9 strict r = 32, `steer9agecaprsv32strict` (2) | 3 / 2 → 4 / 3 | 5 | **0 → 1** (the probe's claim at 10 845 s) | 0 | 549–648 k of 4.0–4.3 M (13.8–14.9 %) | 165–204, kswapd 0 | 0 wakes |
+| patches 1–9 strict r = 32, `steer9agecaprsv32strict` (2) | 3 / 2 → 4 / 3 | 5 | **0 → 1** (the capped storm's first claim, 2 s into phase 1 — not the probe's (corrected 2026-11-03)) | 0 | 549–648 k of 4.5–5.0 M (12.1–13.0 %; was given as 13.8–14.9 % of *successful* THP faults (corrected 2026-11-03)) | 165–204, kswapd 0 | not recorded (0 wakes) |
 | patches 1–10, watermark soft r = wm = 32, `steer10agecaprsv32wm` (2) | 4 / 3, 3 / 2 → 4 / 3 | 5 | 5 → 5, 10 → 11 (all) | 18 053, 8 362 | 1.3–1.6 k (0.03 %) | 0.4–0.8 | 199–213 |
 | **patches 1–10, watermark strict, `steer10agecaprsv32wmstrict` (2)** | **3 / 2 → 4 / 3** | **5** | **0 → 1** | **0** | **2.5–2.9 k (0.05–0.06 %)** | **1.1–1.3** | **189–191** |
 
@@ -94,44 +115,69 @@ Memory-full pilot (`pilot` token: anon rounds up to 70 % of RAM plus a 3/8-of-RA
 
 | kernel (runs) | fresh claims (forced) | regions label / page_owner, end | clean at end | breaches | THP fallback in churn | kcompactd CPU s |
 |---|---|---|---|---|---|---|
-| patches 1–4 (2) | 64–77 | 5 / 7, 6 / 6 | 1, 2 | — | 1.6–2.1 % | — |
-| patches 1–9 strict (4) | 0 → 1 | 4 / 3 | 5 | 0 | 28–52 % | 0 |
-| watermark soft (1) | 122 | 6 / 6 | 2 | 4 334 | 2.9 % | 76 |
-| **watermark strict (1)** | **0 → 1** | **4 / 3** | **5** | **0** | **1.9 %** | **40** |
+| patches 1–4 (2) | 64–77 | 5 / 7, 6 / 6 | 1, 2 | — | 1.6–2.0 % | — |
+| patches 1–9 strict (4) | 0 → 1 (the storm's claim) | 4 / 3 | 5 | 0 | 28–52 % | not recorded (0–1 wakes) |
+| watermark soft (1) | 122 | 6 / 6 | 2 | 4 334 | 2.9 % | 76 (kswapd 65) |
+| **watermark strict (1)** | **0 → 1** | **4 / 3** | **5** | **0** | **1.9 %** | **40** (kswapd 52) |
 
 Three caveats on these tables. *Same-batch comparison only:* the host ran 4–6 guests at a time and
 absolute churn work varies by 2× between batches (88 k compiles for the two 2026-10-30 controls, 174 k
 for a strict run that ran mostly alone), so cost figures are comparable only within the
 2026-10-31 02:51 batch (control run 3, the four watermark runs); counts per unit of work (fresh
-claims, breaches, fallbacks per THP) are robust. *Two runs per arm* (three for the patch-4
-control, four for the strict pilot); the containment numbers are identical across repetitions,
-the cost numbers have the usual 2× spread. *The old 1 GiB probe column is omitted on purpose* —
-it read 1 of 3 on every aged kernel and measured something else (§7).
+claims, breaches, fallbacks per THP) are robust. *Two runs per production arm* (three for the patch-4
+control), four for the strict pilot and **one** for each watermark pilot arm; the strict arms'
+containment numbers are identical across their repetitions, the controls' are not (5–7 regions),
+the cost numbers have the usual 2× spread (corrected 2026-11-03). *The old 1 GiB probe column is omitted on purpose* —
+it read 1 of 3 on every aged kernel and measured something else (§7). Two more, added 2026-11-03:
+*phase 2 never ran as described* — `stress-ng --exec` dies with SIGILL within a second on this guest and
+takes the fork/pthread stressors with it in every run of every arm above (the 2026-10-31 fix reached
+`suite.sh` only, not `suite_pilot.sh` / `suite_wm.sh`), so phase 2 was the gcc loop alone, identically
+for all arms, after the churn whose numbers are compared here (phase A does not use `--exec`; TODO); and
+*the host side is not in the record* — whether guest RAM was THP-backed and what else ran on the host
+were not captured, so the same-batch rule is the only control for it.
 
 ## 6. The production form and what it costs
 
 The form that holds the bound is **strict refusal plus the watermark** (14 §5.1): on top of
-steering (`vm.steer_nonmovable` bit 1) and the exact index, the reserve (bit 8,
-`vm.steer_reserve = 32` whole free pageblocks per tainted region), the refusal (bit 16 or
-`vm.steer_reserve_strict = 1`) and the kcompactd watermark (`vm.steer_wm_blocks = 32`). What it
+steering (`vm.steer_nonmovable` mask 1, bit 0) and the exact index, the reserve (mask 8, bit 3;
+`vm.steer_reserve = 32` whole free pageblocks per tainted region), the refusal (mask 65536, bit 16, or
+`vm.steer_reserve_strict = 1`) and the kcompactd watermark (`vm.steer_wm_blocks = 32`) — i.e.
+`vm.steer_nonmovable = 65545`, not 25 ((corrected 2026-11-03): the earlier text added bit numbers as if they were masks). What it
 buys, on this guest: no fresh region opened in 3 h of churn at 25 % headroom nor in 25 min with
 memory full; boot + 1 regions at the end of every run (4 / 3 of 8, against 5–7 / 4–7 for the
 controls); five of eight regions, three of the five `ZONE_NORMAL` regions, with no non-movable
-allocation at all, against zero `ZONE_NORMAL` regions for every control and escape arm; the tainted
-region pinned at exactly r free whole blocks at every sample. What the requesters pay: nothing
-visible — THP fallback at the control's rate with the control's number of THPs, direct reclaim
-and allocation stalls at or below the control's, THP fault p99 unchanged. What the daemons pay:
-kcompactd ≈ 190–213 s of CPU per 10 800 s churn, i.e. ≈ 0.25 % of the 8-vCPU guest, moving
-≈ 20 MB/s, 43 % of its region passes without gaining a block; in the memory-full pilot 0.5–0.7 %
-of the guest, kswapd reclaim doubled, direct compaction twice and allocation stalls seven times the
-control's (still 3–8× below the refusal alone). The soft watermark without the refusal is not a
+allocation at all in the page_owner view — a *placement* metric, not a demonstrated 1 GiB allocation: of
+the three, regions 5 and 6 take a gigantic page once the guest is quiet and region 4 stays pinned by
+ext4 journal buffers (§7). The controls end with 0–2 clean `ZONE_NORMAL` regions (v7.3 and patches 1–3:
+0 in every run; patches 1–4: 0, 2, 2 in three runs) and the escape and soft-watermark arms with 0–3 — the
+soft watermark at 3 of 5 in both production runs, after 5–11 fresh opens, because the churn gave most of
+the regions it opened back (14 §3). The end-of-run clean count therefore separates strict from the
+controls, not from the soft form; the fresh-claim and breach counts do that ((corrected 2026-11-03): this
+paragraph said "zero `ZONE_NORMAL` regions for every control and escape arm", which 13 §5.3's own table
+contradicts). The tainted region is never taken below r free whole blocks by a movable allocation
+(`mov_breach` 0); it sits at exactly r whenever the zone is tight and at 33–64 otherwise (14's series),
+and the patch-9 strict pilots dip to 29–31 when non-movable claims use the reserve, which is what it is
+for ((corrected 2026-11-03): not "exactly r at every sample"). What the requesters pay, as far as the churn counters
+and the end-of-run probe show: THP fallback at the control's rate with the control's number of THPs,
+direct reclaim and allocation stalls at or below the control's, THP fault p99 unchanged at the end of
+the run (not measured during the churn). What the daemons pay: kcompactd 189–191 s of CPU per 10 800 s
+churn (the soft form 199–213 s; (corrected 2026-11-03) from "190–213 s"), i.e. ≈ 0.22 % of the 8-vCPU guest, moving
+≈ 20 MB/s, 43 % of its region passes without gaining a block; in the memory-full pilot kcompactd 40 s
+and kswapd 52 s per 1 500 s (0.33 % and, together, 0.77 % of the guest; soft: 76 + 65 s), and — against a
+control and patch-9 runs from *other batches*, so descriptive only — kswapd reclaim ≈ 2×, direct
+compaction ≈ 2× and allocation stalls 0.24 M against the control's 32–35 k and the refusal alone's
+0.18–1.97 M in four runs, fewer in one of them ((corrected 2026-11-03): "seven times", "3–8× below"). The soft
+watermark without the refusal is not a
 production form: it breaches the reserve whenever every clean region is full
 (`clean_full_movable_demand`), and on the memory-full pilot that is the normal state (122 fresh
 opens, the control's end state).
 
 Two corrections to earlier notes belong here. The strict reserve's "−25–35 % churn throughput"
-of 11 §4 compared runs from different host batches; within one batch the refusal changes the work
-done by less than 1.5 % (14 §5.6, pointer in 11 §4). And the escape forms' "tie" is not noise: it is
+of 11 §4 compared runs from different host batches (and the work cells of its table were swapped between
+the control and the strict run, erratum in 11); within one batch the five guests' compile counts agree
+within ±1.5 %, their cache passes within 3 % and their tree cycles within 7 %, in both directions and
+with the strict arms doing the most work — a statement about refusal *with* the watermark, the batch
+having no refusal-only arm (14 §3, §5.6; (corrected 2026-11-03) from "less than 1.5 %"). And the escape forms' "tie" is not noise: it is
 the breach term of `taint_bound_general`, thousands of breaches per run once movable demand exceeds
 the clean capacity, exactly as 10 §3b predicted before the kernel was built.
 
@@ -143,14 +189,20 @@ pages kept alive by one live object among hundreds of dead ones — a cross-sect
 sites per block (task structs and stacks of exited stress-ng threads next to a live kworker's, buffer
 heads, inode and dentry slabs, SVE state, bio pools, vma and maple nodes) — plus permanent vmalloc
 bookkeeping (one `vmap_area` and one kernel PTE page per mapping) and `page_owner`'s own stack depot.
-Ten removal steps (`drop_caches` 1/2/3 in either order, idle timeout, process teardown, global
+Ten removal steps (`drop_caches` 1, 2 after 1, 3; idle timeout, process teardown, global
 reclaim, journal checkpoint, SLUB shrink, compaction) freed 2.5 k pages and cleaned one block of
-55; unmounting the churned filesystem cleaned none. No single site category cleans a block, so
-segregating sites would not recover a region; only never opening it does. Hence the spec's
-conservative reading (10 §3c: a claimed slot is permanent, tainted = boot + fresh claims) and the
-measurement rule used from 12 on: **count regions opened, not residue pages** — the kernel's
-`claim_fresh` counter is the quantity the theorem bounds, and the storm's survivors (`U_po`
-≈ 0.11 in every aged arm) do not discriminate policies at all.
+55; unmounting the churned filesystem cleaned none. No single site category cleans more than 5 of the
+49–55 blocks (vmalloc bookkeeping, after every step; one block at the suite's own state) and none
+cleans a region, so segregating sites — tested only by deleting a category from the mixed layout, not
+by allocating categories apart from the start — would not have recovered a region within the 15 min
+observed; not opening it would have ((corrected 2026-11-03): this said "in either order" and "no single site
+category cleans a block"). Hence the spec's conservative reading *as an assumption* (10 §3c: a
+claimed slot is permanent, under which tainted = boot + fresh claims) and the measurement rule used from
+12 on: **count regions opened, not residue pages**. In the kernel the relation is the inequality
+tainted ≤ boot + fresh claims: 12 §3.2 saw the churn hand opened regions back and `claim_fresh` exceed
+the regions opened, so the headline is the region count (label and page_owner views) with `claim_fresh`
+beside it, not the counter alone ((corrected 2026-11-03)); the storm's survivors (`U_po` ≈ 0.11 in every aged arm)
+do not discriminate policies at all.
 
 **The 1 GiB probe (13).** The hugetlb probe read 1 of 3 at the end of every aged run on every
 kernel, including the strict runs whose regions 4–6 held no non-movable allocation. The cause is in
@@ -161,11 +213,15 @@ indefinitely (class A); once those are drained, ext4 metadata buffer pages that 
 references fail migration (class B) — movable by gfp, block label and LRU state, pinned in practice,
 one `ZONE_NORMAL` region permanently on this guest in every configuration. Neither class is visible
 to any userspace census, and the old number equals the kpageflags "content-free" region count in
-158 of 158 snapshots. The headline capability is therefore the **clean-region count by page_owner**
-(strict reserve 3 of 5 `ZONE_NORMAL`, every control 0 of 5), and the traced three-pass probe
-(`probe_1g.sh`: as is / after drain / after a journal flush, with the stopping page and its class) is
-the secondary number: on the aged strict run it gives 2 of 3 while the phase-4 deletion is still
-writing metadata and 3 of 3 once the guest is quiet (13 §6.5). Every earlier "got / asked" figure in
+158 of 158 snapshots (180 of 180 with the runs since; the census follows the probe, so it describes the
+state the probe left). The headline is therefore the **clean-region count by page_owner** — a
+placement metric, no allocated non-movable page in the region — strict reserve 3 of 5 `ZONE_NORMAL`,
+controls 0–2, soft watermark 3 (§6; (corrected 2026-11-03) from "every control 0 of 5"), and the traced three-pass
+probe (`probe_1g.sh`: as is / after drain / after a journal flush, with the stopping page and its class —
+the first obstacle in the range, read together with the census, not a census of the rest) says which of
+the clean regions a gigantic page can actually take: on the aged strict run 2 of 3 while the phase-4
+deletion is still writing metadata and 3 of 3 once the guest is quiet (regions 5, 6 and `ZONE_DMA`'s 2;
+region 4 stays journal-pinned, 13 §6.5). Every earlier "got / asked" figure in
 06–12 is reinterpreted this way; no conclusion drawn from region counts or the claim trace changes.
 A one-line kernel fix (drain first) removes class A on a quiet guest and is a candidate for upstream.
 
@@ -207,13 +263,26 @@ Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`.
    on its checkpoint list is a filesystem question outside this study.
 10. **A forced-claim dump** (12 §4): how empty "every tainted region empty" was at each forced claim,
     one buddy short or hundreds.
+11. **R4 on the non-movable side is unbuilt** (added 2026-11-03): the strict kernel still opens a clean
+    region below the reserve when none has r free blocks (`fresh_reserve_miss`) and takes the list head
+    when the walk after the index misses (`walk_miss`); both read 0 in every run, neither is enforced.
+12. **No formal refinement from kernel to model** (added 2026-11-03): slot = whole pageblock, `live` / `mov`
+    as blocks, fragments uncounted (§3) is an informal mapping; `peak` in the theorem includes the
+    start state's content; `claim_fresh` is not the `freeNever` quantity.
+13. **Patch 11** (`steer-wm`, 2026-11-03, review fixups: reserve counts claimable buddies only, locked
+    order-sized compaction recheck, OOM/no-watermark override of the refusal, kcompactd polls while the
+    watermark is on, hotplug allocation, histogram bounds) builds (`linux-steer11`) and has not run; the
+    reserve accounting change can only lower a tainted region's reading, so the containment of §5 is
+    expected to stand — to be shown by a `steer11` pair in one batch (TODO).
+14. **Phase 2 of the pilot/watermark suites** still runs `stress-ng --exec` (SIGILL); port the `suite.sh`
+    fix, implement `nowm` in `suite_wm.sh`, record `vm.steer_reserve_wm` in `env.txt` (TODO).
 
 ## 9. Reproduce
 
 ```bash
 cd ~/workspace1/repos/MM-specs/experiments/quick-suite          # kernels: patches in kernels/<series>/ on v7.3, builds under /raid/ziy/build/linux-<stem>
-sg kvm -c 'KERNEL=steer10 PORT=2351 MAXT=16200 ./host/run-arm-wm.sh steer10agecaprsv32wmstrict 1'   # production form, 3 h mix (+ control: KERNEL=steer4 … steer4agecap)
-sg kvm -c 'KERNEL=steer10 PORT=2352 MAXT=7200  ./host/run-arm-wm.sh steer10pilotcaprsv32wmstrict 1'  # memory-full pilot
+sg kvm -c 'PORT=2351 MAXT=16200 ./host/run-arm-wm.sh steer10agecaprsv32wmstrict 1'   # production form, 3 h mix (+ control: … steer4agecap 1); the runner derives linux-<stem> from the arm name —
+sg kvm -c 'PORT=2352 MAXT=7200  ./host/run-arm-wm.sh steer10pilotcaprsv32wmstrict 1'  # memory-full pilot.  KERNEL=, if given, is a full Image path, never a stem (corrected 2026-11-03)
 ./host/wm_tables.sh && python3 -I host/probe1g_table.py results 'steer10' --md                       # containment, cost, clean regions
 export PATH=$HOME/.elan/bin:$PATH; (cd ../../specs/MMSpecs && lake build)                            # the theorem chain, no sorry
 ```

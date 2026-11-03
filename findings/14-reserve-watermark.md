@@ -8,6 +8,13 @@ and sample), `host/run-arm-wm.sh`, `host/wm_table.py` (`--cost`, `--series`). Ev
 `14-reserve-watermark-tables.md`. Model: `Rules.reserve r` / `Rules.escape r` of findings/10 §3–3b; the watermark is
 the liveness side (keep a block available) that the bound does not need and findings/11 §6 asked for.
 
+> **Erratum, 2026-11-03** (review `review/codex-2026-11-03/triage.md`, items A5, A8–A12, B10, C9): the strict arms' one
+> fresh claim is the capped storm's, not the probe's; the THP-fallback percentages now use one denominator (attempts);
+> the tainted region sits *at least* at r, not exactly at r at every sample; the strict kcompactd cost is 189–191 s
+> (the soft arm's 199–213 s was folded in); the pilot's cost ratios against the control and patch 9 are cross-batch and
+> descriptive; `clean_full_movable_demand` is one-way; `wm_blocks_*` are inventory deltas. Each change is marked in place.
+> Patch 11 (`kernels/steer-wm/0011-*`) fixes the review's kernel findings and has not been run (TODO).
+
 ## 1. The question
 
 Findings/11 showed that only the *strict* form of the movable-side reserve holds the region bound (boot + 1 after a
@@ -102,8 +109,9 @@ fragmentation cgroup is designed to take (the controls have the same four). Full
 | **watermark-strict** r = 32, wm = 32 (2) | 0 → 1 (1), 0 → 1 (1) | 3/2 → 4/3, 3/2 → 4/3 | 5, 5 | 0 ; 0 ; 215 M / 218 M | `37 0 48 0 0 0 0 326` (3), `37 0 48 0 0 0 0 336` (3) |
 
 * **Watermark-strict reproduces patch 9's containment exactly.** No fresh region is opened in 3 h of churn in either run
-  (`claim_fresh 0`, `fresh_reserve_miss 0`, `mov_breach 0`); the only fresh claim is the forced one at 10 845 s, the end-of-run
-  1 GiB hugetlb probe, and the capped storm then lands in that region (region 7: 128 / 110 blocks) — boot + 1, as in patch 9
+  (`claim_fresh 0`, `fresh_reserve_miss 0`, `mov_breach 0`); the only fresh claim is the forced one at 10 845 s — the capped storm's first claim, 2 s into
+  phase 1 (`up=10843s` in `suite.log`; the probe runs at 11 868 s), not the end-of-run probe as this said before
+  (erratum 2026-11-03) — and the storm then fills that region (region 7: 128 / 110 blocks) — boot + 1, as in patch 9
   and as the bound boot + ⌈peak/r⌉ requires. Five of the eight regions end with no non-movable content at all (the controls:
   2–4). The sampler shows how the reserve is kept: the tainted Normal region sits at exactly `32T` (32 free whole blocks, never
   below) at every sample where the zone is tight, while kcompactd keeps producing whole blocks in the clean regions.
@@ -149,7 +157,9 @@ The 1 GiB probe stays at 1 of 3 on every kernel for the reasons findings/13 give
   watermark. `wm_kswapd_unbalanced` fired 7–13 k times, `wm_finish_continue` 74–131 k, `wm_suit_continue` 0.1 k (soft) /
   23 k (strict).
 * **Churn throughput is unchanged.** The five guests of this batch did 127.8–131.3 k compiles, 26.1–27.0 k cache passes,
-  2.84–3.04 k tree cycles and 238 anon rounds each — within ± 1.5 % of one another, the control included. The spread across
+  2.84–3.04 k tree cycles and 238 anon rounds each — compiles within ± 1.5 % of one another, cache passes within 3 %,
+  tree cycles within 7 % (control 2 836, watermark arms 2 911–3 043), in both directions, the control included (erratum
+  2026-11-03: this said "within ± 1.5 %" of everything). The spread across
   batches is far larger than any arm effect (88 k compiles for the two controls that ran together on 2026-10-30 16:37,
   136.7 k for the patch-9 strict run that ran alone at 17:49, 174.3 k for its repeat that overlapped this batch for 2 h and then ran alone), which is also the resolution of findings/11 §4's
   "−25–35 % churn throughput" for the strict form: that figure compared runs from different batches (and the suite logs
@@ -178,9 +188,9 @@ Cost side (p0-boot → pA-aged unless noted):
 
 What the two arms did:
 
-- **Watermark-strict keeps patch 9's containment and removes its THP cost.** Same end state as patch 9 strict (3 regions labelled, 4 by page_owner, 5 regions with no non-movable content, one forced fresh claim by the hugetlb probe), zero breaches, and THP fallback drops from 28–52 % of faults to 1.9 % — the control's rate — with THP allocations back at the control's count (562 k vs 251–295 k under patch 9). The sampler shows why: the Normal tainted region (8) sits at exactly 32 free blocks for the whole churn (`32T`), the four clean regions run at 0 free whole blocks most of the time (memory is full), and kcompactd produces a steady 8.9 k clean + 3.5 k tainted blocks in 25 min that THP faults consume as they appear. Direct compaction still runs 142 k times (control 67 k) and allocstall is 7× the control's, because the pilot is memory-full and the reserve is withheld from movable allocations — but that is 3–8× less than patch 9's direct-compaction storm (335 k–1 M stalls, 0.6 k successes).
+- **Watermark-strict keeps patch 9's containment and removes its THP cost.** Same end state as patch 9 strict (3 regions labelled, 4 by page_owner, 5 regions with no non-movable content, one forced fresh claim by the capped storm, 2 s into phase 1 — not by the probe, erratum 2026-11-03), zero breaches, and THP fallback drops from 28–52 % of faults to 1.9 % — the control's rate — with THP allocations back at the control's count (562 k vs 251–295 k under patch 9). The sampler shows why: the Normal tainted region (8) sits at 32–62 free blocks, at exactly 32 (`32T`) in 7 of the 10 samples, whenever the clean regions are at 0 (erratum 2026-11-03: not "exactly 32 for the whole churn"), the four clean regions run at 0 free whole blocks most of the time (memory is full), and kcompactd produces a steady 8.9 k clean + 3.5 k tainted blocks in 25 min that THP faults consume as they appear. Direct compaction still runs 142 k times (control 67 k) and allocstall is 7× the control's, because the pilot is memory-full and the reserve is withheld from movable allocations — against patch 9's 0.18–1.97 M stalls in four runs from other batches, fewer in one of them (0.6–0.8 k successes) — descriptive only, the pilot has no same-batch control or patch-9 run (erratum 2026-11-03: "3–8× less").
 - **Watermark-soft does not hold the reserve.** With the refusal gone, movable allocations breach the reserve 4 334 times and fall through to a soft fallback 423 k times; the tainted region is repeatedly drained to 0–8 free blocks (`0T`/`8T` in the series), so fresh claims are 122 — *more* than the controls' 64–77 — and the end state (6 labelled regions, 2 with no non-movable content) equals the control. The watermark alone, as a kcompactd target, cannot protect a reserve that the allocator is allowed to take; it only buys THP supply (fallback 2.9 %, allocations 557 k) at the price of the most kcompactd CPU of any arm (76 s in 25 min).
-- **Cost.** Both watermark arms make kswapd reclaim about twice as much as the control (250–260 M vs 112–141 M pages, counts inflated by large folios) because `pgdat_balanced()` keeps the node "unbalanced" while whole blocks are below the watermark; kswapd used 52–65 s and kcompactd 40–76 s of CPU over the 25 min churn on 8 vCPUs (0.5–0.7 % of the machine). Half the kcompactd passes make no progress (1.8–2.2 k of 3.3–3.5 k), which is the 4 s back-off cap at work in a memory-full guest: when every clean region is at 0 free blocks there is nothing to compact, and the daemon re-checks every 4 s.
+- **Cost.** Both watermark arms make kswapd reclaim about twice as much as the control (250–260 M vs 112–141 M pages, counts inflated by large folios) because `pgdat_balanced()` keeps the node "unbalanced" while whole blocks are below the watermark; kswapd used 52–65 s and kcompactd 40–76 s of CPU over the 25 min churn on 8 vCPUs (kcompactd 0.33 % strict / 0.64 % soft of the machine, with kswapd 0.77 % / 1.2 %; erratum 2026-11-03: "0.5–0.7 %"). Half the kcompactd passes make no progress (1.8–2.2 k of 3.3–3.5 k), which is the 4 s back-off cap at work in a memory-full guest: when every clean region is at 0 free blocks there is nothing to compact, and the daemon re-checks every 4 s.
 - **Churn work is not comparable across batches.** Both watermark pilots ran side by side (14.4 k and 14.0 k compiles, 1.7–1.8 k cache passes); the controls and patch 9 runs ran at other times under different host load (7.7–15.5 k compiles). Only same-batch comparisons are meaningful; see §5.
 
 ## 5. Reading
@@ -188,37 +198,40 @@ What the two arms did:
 1. **The TODO item's hypothesis holds for the strict form and fails for the soft form.** "Let kswapd/kcompactd balance on whole
    free blocks outside the tainted regions' reserve so that background compaction, not the requester, pays" — yes: with the
    watermark, patch 9's refusal keeps its containment (0 fresh opens in 3 h, boot + 1 at the end, 5 of 8 regions with no
-   non-movable content, the tainted region pinned at exactly r free blocks) while THP fallback falls from 13.8 % to the
+   non-movable content, the tainted region pinned at exactly r free blocks) while THP fallback falls from 12.1–13.0 % of attempts (13.8–14.9 % of successful THP faults; one denominator from now on, erratum 2026-11-03) to the
    control's 0.05 % on the production mix and from 28–52 % to the control's 1.9 % on the memory-full pilot, direct reclaim from
    165–204 M to 1 M pages, allocation stalls from 0.9–1.1 M to 5 k. "… instead of a refusal" — no: the watermark cannot replace the
    refusal. Once the allocator may take the reserve it does (8–18 k breaches in 3 h at 25 % headroom, 4.3 k in 25 min when
    memory is full), and the bound carries the breach term of 10 §3b: on the pilot the soft arm opened 122 regions against the
    controls' 64–77 and ended where the control ends. The production form of R5 is therefore **refusal + watermark**
    (`vm.steer_nonmovable` bit 8 + bit 16 or `vm.steer_reserve_strict=1`, `vm.steer_reserve=32`, `vm.steer_wm_blocks=32`).
-2. **Why the soft arm is mix-dependent.** `clean_full_movable_demand` (10 §3c) says a breach is forced exactly when every
+2. **Why the soft arm is mix-dependent.** `clean_full_movable_demand` (10 §3c) says a breach can happen only when every
    clean region is full and a movable request arrives. At 25 % headroom that state is rare and short — kcompactd refills clean
    whole blocks (69–92 k per run) faster than the churn's bursts drain them, so the soft arm's breaches are few enough to cost
    only 5–10 fresh opens, most of them transient. In the memory-full pilot it is the normal state (`0c[0]` in four clean regions
    at most samples), the soft pick drains the tainted region to 0–8 blocks and every reclaimable-slab burst finds no tainted
    buddy. The refusal is what turns "all clean regions full" into direct compaction instead of a breach; the watermark is what
    keeps that state rare.
-3. **The cost is a background CPU budget, not latency.** ≈ 190–213 s of kcompactd CPU per 3 h of churn (0.25 % of the guest)
-   and ≈ 20 MB/s of migration bandwidth buy the containment with zero requester-visible cost on the production mix; in the
-   memory-full pilot it is 40–76 s per 25 min (0.5–0.7 % of the guest) plus a doubling of kswapd reclaim, and direct compaction
+3. **The cost is a background CPU budget, not latency.** 189–191 s of kcompactd CPU per 3 h of churn (0.22 % of the guest; the soft arm 199–213 s — erratum 2026-11-03)
+   and ≈ 20 MB/s of migration bandwidth buy the containment with no requester-visible cost in the churn counters and the end-of-run probe on the production
+   mix (churn-time latency was not measured); in the memory-full pilot it is 40 s (strict) / 76 s (soft) per 25 min
+   (0.33 / 0.64 % of the guest) plus kswapd's 52 / 65 s and a doubling of its reclaim, and direct compaction
    still runs twice the control's rate because the pilot leaves nothing to compact. 43–50 % of the passes gain nothing; the 4 s
    back-off cap (set after the smoke A/B found the 30 s cap too slow) bounds that spin to a few passes a second. Where the
    first version of the suite's reading used `pgsteal_*` as a cost proxy, those counters are inflated by large folios (an order-9
    page-cache folio counts 512); `/proc/<pid>/schedstat` run time is the number to compare and `suite_wm.sh` now records it.
 4. **What the counters verified.** The per-region whole-block index, which the watermark, the pick and the compaction target
    check all read, matched the free lists at every lock-held recount (`bad_slots 0`, 60 snapshots) and the zone-wide
-   `nr_free_pages_blocks` exactly; `mov_breach` and `wm_soft_fallback` agree with each other by construction (a breach is
-   counted per allocation that crosses the line, a soft fallback per allocation placed below it, and both are 0 in every
-   strict run); `wm_blocks_*` are the Δ of the index across each pass, so they are page-exact as well.
+   `nr_free_pages_blocks` exactly; `mov_breach` counts allocations that cross the reserve line, `wm_soft_fallback` allocations placed
+   below it by the escape (until patch 11 not those of the walk-miss path), so the second is ≥ the first and both are 0 in
+   every strict run; `wm_blocks_*` are the Δ of the whole-block index across a pass including its pcp drain, i.e. the net
+   change of the region's inventory during the pass, which includes concurrent allocations and frees, not blocks
+   attributable to the pass alone (erratum 2026-11-03: "agree by construction", "page-exact").
 5. **For the model.** The kernel now implements `Rules.reserve r` (strict) with a cooperating background step that restores the
    clean regions' supply, and `Rules.escape r` + the same step (soft). The soft arm's measured breach counts are the
    `breaches` term of `Combined.taint_bound_general` made concrete (18 053 breaches, 5 fresh opens: the bound is loose by
    design, every breach *may* but need not open a region). Nothing in the strict arm's data contradicts
-   `MovableSide.taint_bound_reserve`: tainted = boot + 1 with the +1 being the forced probe claim.
+   `MovableSide.taint_bound_reserve`: tainted = boot + 1 with the +1 being the storm's forced claim (erratum 2026-11-03).
 6. **Erratum for findings/11 §4.** The "−25–35 % churn throughput" attributed to the strict reserve compared runs from
    different host batches (the raw suite logs show the strict run doing 136.7 k compiles against its controls' 88.1–88.3 k).
    The same-batch data here shows no throughput effect of the refusal, with or without the watermark. The other costs listed
@@ -254,8 +267,10 @@ What the two arms did:
 * Kernel: `/raid/ziy/src/linux-steer-wm`, branch `steer-wm` on `steer-r5` (patches 1–10 =
   `experiments/quick-suite/kernels/steer-wm/0001…0010-*.patch` on v7.3); build `/raid/ziy/build/linux-steer-wm`, config copied
   from `linux-steer9`; arm stem `steer10` via the symlink `/raid/ziy/build/linux-steer10 -> linux-steer-wm`.
-* Runs: from `experiments/quick-suite`, `KERNEL=steer10 PORT=23xx MAXT=16200 host/run-arm-wm.sh steer10agecaprsv32wmstrict 1`
-  (production mix; `steer10agecaprsv32wm` for the soft arm, `steer4agecap` with `KERNEL=steer4` for the control) and
+* Runs: from `experiments/quick-suite`, `PORT=23xx MAXT=16200 host/run-arm-wm.sh steer10agecaprsv32wmstrict 1`
+  (production mix; `steer10agecaprsv32wm` for the soft arm, `steer4agecap` for the control; the runner derives
+  `linux-<stem>` from the arm name — `KERNEL=`, if set, must be a full Image path, a stem makes `run.sh` fail with
+  "kernel not found"; erratum 2026-11-03) and
   `MAXT=7200 host/run-arm-wm.sh steer10pilotcaprsv32wmstrict 1` (pilot). Tokens: `wm[N]` sets `vm.steer_wm_blocks` (bare `wm`
   = 32), `strict` sets bit 16 and `vm.steer_reserve_strict=1`, `rsv<N>` the reserve; `guest/suite_wm.sh` parses them itself
   and records every sysctl in `env.txt`. Never edit `guest/*.sh` while a guest runs it.

@@ -267,13 +267,21 @@ meets the reserve and is refused (46 M refusals, 549 k THP fallbacks), and every
 that finds no fragment enters direct reclaim with kswapd idle (165 M pages reclaimed directly, 906 k
 stalls, 2.3 M compaction stalls of which 0.06 % succeeded).
 
+> **Erratum, 2026-11-03** (review `review/codex-2026-11-03/triage.md`, A9): in the first table of §4 the churn-work cells of
+> `steer4agecap` control run 1 and `steer9agecaprsv32strict` are swapped — the raw suite logs give 88 103 / 21 203 / 1 575 / 236
+> for the control and 136 702 / 26 738 / 2 431 / 237 for the strict run (`14`'s tables) — and the "−25–35 % churn throughput"
+> reading of §4 came from those cells; `14` §5.6 is the correction. The table is left as written.
+
 ## 5. Reading
 
 ### 5.1 The model's prediction held, in both directions
 
 `Rules.reserve` says: with the reserve enforced on every path that lands a movable page — allocation,
 pcp refill, compaction target — and a fresh rule that opens only regions with `r` free slots, tainted
-regions stay ≤ boot + ⌈peak/r⌉. The strict kernel is that rule at pageblock granularity, and in six of
+regions stay ≤ boot + ⌈peak/r⌉. The strict kernel is that rule at pageblock granularity — up to three paths it does not close: a fresh
+claim that finds no clean region with r free blocks opens one anyway (`fresh_reserve_miss`, 0 in these runs; R4 on the
+non-movable side is unbuilt), the walk after the index can miss and take the list head (`walk_miss`, 0), and until
+patch 11 the compaction-target check was advisory and unlocked (erratum 2026-11-03) — and in six of
 six pilot runs at r ≥ 32 it did what the theorem says: no fresh open for as long as the tainted region
 had room, one admissible open when it was full, boot + 1 at the end. The `Rules.escape` variant — let
 movable pages in when nothing else is free — is what patches 5–8 implement, and 10 §3b's prediction for
@@ -365,10 +373,10 @@ cd ~/workspace1/repos/MM-specs/experiments/quick-suite
 #   steer5 = patches 1–5, steer7 = 1–8, steer9 = 1–9  (KSRC=/raid/ziy/src/linux-steer5 KBUILD=/raid/ziy/build/linux-steerN qemu-img/build-kernel.sh
 #   after `git checkout` of the corresponding commit; copy .config from /raid/ziy/build/linux-steer4)
 sg kvm -c 'PORT=2500 MAXT=5400 ./host/run-arm5.sh steer4pilotcap 1 1'            # control, pilot mix
-sg kvm -c 'PORT=2501 MAXT=5400 ./host/run-arm5.sh steer9pilotcaprsv32strict 1 1'  # then in the guest: sysctl -w vm.steer_reserve_strict=1
+sg kvm -c 'KERNEL=/raid/ziy/build/linux-steer9/arch/arm64/boot/Image PORT=2501 MAXT=5400 ./host/run-arm5.sh steer9pilotcaprsv32strict 1 1'   # run-arm5.sh does not strip `strict` (erratum 2026-11-03)  # then in the guest: sysctl -w vm.steer_reserve_strict=1
 #   (the `strict` and `nowm` tokens were applied from the host over ssh right after the suite recorded env.txt, see the
 #    scratch wrapper described in §2; guest/suite_pilot.sh could not be edited while other guests were executing it)
-sg kvm -c 'PORT=2502 MAXT=16200 ./host/run-arm5.sh steer9agecaprsv32strict 1 1'  # production mix
+sg kvm -c 'KERNEL=/raid/ziy/build/linux-steer9/arch/arm64/boot/Image PORT=2502 MAXT=16200 ./host/run-arm5.sh steer9agecaprsv32strict 1 1'  # production mix
 ./host/r5_tables.sh                                                   # regenerates 11-movable-reserve-tables.md
 python3 -I host/r5_table.py results steer9pilotcaprsv32strict --series --trace
 # in a guest: python3 -I guest/pin_probe.py --regions=4,5,6,7 --lru   # what alloc_contig_range would refuse, with page_owner sites

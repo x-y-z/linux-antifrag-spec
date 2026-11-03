@@ -9,6 +9,12 @@ and attempt, in three passes), `host/probe1g_table.py` (the corrected capability
 Evidence: `results/p1g-debug/` (ad hoc guests, README there), `results/steer9pilotcaprsv32strict/run4` and
 `results/steer9agecaprsv32strict/run2` (full suite runs with the new probe at phases 0 and 5).
 
+> **Erratum, 2026-11-03** (review `review/codex-2026-11-03/triage.md`, A1, A7, D2–D4): the controls and escape arms do
+> keep clean `ZONE_NORMAL` regions (§5.3 table and prose corrected; the `steer4agecap` row now has its third run and the
+> watermark arms are added); page_owner-clean is a placement metric and the stop class of a probe candidate is read with
+> the census, not alone (§5.2, §6.4); the fallback of `probe1g_table.py` for runs without a taint file counts migrated
+> records (§5.2); the 158-of-158 equality is of a census taken after the probe (§5.1).
+
 ## 1. The question
 
 Every aged run of every kernel ended with the hugetlb probe at 1 GiB page of 3 (`08` §3.3, `11` §4, `12`
@@ -155,6 +161,8 @@ the churn opened. This is the class the region counts measure, and the only one 
 The old probe asked for 3 pages and reported how many it got; a candidate counted only if it had no page of
 class A, B, C **or** D at the instant of the scan. In every run with a kpageflags snapshot the number of pages
 it got equals the number of *content-free* regions of `blockscan.py`'s 1 GiB view — in **158 of 158** snapshots
+(180 of 180 with the runs added since, re-checked 2026-11-03; the census is taken right after the probe's
+allocate-and-free, so it describes the state the probe left, which for a refused region is the state it found)
 (`p5-before` and `p5-after-compact` of every run that has both files; `host/probe1g_table.py` column "content-free":
 regions with no block whose pages are anything but free or LRU/anon) — the view that
 counts pcp-held and batch-held pages as content, which `12` §2.1 reported as "content without a page_owner
@@ -168,7 +176,8 @@ from (the zone is used only when `ZONE_NORMAL` is exhausted), so no batch and no
 
 * **Headline: clean regions** — 1 GiB regions with zero allocated non-movable pages in the page_owner view
   (`snap/<tag>.taint.json`, `po_nm_pages == 0`; for the runs of `06`/`07` without a taint file, `8 −
-  nonmovable_alloc.regions_1g` of `snap/<tag>.po.json`), of 8, and the same over the five `ZONE_NORMAL` regions.
+  nonmovable_alloc.regions_1g` of `snap/<tag>.po.json` — that fallback counts migrated records too, unlike the
+  taint file; it differs in one tag of one arm, `basecap` at `p5-after-compact`, 4 against 5 of 8 — TODO), of 8, and the same over the five `ZONE_NORMAL` regions.
   This is the quantity the proposal's bound is about, it is derived from the same census the region counts of
   `08`–`12` use, and it does not depend on what the last process to exit left in a per-CPU batch.
 * **Secondary: the probe, three ways** — got as is (= the old number), after `lru_add_drain_all()`, and after a
@@ -192,15 +201,20 @@ Old probe = got / asked; clean = regions with no page_owner non-movable page; cl
 | `basecap`, `steerpackcap` (`07` §3c, capped storm) | 3 each | 3 / 3 | 5 / 8 | — (no taint file; `blocks1g` says 2 of 5 Normal content-free, plus region 2) | 3 / 8 |
 | `steercap` (`07` §3c) | 3 | **3, 1, 1 / 3** | 5 / 8 in all three | — | 3, 1, 1 / 8 |
 | `baseagecap`, `steeragecap`, `steerpackagecap` (`08`) | 2 each | 1 / 3 | 2, 1 / 8 ; 2 / 8 ; 2 / 8 | **0 / 5** in every run | 1 / 8 |
-| `steer4agecap` (`12`) | 2 | 1, 2 / 3 | 2, 4 / 8 | **0, 2 / 5** | 1, 2 / 8 |
+| `steer4agecap` (`12`, run 3 from `14`) | 3 | 1, 2, 1 / 3 | 2, 4, 4 / 8 | **0, 2, 2 / 5** | 1, 2, 1 / 8 |
 | `steer5*`, `steer7*` escape forms (`11`) | 1–2 each | 1 / 3 | 1–3 / 8 (`steer7agecaprsv32`: 5 / 8) | 0–1 / 5 (`steer7agecaprsv32`: 3 / 5) | 1 / 8 |
 | **`steer9*` strict** (`11`), r = 32 / 128 | 2 + 2 + 1 | 1 / 3 in every run | **5 / 8** (regions 1, 2, 4, 5, 6) | **3 / 5** in every run | 1 / 8 |
+| `steer10agecaprsv32wm`, soft watermark (`14`; added 2026-11-03) | 2 | 1 / 3 | 5 / 8 (1, 2, 5, 6, 7 ; 1, 2, 4, 5, 6) | **3 / 5** — after 5 and 11 fresh opens the churn gave back | 1 / 8 |
+| **`steer10agecaprsv32wmstrict`** (`14`; added 2026-11-03) | 2 | 1 / 3 | **5 / 8** (1, 2, 4, 5, 6) | **3 / 5** | 1 / 8 |
 | `steer9pilotcaprsv32strict/run4`, `steer9agecaprsv32strict/run2` (§6.2, §6.5, new probe) | 1 + 1 | 1 / 3 ; new probe after flush 3 / 3 and 2 / 3 (3 / 3 after compaction) | 5 / 8 | 3 / 5 | 1 / 8 |
 | `steer9pilotcaprsv8strict` (`11`) | 2 | 1 / 3 | 4, 5 / 8 | 2, 3 / 5 | 1 / 8 |
 
 Two things the old column hid: the strict reserve ends every run with three of the five `ZONE_NORMAL` regions
-free of any non-movable allocation against zero for every control and escape arm on the same mixes (the aged
-control runs of `08` and the pilot escape runs of `11` do not keep a single `ZONE_NORMAL` region clean), and
+free of any non-movable allocation, against zero for the aged controls of `08` and the pilot escape runs of `11`
+on the same mixes, 0–2 for the exact-index control `steer4agecap`, and 3 for the aged escape run `steer7agecaprsv32`
+and both soft-watermark runs of `14` — arms that opened regions and had them given back by the churn, so the
+end-of-run count does not separate strict from them; their fresh-claim and breach counts do (erratum 2026-11-03:
+this sentence said "zero for every control and escape arm", against the table above), and
 `steercap` of `07` was not "3 / 3 in every arm": two of its three runs got 1 / 3 with the same five clean regions
 as the run that got 3 / 3 — class A, already then. The capped-storm runs of `07` (`basecap`, `steerpackcap`,
 3 / 3 with 5 / 8 clean) and the un-aged runs in general got their three pages because on a freshly booted guest
@@ -260,8 +274,10 @@ seconds earlier).
 
 The number to report is the clean-region count (§5.2). For the probe itself the three passes plus the stop
 classes are enough to read any result: a candidate that fails on an anon or file page with no `PG_lru`, or on an
-ext4 buffer page, is a clean region that was busy; a candidate that fails on a slab folio, a page table or a
-reserved page is a tainted one. The aged strict run (§6.5) completes the picture for the 3 h mix.
+ext4 buffer page, is — when the page_owner census of the same snapshot shows no non-movable allocation in it — a
+clean region that was busy: the stop class names the first obstacle in the range, not what lies behind it, so it is
+read together with the census, never alone (erratum 2026-11-03); a candidate that fails on a slab folio, a page
+table or a reserved page is a tainted one. The aged strict run (§6.5) completes the picture for the 3 h mix.
 
 ### 6.5 The aged strict run, `steer9agecaprsv32strict/run2` (3 h mix, strict in effect)
 

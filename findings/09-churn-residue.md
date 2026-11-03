@@ -174,7 +174,9 @@ cache, the stack depot — is permanent bookkeeping that grows once and never sh
 ### 3.4 Would a site-level kernel rule help?
 
 `residue_classify.py` asks, for every new block, which category would have to be absent for the
-block to be clean, greedily. At `s4-drop3` **no single category cleans more than one block**; the
+block to be clean, greedily. At `s4-drop3` **no single category cleans more than one block** (after every step,
+`s11`, 8 of the 54 blocks are single-category — vmalloc bookkeeping 5, other-inode slab 1, vma/maple 1, stack depot 1 —
+so one category cleans at most 5; `15` §7 said "no single category cleans a block", corrected 2026-11-03); the
 remaining 54 blocks each need 2–7 categories removed at once (`{task slabs, vma slabs}`,
 `{bh, dentry, ext4 inode, ext4 extent, jbd2, proc}`, …). This is the geometry of the fallback:
 a non-movable claim takes a whole 2 MB block and the block then serves *every* non-movable request
@@ -280,6 +282,9 @@ does not move at all, because the first second of the first churn already opened
   do not depend on it.
 * The experiment ran with `page_owner=on` like the suite; the stack depot is 5 % of the residue
   pages and the stacks' own slab/vmalloc traffic is not separable.
+* Deleting a category from the mixed layout (§3.4) is not the experiment of allocating that category apart from
+  the start; the segregation question was answered only in the first form, and the categories are the page's
+  allocation site, not the identity of the object that keeps the slab page alive (added 2026-11-03).
 * `g1`'s steps ran in one order; `echo 2` was always after `echo 1`. The re-read of inode-table
   blocks by inode eviction was seen once (466 pages), but the suite's identical `__getblk_slow`
   count after `pA-aged` in all six runs (1 748–1 760 pages) makes it systematic.

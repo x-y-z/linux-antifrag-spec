@@ -202,8 +202,11 @@ under `experiments/quick-suite/kernels/`. Per requirement of §2:
 | §4 eBPF hook surface | not built; the policy is fixed C. It would receive the per-region index, taint and whole-free-block counts and r, must see a `Complete` candidate list (10 §2) and sit inside a kernel that enforces 10 §3b (i)–(iii) | — | unbuilt (15 §8 item 8) |
 
 The theorem the kernel now instantiates is `ModelGaps.Combined.taint_bound_general`
-(tainted ≤ boot + ⌈peak/r⌉ + misses + breaches); the exact index makes misses 0 and the strict
-reserve makes breaches 0, and the measured region count is boot + 1 in every aged run of both
-mixes (15 §5). What §5 of this note says about K is sharpened by 10 §3 and 11 §5.2: K is the
+(tainted ≤ boot + ⌈peak/r⌉ + misses + breaches); with the exact index the miss counters read 0
+(`claim_fresh == claim_fresh_forced`, `walk_miss`) and with the strict reserve the breach counters read 0
+(`mov_breach`, `fresh_reserve_miss`) in every run — measured per run, not enforced by construction: a walk
+miss falls back to the list head and a fresh claim that finds no clean region with r free blocks still
+opens one (R4 unbuilt; 15 §3, corrected 2026-11-03) — and the measured region count is boot + 1 in every
+aged run of both mixes (15 §5). What §5 of this note says about K is sharpened by 10 §3 and 11 §5.2: K is the
 capacity *reserved* for non-movable content, in whole free pageblocks. The production form and its
 sysctls are in 14 §5.1 and 15 §6.

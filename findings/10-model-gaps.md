@@ -171,7 +171,8 @@ is boot + ⌈peak/r⌉, so `r` is the unit of the bound: `r = K` is "no movable 
 tainted region", `r = K/2` doubles the admissible region count for the same peak. If the
 kernel implements the escape clause instead of failing movable allocations when every
 clean region is full, count breaches (regions whose free space fell below `r` by a movable
-allocation) and expect the region count to exceed the bound by exactly that number.
+allocation) and expect the region count to exceed the bound by at most that number — each breach may, but need
+not, open a region (`escape_bound_fails` shows the equality can be reached; corrected 2026-11-03 from "by exactly").
 
 ## 3c. The conservative reading: a claimed slot is permanent (added 2026-10-30, third pass)
 

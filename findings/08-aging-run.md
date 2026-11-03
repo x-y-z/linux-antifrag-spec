@@ -155,8 +155,11 @@ The counters and the trace say why, and it is not the hours of scrambling. Withi
 the start of the churn — the moment `dd`, four `stress-ng --vm` workers, the fork/pthread
 stressors and the first compiles all start — the steering kernel makes four to five *fresh*
 claims, one into each of the clean regions 4, 5, 6 and 7, and never another one afterwards
-(`claim_fresh` stays at 4–5 for the remaining three hours and the storm). Every one of
-them took an order-10 buddy, so this is not a fall-back to a short low-order list: at those
+(`claim_fresh` stays at 4–5 for the remaining three hours and the storm; the one exception is
+`steeragecap/run1`'s region-5 claim, number 128 at +2570 s, order 9 — the table of §2.2 has it; and this kernel
+had no forced-claim counter, so "sampling miss" is an inference from the timing, confirmed only indirectly by the
+exact index of `12` — erratum 2026-11-03). Every one of the first-seconds claims took an order-10 buddy, so this is
+not a fall-back to a short low-order list: at those
 instants none of the 64 entries that `steer_pick` samples (32 from the head, 32 from the
 tail of the order-10 Movable list, of ≈ 1 080) lay in region 8, the only tainted region,
 and the policy's fresh rule — "the highest clean region" — chose the highest clean region
