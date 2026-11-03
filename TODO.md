@@ -35,7 +35,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   (The throughput figure was a cross-batch artefact, `findings/14` §5.6; the other costs were real and are what patch 10 removes.)
 - [x] **Confirm the fresh-claim mechanism directly.** (superseded by patch 4: `claim_fresh == claim_fresh_forced` at every snapshot, `findings/12` §3.1; the remaining question is how empty the index was at each forced claim, `12` §4 — see the open item below) A debugfs dump of the order-10 Movable list by
   region at the first fresh claim (the trace only shows that no tainted candidate was in the sample).
-- [x] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** (fixed 2026-10-31: `--exec` dropped, shell exec loop added; no VM was running) on this guest in every run
+- [x] **Suite: phase 2 `stress-ng --exec` dies with SIGILL after 0.5 s** (fixed 2026-10-31 in `suite.sh` only: `--exec` dropped, shell exec loop added; `suite_pilot.sh` and `suite_wm.sh` still carry it — every pilot and watermark run had phase 2 = the gcc loop; see the 2026-11-03 section) on this guest in every run
   (`stressor terminated with unexpected signal 4`), taking the fork/pthread stressors down with it; the
   gcc loop still provides the churn. Drop `--exec` or replace it with a shell exec loop (phase A already
   avoids it).
@@ -81,6 +81,36 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
 - [ ] **Same-batch controls.** Only same-batch comparisons of cost are meaningful (4–6 guests shared the host; churn work varies 2×
   between batches). Any new arm needs a control in the same batch.
+
+## From the Codex review (2026-11-03, `findings/review/codex-2026-11-03/triage.md`)
+
+- [ ] **Run patch 11 (`steer11`).** `kernels/steer-wm/0011-*.patch` builds (`/raid/ziy/build/linux-steer11`) and has not run. Arms
+  `steer11agecaprsv32wmstrict` + `steer4agecap` control in one batch (3 h), then `steer11pilotcaprsv32wmstrict` (25 min); must show
+  `index_check ok … bad_slots 0`, `claim_fresh 0 → 1`, `mov_breach 0`, `fresh_reserve_miss 0`, `mov_refused_override 0`, the
+  tainted region's free-block reading ≥ 32 by a movable allocation, `compact_refused` counted, kcompactd CPU within the batch's spread,
+  and no OOM in `dmesg`. Expected: containment unchanged (the reserve now excludes HIGHATOMIC/CMA/ISOLATE buddies, which only
+  lowers the reading; the locked compaction recheck only refuses).
+- [ ] **Suite scripts (when no VM is running; `pgrep -af qemu-system` = 1 line):** port the `--exec` fix of `suite.sh` to
+  `suite_pilot.sh` / `suite_wm.sh`; implement `nowm` in `suite_wm.sh` and record `vm.steer_reserve_wm` in `env.txt`; write a hash of the
+  guest script into `env.txt`; `probe1g_table.py` fallback → `nonmovable_alloc_excl_migrated`; `summarize.py` headline (above). Then one
+  same-batch control pair to show phase 2 does not move the region counts (expected: no change — phase 2 follows the churn).
+- [ ] **R4 on the non-movable side, strict mode** (triage B1, B4, C3): refuse (or defer to a lower order) instead of opening a clean
+  region below r free blocks (`fresh_reserve_miss`) and instead of taking the list head after a walk miss (`walk_miss`), so that the
+  strict kernel *enforces* `Rules.reserve` and `Complete` rather than reporting them per run. Run: strict production + pilot; must show
+  both counters still 0, no failed non-movable allocation (`dmesg`, `allocstall`), containment unchanged.
+- [ ] **Same-batch pilot** (A8): control + patch-9 strict + watermark strict + soft side by side, to turn the pilot's cost ratios
+  (kswapd reclaim ≈ 2×, direct compaction ≈ 2×, stalls 0.24 M vs 32–35 k vs 0.18–1.97 M) from descriptive into results.
+- [ ] **Host record per run** (D10): QEMU `smaps` AnonHugePages of the guest RAM, host load and the other guests of the batch, into
+  `results/<arm>/run<N>/host.txt`; a matched alone-vs-concurrent pair of the strict production arm.
+- [ ] **Churn-time THP latency** (A14): the end-of-run probe cannot support "no requester-visible cost" during the churn; sample
+  `thp_probe.py` (or fault latency from the sampler) every `AGE_SAMPLE` in one strict + one control run of the same batch.
+- [ ] **Formal refinement kernel → model** (B2, B3, B5, B6): state the mapping of 15 §3 (slot = whole pageblock, `live` / `mov` as
+  blocks, fragments, relabelling, the start state's content in `peak`, `claim_fresh` vs fresh claims under a lifetime gate other than
+  `freeNever`) and prove that the kernel's events simulate `GStep`; or restate the kernel claims as the counter conditions they are.
+- [ ] **Lean, trace-level hygiene** (B9): a pcp consistency invariant (entries are allocated, aligned, disjoint ranges) and `WF`
+  preservation, so that `hygiene_invariant` lifts from one step to reachable states.
+- [ ] **Intermediate builds** (C13): patches 1–3 compute `(steer_scan + 1) / 2` (overflows at `INT_MAX`) and `1L << 40` (32-bit `long`);
+  harmless in the measured configuration, to fix if those builds are reused outside it.
 
 ## Model and design (`findings/10` §4, `04` §8, `15` §8)
 
