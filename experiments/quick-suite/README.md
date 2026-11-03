@@ -17,14 +17,15 @@ onto a v7.3 worktree.
 | `tfc-oct2026` | 1–6 | `tfc` | Rik van Riel's 2026-10-06 "keep non-movable pages out of movable pageblocks" RFC + an arm64 build fixup | 06 |
 | `steer-oct2026` | 1–4 | `steer` (patches 1–3), `steer4` (1–4; a symlink to the same build so that `results/steeragecap/` keeps the patch-1–3 runs) | region steering: per-zone, per-1 GiB-region non-movable block counters and a steered fallback pick (`vm.steer_nonmovable`, `/sys/kernel/debug/steer`); patch 3 = R3 best-fit refill with per-block free counts; patch 4 = exact per-region, per-migratetype, per-order index of free buddies (`zone->steer_free`, debugfs `index_check`, counters `claim_fresh_forced`, `claim_deferred`, `walk_miss`, `walk_steps`, `picks`; `vm.steer_scan` is the cap on the free-list walk, default 4096; debugfs region numbers are zone-relative, add `first_region`) | 07, 08, 12 |
 | `steer-r5` | 1–9 | `steer5` (1–5), `steer7` (1–8), `steer9` (1–9) | R5 movable-side reserve: `vm.steer_reserve` pageblocks per tainted region (bit 8 of `vm.steer_nonmovable`), first in free pages (5), then as a watermark (`vm.steer_reserve_wm`, 6), in whole free pageblocks (7), compaction targets (8), strict refusal (`vm.steer_reserve_strict`, 9) | 11, 13 |
-| `steer-wm` | 1–10 | `steer10` | the reserve as a per-zone high-order watermark kept by kcompactd (`vm.steer_wm_blocks`; bit 16 = strict pick; counters `wm_*` in debugfs `steer`) | 14 |
+| `steer-wm` | 1–11 | `steer10` (1–10), `steer11` (1–11) | the reserve as a per-zone high-order watermark kept by kcompactd (`vm.steer_wm_blocks`; mask 65536 = strict pick; counters `wm_*` in debugfs `steer`); patch 11 (2026-11-03, review fixups, not yet run) = reserve counts only claimable (UNMOVABLE/MOVABLE/RECLAIMABLE) whole free buddies, order-sized compaction-target check repeated under `zone->lock`, OOM / no-watermark requests override the strict refusal (`mov_refused_override`), CMA lists after a refusal, kcompactd polls while the watermark is on, `CONFIG_COMPACTION=n` build, hotplug allocation, `steer_nm` widened, histogram bounds | 14, `findings/review/codex-2026-11-03` |
 | `probe-debug` | 1 (on `steer-r5`) | `probe` | `lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()` — the 1 GiB probe fix | 13 |
+| `gigablock-2026-10-03` | 1–36 | `giga` | Rik van Riel's GigaBlocks prototype (branch `riel/gigablock-2026-10-03`, head 3848a6e73a44, 36 patches on v7.3-rc1) cherry-picked onto v7.3 without conflicts; on by default, `gigablocks=off` is the boot-time kill switch, no sysctl; observability in `/proc/vmstat` `gigablock_*`, `/proc/zoneinfo` `free_nonmovable`, debugfs `extfrag/gigablocks` and `extfrag/gigablock_contig` (see the series README) | 16 |
 
 ## Arm names and tokens
 
 An arm is `<stem><tokens>[-<N>g]`, e.g. `steer10agecaprsv32wmstrict`, `tfcdefrag-3g`. The guest script reads the tokens
-from the arm name (`run-arm*.sh` strips them to find the kernel). Bits of `vm.steer_nonmovable`: 1 steer, 2 nosteal, 4 pack,
-8 reserve, 65536 (bit 16) strict pick.
+from the arm name (`run-arm*.sh` strips them to find the kernel). Masks of `vm.steer_nonmovable` (bit position in brackets): 1 steer [0], 2 nosteal [1], 4 pack [2],
+8 reserve [3], 65536 strict pick [16]; the production form is 1 + 8 + 65536 = 65545.
 
 | token | effect | since |
 |---|---|---|
@@ -37,10 +38,11 @@ from the arm name (`run-arm*.sh` strips them to find the kernel). Bits of `vm.st
 | `pilot` | phase A is the memory-full mix instead (anon up to 70 % of RAM + 3/8-of-RAM file, `AGE_T` 1500 s, `AGE_SAMPLE` 150 s); `suite_pilot.sh` / `suite_wm.sh` only | 11 |
 | `rsv<N>` | `vm.steer_reserve = N` whole pageblocks per tainted region, bit 8 | 11 |
 | `strict` | `vm.steer_reserve_strict = 1` (and bit 16 in `suite_wm.sh`): refuse a movable request whose only candidates are reserve blocks | 11 (parsed by the scripts since 2026-10-31; `11`'s strict runs had it applied by hand — check `env.txt`) |
-| `nowm` | `vm.steer_reserve_wm = 0` (patch 6's watermark form off) | 11 |
+| `nowm` | `vm.steer_reserve_wm = 0` (patch 6's watermark form off); `suite_pilot.sh` only — `suite_wm.sh` does not implement it (its `*wm*` match reads `nowm` as `wm` = 32) and does not record `vm.steer_reserve_wm` in `env.txt` (TODO, 2026-11-03) | 11 |
 | `wm[<N>]` | `vm.steer_wm_blocks = N` (bare `wm` = 32): kcompactd keeps N whole free pageblocks per zone outside the reserve | 14 |
 
-Production form of R5 (`findings/14` §5.1): `…rsv32wmstrict` on the `steer10` kernel = bits 1 + 8 + 16, reserve 32, watermark 32.
+Production form of R5 (`findings/14` §5.1): `…rsv32wmstrict` on the `steer10` kernel = `vm.steer_nonmovable` 65545 (masks 1 + 8 + 65536; "bits 1 + 8 + 16" before 2026-11-03 mixed positions and masks), reserve 32, watermark 32.
+The GigaBlocks arms are `gigaagecap` and `gigapilotcap` (findings/16): the same mixes as `steer10agecaprsv32wmstrict` / `steer10pilotcaprsv32wmstrict` with no sysctl tokens, since Rik's design has none; run them with `host/run-arm-giga.sh` (guest suite `suite_giga.sh`).
 
 ## Scripts
 
@@ -51,6 +53,7 @@ run-all.sh REPS SCALE           # arms in $ARMS (default "base defrag"); REP0, P
 run-arm.sh ARM REP [SCALE]      # one VM on a private qcow2 overlay (/raid/ziy/vmrun), guest/suite.sh detached in the guest; env PORT, KERNEL, MAXT, SUITE_ENV
 run-arm5.sh ARM REP [SCALE]     # as run-arm.sh but the guest runs $SUITE (default suite_pilot.sh) and strips pilot/rsv<N>; does NOT strip `strict`/`nowm` — pass KERNEL=
 run-arm-wm.sh ARM REP [SCALE]   # as run-arm5.sh for suite_wm.sh; strips wm<N>/strict too (steer10agecaprsv32wmstrict -> linux-steer10)
+run-arm-giga.sh ARM REP [SCALE] # run-arm-wm.sh with guest/suite_giga.sh (gigablock capture + three-pass probe on every kernel); giga_batch.sh = the findings/16 batch (6 guests)
 summarize.py results [glob]     # markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread); its hugetlb column is the old metric (13)
 taint_table.py results ARM..    # per-1 GiB-region taint per run and snapshot (snap/<tag>.taint.json)
 age_series.py results ARM..     # the phase-A sampler series of an age/pilot arm: tainted regions, claims, high-order free buddies over time
@@ -60,6 +63,7 @@ r5_tables.sh                    # regenerates findings/11-movable-reserve-tables
 wm_table.py results ARM.. [--cost|--series]              # watermark tables: containment, requester and daemon cost (schedstat), sampler series (14)
 wm_tables.sh                    # regenerates findings/14-reserve-watermark-tables.md
 probe1g_table.py results [ARM_REGEX] [--tags ..] [--md]  # the corrected capability table: old probe, clean regions (page_owner), clean ZONE_NORMAL, content-free, three-pass probe with stop classes (13)
+giga_table.py results ARM.. [--main|--counters|--cost|--probe|--regions|--series]   # GigaBlocks comparison tables: his counters next to ours, breach proxy, probes (16); giga_tables.sh regenerates findings/16-gigablock-comparison-tables.md
 leak_analyze.py RESULTS/arm/runX > report.md             # for a run made with SUITE_ENV=LEAK=1: which non-movable pages sit in Movable-labelled blocks, migrated vs allocated in place
 residue_run.sh NAME PORT        # boot a guest for the residue study (optional second disk DISK2=), residue_steps.sh NAME PORT MODE = the removal steps over ssh (09)
 residue_classify.py BOOT.po.dump.gz STEP.po.dump.gz..    # classify every non-movable page_owner record by site category and block, diff dumps, which category would clean a block
@@ -74,6 +78,8 @@ suite.sh ARM OUT [SCALE]        # phases p0–p6 (+ phase A with `age`); writes 
 suite_pilot.sh                  # suite.sh + tokens pilot / rsv<N> / strict / nowm, region_movable.py in every snapshot (11)
 suite_pilot_pin.sh              # suite_pilot.sh + test_pages_isolated tracepoint and pin_probe.py around the p5 probe (11 §3.4)
 suite_wm.sh                     # suite_pilot.sh + tokens wm[<N>] / strict (bit 16), kswapd0/kcompactd0 CPU time (schedstat) in every snapshot and sample (14)
+suite_giga.sh                   # suite_wm.sh + Rik's gigablock_* vmstat counters, zoneinfo free_nonmovable, debugfs extfrag/gigablocks in every snapshot (snap/<tag>.giga.txt) and sample,
+                                #   extfrag/gigablock_contig gzipped per snapshot, probe_1g.sh at p0-boot / p5-before / p5-after-compact (16)
 snap.sh, probe.sh               # one snapshot / one THP + hugetlb probe (probe.sh unchanged so that the old column stays comparable)
 probe_1g.sh OUT TAG [N]         # the 1 GiB hugetlb probe with kprobes on the alloc_contig path, three passes (as is / after lru_add_drain_all / after a root-fs journal flush),
                                 #   one row per 1 GiB candidate and attempt with the page that stopped it; probe_1g.py replays the trace (13); called by the suites at p0 and p5
@@ -88,13 +94,15 @@ residue_probe.sh snap|churn ..  # residue study: snapshot (region_taint + gzippe
 ```
 
 Examples: `sg kvm -c 'ARMS="baseagecap steeragecap" MAXT=16200 ./host/run-all.sh 2 1'` (08);
-`sg kvm -c 'KERNEL=steer10 PORT=2351 MAXT=16200 ./host/run-arm-wm.sh steer10agecaprsv32wmstrict 1'` (14);
+`sg kvm -c 'PORT=2351 MAXT=16200 ./host/run-arm-wm.sh steer10agecaprsv32wmstrict 1'` (14; the runner derives `linux-steer10` from the arm);
+`sg kvm -c 'PORT=2361 MAXT=16200 ./host/run-arm-giga.sh gigaagecap 1'` (16; `host/giga_batch.sh` runs the whole six-guest batch);
 `sg kvm -c 'SUITE_ENV=LEAK=1 PORT=2222 ./host/run-arm.sh tfc-3g leak1 1'` (06 §3.7). Smoke test of a new kernel:
 `SUITE_ENV="AGE_T=180 AGE_SAMPLE=60" ./host/run-arm.sh steer4agecap smoke 0.1`.
 The guest is reached with `host/id_vmkey` (gitignored; the public key is in the image's `/root/.ssh/authorized_keys`).
 
 ## Reading the results
 
+* **On the `giga` kernel** the label view of taint is `extfrag/gigablocks` (`nonmovable_blocks > 0`; zone-relative gigablock numbers, DMA = regions 1–3, Normal = 4–8), there is no `claim_fresh`: regions opened are read from the label series and the extfrag trace (`host/claim_regions.py`), the misses term from `gigablock_claim_full_scan` / `_partial_scan` / `_scan_limit`, the breach proxy from page_owner's "Movable in Unmovable/Reclaimable block" pages and his `gigablock_movable_added_*` (findings/16).
 * **Headline capability = clean regions** (1 GiB regions with no allocated non-movable page in the page_owner view,
   `probe1g_table.py`), not the hugetlb "got / asked" column: the old probe is refused by one in-flight page or one ext4 metadata
   buffer and equals the kpageflags content-free count (findings/13). Three views of taint are reported everywhere: label (steer
@@ -118,6 +126,13 @@ The guest is reached with `host/id_vmkey` (gitignored; the public key is in the 
 * `ALLOC_NOFRAGMENT` is implied for `ZONE_NORMAL` whenever a lower zone is populated (`-3g` arms avoid that), so a claim in
   `ZONE_NORMAL` takes order-≥ 9 buddies only — K and the reserve are whole free pageblocks (findings/11 §5.2).
 * `gzip -c` on a debugfs file writes an empty archive — `cat` it through a pipe. The image has ~815 k free inodes.
+* `KERNEL=` is a full Image path, never a stem: the runners use it verbatim and `run.sh` fails with "kernel not found" on `KERNEL=steer10`;
+  omit it and `run-arm-wm.sh` derives `linux-<stem>` from the arm name.
+* Phase 2's `stress-ng --fork 4 --exec 2 --pthread 2 --vfork 1` still dies with SIGILL in `suite_pilot.sh` and `suite_wm.sh`: the
+  2026-10-31 fix reached `suite.sh` only, so in every pilot / watermark run (and every `suite.sh` run before the fix) phase 2 was
+  the gcc loop alone, after the churn. Port the fix when no VM is running (TODO, 2026-11-03).
+* `probe1g_table.py`'s clean-region fallback for runs without a taint file uses `nonmovable_alloc` (migrated records included);
+  the taint rule excludes them — one tag of one arm differs (`basecap`, `p5-after-compact`: 4 vs 5 of 8).
 * `run-arm5.sh` does not strip the `strict` / `nowm` tokens when deriving the kernel from the arm name (pass `KERNEL=`);
   `run-arm-wm.sh` strips `wm<N>` and `strict`. Until 2026-10-31 `suite_pilot.sh` did not parse `strict` / `nowm` — a "strict" run
   whose `env.txt` lacks `vm.steer_reserve_strict = 1` ran the escape form (one such run is re-filed as `results/steer9pilotcaprsv32/run1`).
