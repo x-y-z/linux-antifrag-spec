@@ -90,9 +90,15 @@ run_pass() {   # run_pass MODE
   cat $I/trace > "$out/probe/$tag.p1g.$m.trace"
   echo 0 > $H1
   python3 -I "$G/probe_1g.py" "$out/probe/$tag.p1g.$m.trace" --tag "$tag" --mode $m --asked $N --got "$got" --memfree-kb $mf0 \
-    --seconds "$secs" --json "$out/probe/$tag.p1g.$m.json" > "$out/probe/$tag.p1g.$m.txt" 2>&1
+    --seconds "$secs" ${VMM:+--vmemmap $VMM} --json "$out/probe/$tag.p1g.$m.json" > "$out/probe/$tag.p1g.$m.txt" 2>&1
   echo "$got"
 }
+# vmemmap calibration from the earliest pass of this boot that isolated something (a pass that allocates nothing cannot calibrate itself)
+VMM=$(python3 -I -c 'import json,glob,sys
+for f in sorted(glob.glob(sys.argv[1]+"/probe/*.p1g.*.json"), key=lambda f: json.load(open(f)).get("t0", 0) if False else f):
+    try: v = json.load(open(f)).get("vmemmap")
+    except Exception: v = None
+    if v: print(v); break' "$out" 2>/dev/null)
 g1=$(run_pass asis)
 g2=$(run_pass drain)
 g3=$(run_pass flush)

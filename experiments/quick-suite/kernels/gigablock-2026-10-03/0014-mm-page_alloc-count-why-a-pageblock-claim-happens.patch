@@ -1,0 +1,152 @@
+From 1dbb0e4497f97a7ddb9c024f7500d82a3066e512 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:52:13 -0700
+Subject: [PATCH 14/36] mm/page_alloc: count why a pageblock claim happens
+
+__rmqueue_smallest() searches upward from the requested order and takes the
+first hit, so a claim proves only that the allocation's own free lists hold
+nothing at that order or above. It does not prove the non-movable side is
+out of memory: the scan never splits downward, so a zone whose non-movable
+lists hold thousands of order-0 pages still claims a fresh pageblock for an
+order-2 slab allocation.
+
+The two cases call for different responses, better placement of non-movable
+demand or supplying it with whole blocks rather than pages.
+
+Count why a non-movable allocation claims a movable block, once on either
+the gigablock or size-ordered path. gigablock_claim_smaller_only records
+whether non-movable free pages remain below the requested order;
+gigablock_claim_nothing_free records that none do. It does not mean that no
+kernel free pages exist at any order.
+
+The reason is read when a non-movable allocation is about to claim a
+movable block and counted only if the claim succeeds, not at every attempt,
+which would measure zone pressure instead: one allocation can attempt
+claims at several orders before one succeeds.
+
+The census counts claims, while count_nonmovable_crossing() counts
+pageblocks. The mixed-gigablock path admits only a block with a free buddy
+large enough to serve the allocation, so each successful claim is counted
+once.
+
+Testing list emptiness for each non-movable type at each order below the
+request uses the zone->lock the claim already holds and scans no
+pageblocks.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  2 ++
+ mm/page_alloc.c               | 45 +++++++++++++++++++++++++++++++++++
+ mm/vmstat.c                   |  2 ++
+ 3 files changed, 49 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index b88aa09b213e..3d90dba94cbc 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -54,6 +54,8 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_FROM_MIXED,	/* claims from mixed gigablocks */
+ 		GIGABLOCK_CLAIM_FULL_SCAN,	/* gigablock sweeps finding no candidate */
+ 		GIGABLOCK_CLAIM_PARTIAL_SCAN,	/* gigablocks partly scanned, no candidate */
++		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
++		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+ 		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index d9ccc615ecc1..871b450999de 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2744,6 +2744,43 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	return __rmqueue_smallest(zone, order, start_type);
+ }
+ 
++/*
++ * A claim means the allocation's own free lists had no block at this order
++ * or above.
++ * Smaller blocks may remain; record that separately for reserve policy.
++ *
++ * Called under zone->lock once per claim.
++ */
++static bool nonmovable_has_smaller_only(struct zone *zone, int order)
++{
++	int mt, o;
++
++	for (o = order - 1; o >= 0; o--) {
++		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
++			if (is_migrate_movable(mt))
++				continue;
++			if (!free_area_empty(&zone->free_area[o], mt))
++				return true;
++		}
++	}
++
++	return false;
++}
++
++/*
++ * Count each claim of movable memory by a non-movable allocation, on either
++ * claim path. Conversion counters count pageblocks, not allocations.
++ */
++static void census_claim_reason(int start_type, int block_type,
++				bool smaller_only)
++{
++	if (is_migrate_movable(start_type) || !is_migrate_movable(block_type))
++		return;
++
++	count_vm_event(smaller_only ? GIGABLOCK_CLAIM_SMALLER_ONLY :
++				      GIGABLOCK_CLAIM_NOTHING_FREE);
++}
++
+ /* Bound zone->lock holds with separate content and pageblock scan limits. */
+ #define GIGABLOCK_CLAIM_PAGE_SCAN_LIMIT	4
+ /*
+@@ -2976,6 +3013,8 @@ static struct page *gigablock_claim_block(struct zone *zone,
+ 	struct page *block = pfn_to_page(scan->start_pfn);
+ 
+ 	count_vm_event(GIGABLOCK_CLAIM_FROM_MIXED);
++	census_claim_reason(migratetype, MIGRATE_MOVABLE,
++			    nonmovable_has_smaller_only(zone, order));
+ 
+ 	if (scan->free_order)
+ 		return gigablock_claim_run(zone, block, scan->free_order, order,
+@@ -3116,6 +3155,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	int current_order;
+ 	int min_order = order;
+ 	bool gigablock_tried = false;
++	bool smaller_only;
+ 	struct page *page;
+ 	int fallback_mt;
+ 
+@@ -3160,10 +3200,15 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		}
+ 
+ 		page = get_page_from_free_area(area, fallback_mt);
++		smaller_only = !is_migrate_movable(start_migratetype) &&
++			       fallback_mt == MIGRATE_MOVABLE &&
++			       nonmovable_has_smaller_only(zone, order);
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+ 		if (page) {
++			census_claim_reason(start_migratetype, fallback_mt,
++					    smaller_only);
+ 			trace_mm_page_alloc_extfrag(page, order, current_order,
+ 						    start_migratetype, fallback_mt);
+ 			return page;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 717497c49cb7..fcfa23a428e0 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1372,6 +1372,8 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_FROM_MIXED)]		= "gigablock_claim_from_mixed",
+ 	[I(GIGABLOCK_CLAIM_FULL_SCAN)]		= "gigablock_claim_full_scan",
+ 	[I(GIGABLOCK_CLAIM_PARTIAL_SCAN)]		= "gigablock_claim_partial_scan",
++	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
++	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+ 	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+-- 
+2.43.0
+

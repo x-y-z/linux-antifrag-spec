@@ -1,0 +1,92 @@
+From e2b626ce404d9e3fcede1a86809e82b9a2dc221f Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:02:00 -0700
+Subject: [PATCH 19/36] mm/page_alloc: disable the LRU caches only when a block
+ is about to move
+
+gigablock_evacuate_zone() turns off the per-cpu LRU caches for the whole
+run, before it knows whether it has a block to migrate. Turning them off
+costs a synchronize_rcu_expedited() and a drain of every cpu, which a pass
+whose candidates are all stale pays for nothing.
+
+Turn the caches off on the first block that is about to be migrated, and
+back on only if this run turned them off. The drain still happens before
+the first block is isolated, so no block is migrated with the caches on.
+
+The stale check now runs before the drain, so a block whose only movable
+folios still sit in per-cpu batches reads as stale until a pass that
+migrates some block drains them.
+
+A write of 0 to extfrag/gigablock_evacuate asks for no blocks, so it
+measures only what a pass pays before it looks at a block. Five writes on a
+12 GB guest whose DMA32 and Normal zones both hold mixed gigablocks, in
+microseconds:
+
+    before  888 1334 1389  910  905 after    29   15   11   16   11
+
+A request that migrates a block still pays for one drain.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index e1119d94d2b9..6c2489b16893 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3300,8 +3300,9 @@ static const char * const gigablock_stuck_names[NR_GB_STUCK] = {
+ 	"lru", "gone"
+ };
+ 
+-/* What one run of the evacuator did. */
++/* What one run of the evacuator did, and what it turned off to do it. */
+ struct gigablock_evac {
++	bool		lru_disabled;	/* this run turned the LRU caches off */
+ 	unsigned int	tries;		/* blocks migration was run on */
+ 	unsigned int	max_tries;	/* migration-attempt limit */
+ 	unsigned int	checked;	/* pageblock type and validity checks */
+@@ -3548,6 +3549,19 @@ static int gigablock_pages_to_evacuate(struct zone *zone, unsigned long pfn,
+ 	return movable;
+ }
+ 
++/*
++ * Migration cannot reach pages on the per-cpu LRU. Disable caches only before
++ * migration; stale-only passes avoid the global drain.
++ */
++static void gigablock_disable_lru_cache(struct gigablock_evac *ev)
++{
++	if (ev->lru_disabled)
++		return;
++
++	lru_cache_disable();
++	ev->lru_disabled = true;
++}
++
+ /*
+  * Bound a kcompactd or debugfs pass: the blocks it tries to migrate, the
+  * pageblocks whose type it checks and the gigablocks it visits. A block it
+@@ -3600,6 +3614,7 @@ static void gigablock_evacuate_block(struct zone *zone, unsigned long pfn,
+ 		return;
+ 
+ 	gigablock_repair_hint(zone, pfn, ev);
++	gigablock_disable_lru_cache(ev);
+ 	gigablock_evac_migrate(zone, pfn, &pass, ev);
+ 
+ 	after = gigablock_movable_pages(zone, pfn);
+@@ -3778,10 +3793,10 @@ void gigablock_evacuate_zone(struct zone *zone, unsigned int nr_blocks)
+ 	if (mutex_lock_killable(&zone->gigablock_evac_lock))
+ 		return;
+ 
+-	lru_cache_disable();
+ 	cursor = gigablock_evac_walk(zone, &nr_blocks, &ev);
+ 	zone->gigablock_evac_cursor = cursor;
+-	lru_cache_enable();
++	if (ev.lru_disabled)
++		lru_cache_enable();
+ 	gigablock_evac_log(zone, &ev);
+ 	mutex_unlock(&zone->gigablock_evac_lock);
+ }
+-- 
+2.43.0
+

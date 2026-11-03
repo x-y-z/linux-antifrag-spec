@@ -1,0 +1,347 @@
+From 15bec4d75726fe816ff507c56fda16a7b95f834f Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:04:26 -0700
+Subject: [PATCH 20/36] mm/page_alloc: skip a block that still holds what
+ evacuation could not move
+
+Evacuation tries a block again on every pass, even when nothing in it has
+changed since the last pass failed. Block-device page cache with busy
+buffers is one such block: each pass isolates the same folios and spends a
+migration attempt on them.
+
+Keep a record per pageblock of the movable-page count its last pass left
+behind, and skip the block while its count still matches. A block loses
+its record when its type changes, when a new movable borrow arrives, when
+it is freed whole, and when a folio joins the LRU in it.
+
+The LRU clear runs lockless, so records are cleared with xchg() and stored
+with cmpxchg() from an armed value: a folio arriving during migration
+clears the record and is never recorded as refused.
+
+Nothing outside the evacuator reads the record, so a stale one delays an
+evacuation rather than affecting a claim.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h |  13 ++++-
+ mm/folio.c             |   4 ++
+ mm/mm_init.c           |  25 ++++++++++
+ mm/page_alloc.c        | 109 +++++++++++++++++++++++++++++++++++------
+ 4 files changed, 136 insertions(+), 15 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 7a92d4868525..6523eeae60ae 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -985,6 +985,14 @@ struct gigablock {
+ 	unsigned int		total_blocks;	/* clipped to the zone */
+ 	unsigned int		scan_block;	/* where the last claim looked */
+ 	unsigned int		scan_missed;	/* blocks checked since a find */
++
++	/*
++	 * Per pageblock: the movable count its last pass left behind. Zero means
++	 * no record; U32_MAX means a pass armed it and stored nothing, and
++	 * matches no count. LRU arrivals clear it without zone->lock; the pass
++	 * stores with cmpxchg() from the armed value.
++	 */
++	u32			*resisted;
+ };
+ 
+ struct zone {
+@@ -1124,7 +1132,10 @@ struct zone {
+ 	/* Pageblock cursor within the gigablock where a pass stopped. */
+ 	unsigned int		gigablock_evac_pass;
+ 	unsigned long		gigablock_evac_block;
+-	/* Serialize passes that share the evacuation cursors. */
++	/*
++	 * Serialize passes that share the cursors and per-gigablock
++	 * evacuation history.
++	 */
+ 	struct mutex		gigablock_evac_lock;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+diff --git a/mm/folio.c b/mm/folio.c
+index 205dbaa0aaba..485711760465 100644
+--- a/mm/folio.c
++++ b/mm/folio.c
+@@ -487,6 +487,10 @@ void folio_add_lru(struct folio *folio)
+ 	}
+ 
+ 	folio_batch_add_and_move(folio, lru_add);
++	/*
++	 * After the folio can be found: an evacuation pass that has already
++	 * looked for it must not record the block as resisting with it in.
++	 */
+ 	count_movable_added(folio);
+ }
+ EXPORT_SYMBOL(folio_add_lru);
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 662d646fd2da..6e61157285b6 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1596,6 +1596,25 @@ static void __init gigablock_seed_totals(struct zone *zone)
+  */
+ #define GIGABLOCK_MIN_PER_ZONE	2
+ 
++/* Store per-pageblock counts so evacuation can skip matching counts. */
++static u32 * __init gigablock_alloc_resisted(struct zone *zone,
++					     unsigned long nr)
++{
++	unsigned long per_gigablock = GIGABLOCK_NR_PAGES >> pageblock_order;
++	u32 *resisted;
++	unsigned long i;
++
++	resisted = memblock_alloc_node(nr * per_gigablock * sizeof(*resisted),
++				       SMP_CACHE_BYTES, zone_to_nid(zone));
++	if (!resisted)
++		return NULL;
++
++	for (i = 0; i < nr; i++)
++		zone->gigablocks[i].resisted = resisted + i * per_gigablock;
++
++	return resisted;
++}
++
+ static bool gigablocks_enabled __initdata = true;
+ 
+ static int __init gigablocks_setup(char *str)
+@@ -1641,6 +1660,12 @@ void __init gigablock_init(struct zone *zone)
+ 	zone->gigablock_zone_end_pfn = zone_end_pfn(zone);
+ 	mutex_init(&zone->gigablock_evac_lock);
+ 
++	/* Without records, evacuation retries blocks that already resisted. */
++	if (IS_ENABLED(CONFIG_COMPACTION) &&
++	    !gigablock_alloc_resisted(zone, nr))
++		pr_warn("%s: no evacuation history for zone %s\n", __func__,
++			zone->name);
++
+ 	/* Blocks start movable, except where a hole covers their first pfn. */
+ 	gigablock_seed_totals(zone);
+ }
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 6c2489b16893..3515373c1b9a 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -576,6 +576,30 @@ static struct page *gigablock_pageblock_page(struct zone *zone,
+ }
+ #endif
+ 
++/*
++ * Clear resistance when content or type changes, or a block is freed whole:
++ * an equal count later would not prove the same folios remain.
++ *
++ * Called with zone->lock held except from the LRU-add path. xchg() clears a
++ * record; a pass stores one only with cmpxchg() from GIGABLOCK_RESIST_ARMED,
++ * so a concurrent clear is not overwritten.
++ */
++static void gigablock_forget_resisted(struct zone *zone, unsigned long pfn)
++{
++	unsigned long idx = pfn_to_gigablock_idx(zone, pfn);
++	struct gigablock *gb = pfn_to_gigablock(zone, pfn);
++	unsigned long block;
++
++	if (!gb || !gb->resisted)
++		return;
++
++	block = (pfn - gigablock_first_block(zone, idx)) >> pageblock_order;
++	if (!READ_ONCE(gb->resisted[block]))
++		return;
++
++	xchg(&gb->resisted[block], 0);
++}
++
+ /*
+  * Fixed-size metadata cannot follow hotplugged zone geometry. Stop placement
+  * before the span changes; in-flight readers keep using the stored bounds.
+@@ -676,6 +700,8 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	if (was_nonmovable == is_kernel)
+ 		return;
+ 
++	gigablock_forget_resisted(zone, pfn);
++
+ 	gb = gigablock_for_type_change(zone, pfn);
+ 	if (!gb)
+ 		return;
+@@ -728,6 +754,8 @@ static void set_pageblock_mixed(struct page *page, unsigned int order,
+ 	for (; pfn < end; pfn += pageblock_nr_pages) {
+ 		struct page *block = pfn_to_page(pfn);
+ 
++		gigablock_forget_resisted(zone, pfn);
++
+ 		if (get_pfnblock_bit(block, pfn, PB_migrate_mixed))
+ 			continue;
+ 
+@@ -748,6 +776,8 @@ static void clear_pageblock_mixed(struct page *page, unsigned int order)
+ 	for (; pfn < end; pfn += pageblock_nr_pages) {
+ 		struct page *block = pfn_to_page(pfn);
+ 
++		/* A block freed whole holds nothing; drop its scan results. */
++		gigablock_forget_resisted(zone, pfn);
+ 		clear_pfnblock_bit(block, pfn, PB_migrate_mixed);
+ 	}
+ }
+@@ -809,6 +839,8 @@ void __count_movable_added(const struct folio *folio)
+ 	if (gigablock_in_putback())
+ 		return;
+ 
++	gigablock_forget_resisted(zone, pfn);
++
+ 	if (mark == PB_MARK_OLD)
+ 		count_vm_events(GIGABLOCK_MOVABLE_ADDED_MARKED, nr_pages);
+ 	else
+@@ -3310,6 +3342,7 @@ struct gigablock_evac {
+ 	unsigned int	max_visits;	/* gigablock visit limit */
+ 	unsigned int	examined;	/* blocks scanned for movable content */
+ 	unsigned int	stale;		/* of those, holding no movable pages */
++	unsigned int	skipped;	/* unchanged since they last resisted */
+ 	unsigned int	cleared;	/* left holding none */
+ 	unsigned int	repaired;	/* PB_migrate_mixed set by the scan */
+ 	unsigned int	probes;		/* stuck blocks reported in detail */
+@@ -3506,17 +3539,45 @@ static void gigablock_count_stuck(unsigned long pfn,
+ 	folio_put(folio);
+ }
+ 
+-/* The locked count is a snapshot; lockless LRU additions can race it. */
+-static int gigablock_movable_pages(struct zone *zone, unsigned long pfn)
++/* Set while a pass migrates a block; left in place if the pass fails. */
++#define GIGABLOCK_RESIST_ARMED	U32_MAX
++
++/*
++ * Count under zone->lock. LRU arrivals can clear an armed record without the
++ * lock; evacuator putbacks are not arrivals. cmpxchg() keeps a racing clear,
++ * so content that arrived during migration is never recorded as resisting.
++ */
++static int gigablock_movable_pages(struct zone *zone, unsigned long pfn,
++				   u32 *resisted)
+ {
+-	int kernel_pages, movable, reserved;
++	int kernel_pages, movable, reserved, hugetlb;
+ 
+ 	guard(spinlock_irqsave)(&zone->lock);
+-	__pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved, NULL);
++	__pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved,
++				&hugetlb);
++	if (resisted)
++		cmpxchg(resisted, GIGABLOCK_RESIST_ARMED, movable - hugetlb);
+ 
+ 	return movable;
+ }
+ 
++/*
++ * Migration runs without zone->lock, and a borrow that lands in the block
++ * meanwhile was never tried, so the pass records the block's count only if
++ * no borrow cleared the record since the pass armed it.
++ */
++static u32 *gigablock_arm_resisted(struct zone *zone, struct gigablock *gb,
++				   unsigned int block)
++{
++	if (!gb->resisted)
++		return NULL;
++
++	guard(spinlock_irqsave)(&zone->lock);
++	WRITE_ONCE(gb->resisted[block], GIGABLOCK_RESIST_ARMED);
++
++	return &gb->resisted[block];
++}
++
+ /* Mark content scans find in blocks PB_migrate_mixed does not name. */
+ static void gigablock_repair_hint(struct zone *zone, unsigned long pfn,
+ 				  struct gigablock_evac *ev)
+@@ -3534,14 +3595,29 @@ static void gigablock_repair_hint(struct zone *zone, unsigned long pfn,
+ 	ev->repaired++;
+ }
+ 
+-/* Return movable pages to migrate, or 0 to skip the block. */
+-static int gigablock_pages_to_evacuate(struct zone *zone, unsigned long pfn,
++/*
++ * Return movable pages to migrate, or 0 to skip the block. A block still
++ * holding the count its last pass left is skipped until a content or type
++ * change clears the record. LRU arrivals clear it without zone->lock; a
++ * clear racing this check shows on the next pass.
++ */
++static int gigablock_pages_to_evacuate(struct zone *zone, struct gigablock *gb,
++				       unsigned int block, unsigned long pfn,
+ 				       struct gigablock_evac *ev)
+ {
+ 	int kernel_pages, movable, reserved;
++	bool resists;
+ 
+-	scoped_guard(spinlock_irqsave, &zone->lock)
++	scoped_guard(spinlock_irqsave, &zone->lock) {
+ 		pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved);
++		resists = movable && gb->resisted &&
++			  READ_ONCE(gb->resisted[block]) == movable;
++	}
++
++	if (resists) {
++		ev->skipped++;
++		return 0;
++	}
+ 
+ 	if (!movable)
+ 		ev->stale++;
+@@ -3601,23 +3677,27 @@ static void gigablock_evac_migrate(struct zone *zone, unsigned long pfn,
+  * not how many migrated. Leave stale PB_migrate_mixed bits set; clearing can
+  * race with an LRU arrival that just set the bit.
+  */
+-static void gigablock_evacuate_block(struct zone *zone, unsigned long pfn,
++static void gigablock_evacuate_block(struct zone *zone, struct gigablock *gb,
++				     unsigned int block, unsigned long pfn,
+ 				     struct gigablock_evac *ev)
+ {
+ 	struct gigablock_pass pass = {};
+ 	int before, after;
++	u32 *record;
+ 
+ 	ev->examined++;
+ 
+-	before = gigablock_pages_to_evacuate(zone, pfn, ev);
++	before = gigablock_pages_to_evacuate(zone, gb, block, pfn, ev);
+ 	if (!before)
+ 		return;
+ 
+ 	gigablock_repair_hint(zone, pfn, ev);
++	record = gigablock_arm_resisted(zone, gb, block);
+ 	gigablock_disable_lru_cache(ev);
+ 	gigablock_evac_migrate(zone, pfn, &pass, ev);
+ 
+-	after = gigablock_movable_pages(zone, pfn);
++	/* An aborted pass proves nothing; leave the slot armed. */
++	after = gigablock_movable_pages(zone, pfn, pass.err ? NULL : record);
+ 	ev->left += after;
+ 	if (after)
+ 		gigablock_count_stuck(pfn, &pass, ev);
+@@ -3685,6 +3765,7 @@ static bool gigablock_evacuate_one(struct zone *zone, unsigned long idx,
+ 				   unsigned int *budget,
+ 				   struct gigablock_evac *ev)
+ {
++	struct gigablock *gb = &zone->gigablocks[idx];
+ 	unsigned long cursor = zone->gigablock_evac_block;
+ 	unsigned int pass;
+ 
+@@ -3698,7 +3779,7 @@ static bool gigablock_evacuate_one(struct zone *zone, unsigned long idx,
+ 			if (pfn == ULONG_MAX)
+ 				break;
+ 
+-			gigablock_evacuate_block(zone, pfn, ev);
++			gigablock_evacuate_block(zone, gb, cursor - 1, pfn, ev);
+ 			/* Failure costs no clear. */
+ 			if (ev->cleared != cleared)
+ 				(*budget)--;
+@@ -3764,10 +3845,10 @@ static void gigablock_evac_log(struct zone *zone,
+ {
+ 	int reason;
+ 
+-	pr_info("gigablock evacuate: node %d zone %s scanned %u stale %u cleared %u repaired %u migrated %lu left %lu unmoved %u usecs %lu\n",
++	pr_info("gigablock evacuate: node %d zone %s scanned %u stale %u skipped %u cleared %u repaired %u migrated %lu left %lu unmoved %u usecs %lu\n",
+ 		zone->zone_pgdat->node_id, zone->name, ev->examined, ev->stale,
+-		ev->cleared, ev->repaired, ev->migrated, ev->left, ev->unmoved,
+-		ev->usecs);
++		ev->skipped, ev->cleared, ev->repaired, ev->migrated, ev->left,
++		ev->unmoved, ev->usecs);
+ 
+ 	for (reason = 0; reason < NR_GB_STUCK; reason++)
+ 		pr_info("gigablock evacuate: stuck %s %u\n",
+-- 
+2.43.0
+

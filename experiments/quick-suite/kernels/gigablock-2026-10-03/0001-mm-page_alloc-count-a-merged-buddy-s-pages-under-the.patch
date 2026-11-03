@@ -1,0 +1,50 @@
+From 0d05ce3174a9b915f2711dd914f152574026704b Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Sat, 3 Oct 2026 07:58:34 -0700
+Subject: [PATCH 01/36] mm/page_alloc: count a merged buddy's pages under the
+ merged type
+
+__free_one_page() merges a freed page with a free buddy of another
+mergeable type at pageblock order and above, and retypes the buddy to
+match. The buddy's pages stay counted under the old type: nothing moves
+them to the merged type in the free counts.
+
+That is unobservable today. NR_FREE_PAGES does not separate types, so the
+missing move nets to zero there, and the two type-separated counts,
+NR_FREE_CMA_PAGES and nr_free_highatomic, cover types that never merge.
+Any future per-type free count would undercount on a merge from the other
+side, and allocating the merged run later could wrap it.
+
+Move the buddy's pages to the merged type in the count too.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 12fac9084c48..33f978ec1bfe 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -988,10 +988,16 @@ static inline void __free_one_page(struct page *page,
+ 		 * Our buddy is free or it is CONFIG_DEBUG_PAGEALLOC guard page,
+ 		 * merge with it and move up one order.
+ 		 */
+-		if (page_is_guard(buddy))
++		if (page_is_guard(buddy)) {
+ 			clear_page_guard(zone, buddy, order);
+-		else
++		} else {
+ 			__del_page_from_free_list(buddy, zone, order, buddy_mt);
++			/* The buddy's free pages join the merged block's type. */
++			if (unlikely(buddy_mt != migratetype)) {
++				account_freepages(zone, -(1 << order), buddy_mt);
++				account_freepages(zone, 1 << order, migratetype);
++			}
++		}
+ 
+ 		if (unlikely(buddy_mt != migratetype)) {
+ 			/*
+-- 
+2.43.0
+

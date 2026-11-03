@@ -1,0 +1,268 @@
+From 03b9a4b9dc50dbfe9daed2c769f81ce9dfbea071 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:17:52 -0700
+Subject: [PATCH 29/36] mm/page_alloc: return excess free blocks to movable
+ lists
+
+Capping conversions stops non-movable free memory growing, but nothing
+shrinks it: a page freed in a non-movable block returns to a non-movable
+free list, and clearing a block of movable pages raises
+nr_free_nonmovable. Only non-movable demand drains the pool.
+
+On a movable-dominant workload that demand does not come. One 256 GB host
+sat at 7787279 free non-movable pages against a high watermark of 147237
+for a day, with the evacuation gate closed on the watermark the whole
+time: 2677 rejections, no pageblock cleared.
+
+When a refill finds no room under the conversion limit, convert entirely
+free non-movable blocks back to movable, down to the high watermark;
+nothing is migrated. The target, where claims land, is left alone, and
+other gigablocks take turns so one with no free block cannot hide
+releasable blocks further on. A call stops at 32 converted blocks to bound
+the scan under zone->lock.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |   1 +
+ include/linux/vm_event_item.h |   3 +
+ mm/page_alloc.c               | 157 +++++++++++++++++++++++++++++++++-
+ mm/vmstat.c                   |   3 +
+ 4 files changed, 160 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 2bf6b746bebb..92f731353e85 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1134,6 +1134,7 @@ struct zone {
+ 	unsigned long		gigablock_rebased;
+ 	/* Mixed-search cursor; misses advance to reach later gigablocks. */
+ 	unsigned long		gigablock_scan;
++	unsigned long		gigablock_release_cursor;
+ 	/*
+ 	 * Target gigablock for claims. Keeping claims here concentrates
+ 	 * non-movable pageblocks instead of spreading them across the zone.
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 65cb003e13b9..dd02905b3537 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -59,6 +59,9 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_AHEAD_BLOCKS,	/* blocks added to seed or refill target */
+ 		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed/refill: no headroom */
+ 		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed/refill limit reduced */
++		GIGABLOCK_RELEASE_BLOCK,	/* pageblocks handed back to movable */
++		GIGABLOCK_RELEASE_EMPTY,	/* selected gigablock had no free block */
++		GIGABLOCK_RELEASE_NO_CANDIDATE,	/* sampled window had no candidate */
+ 		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index f48296d8326a..76abfe8f61d3 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3567,6 +3567,150 @@ static void gigablock_claim_ahead_blocks(struct zone *zone, unsigned long pfn,
+ 	count_vm_events(GIGABLOCK_CLAIM_AHEAD_BLOCKS, taken);
+ }
+ 
++/* Limit each release pass because scanning the gigablock holds zone->lock. */
++#define GIGABLOCK_RELEASE_MAX	32
++
++/*
++ * Below high, non-movable pages are the claim path's reserve. The share limit
++ * does not apply above high: those pages are surplus at any share.
++ */
++static unsigned long release_excess_limit(struct zone *zone)
++{
++	unsigned long nonmovable_free = READ_ONCE(zone->nr_free_nonmovable);
++	unsigned long high = high_wmark_pages(zone);
++
++	if (nonmovable_free <= high)
++		return 0;
++
++	return min_t(unsigned long, (nonmovable_free - high) >> pageblock_order,
++		     GIGABLOCK_RELEASE_MAX);
++}
++
++#define GIGABLOCK_RELEASE_LOOKAHEAD	16
++
++/*
++ * Visit release candidates round-robin so a barren gigablock cannot hide
++ * releasable blocks elsewhere. Called with zone->lock held.
++ */
++static unsigned long release_pick_gigablock(struct zone *zone)
++{
++	unsigned long first = zone->gigablock_release_cursor;
++	unsigned int look, i;
++
++	if (!zone->nr_gigablocks)
++		return ULONG_MAX;
++
++	look = min_t(unsigned long, zone->nr_gigablocks,
++		     GIGABLOCK_RELEASE_LOOKAHEAD);
++	for (i = 0; i < look; i++) {
++		unsigned long idx = (first + i) % zone->nr_gigablocks;
++		struct gigablock *gb = &zone->gigablocks[idx];
++
++		if (!gb->nr_nonmovable_blocks || idx == zone->gigablock_target)
++			continue;
++
++		zone->gigablock_release_cursor =
++			(idx + 1) % zone->nr_gigablocks;
++		return idx;
++	}
++
++	zone->gigablock_release_cursor = (first + look) % zone->nr_gigablocks;
++	return ULONG_MAX;
++}
++
++/* Convert every pageblock in the free buddy run back to movable. */
++static unsigned long release_give_run(struct zone *zone, struct page *head,
++				      int block_type)
++{
++	unsigned int order = buddy_order(head);
++
++	if (order == pageblock_order) {
++		if (move_freepages_block(zone, head, block_type,
++					 MIGRATE_MOVABLE) == -1)
++			return 0;
++
++		return 1;
++	}
++
++	move_to_free_list(head, zone, order, block_type, MIGRATE_MOVABLE);
++	change_pageblock_range(head, order, MIGRATE_MOVABLE);
++
++	return 1UL << (order - pageblock_order);
++}
++
++/*
++ * Return whole free non-movable blocks of one gigablock to the movable lists,
++ * up to the budget, and report how many went back.
++ *
++ * Called with zone->lock held.
++ */
++static unsigned long release_from_gigablock(struct zone *zone,
++					    unsigned long idx,
++					    unsigned long budget)
++{
++	unsigned long first = gigablock_first_block(zone, idx);
++	unsigned long nr = gigablock_nr_blocks(zone, idx);
++	unsigned long i, got, given = 0;
++
++	for (i = 0; i < nr && given < budget; i++) {
++		unsigned long block_pfn = first + (i << pageblock_order);
++		struct page *head;
++		int mt;
++
++		head = pfn_to_online_page(block_pfn);
++		if (!head || page_zone(head) != zone)
++			continue;
++
++		mt = get_pfnblock_migratetype(head, block_pfn);
++		if (is_migrate_movable(mt) || is_migrate_isolate(mt) ||
++		    mt == MIGRATE_HIGHATOMIC)
++			continue;
++
++		/* Only whole free blocks can be returned without migration. */
++		if (!PageBuddy(head) || buddy_order(head) < pageblock_order)
++			continue;
++
++		got = release_give_run(zone, head, mt);
++		given += got;
++
++		/* Skip pageblocks covered by this buddy run. */
++		if (got > 1)
++			i += got - 1;
++	}
++
++	return given;
++}
++
++/*
++ * Frees stay on non-movable lists and evacuation raises their free count, so
++ * an idle kernel-side pool needs explicit release. Return whole free blocks
++ * above high so the gate can reopen; no migration is needed.
++ *
++ * Called with zone->lock held.
++ */
++static void nonmovable_release_excess(struct zone *zone)
++{
++	unsigned long budget, idx, given;
++
++	if (!zone_gigablocks_enabled(zone) || !gigablock_memmap_ready())
++		return;
++
++	budget = release_excess_limit(zone);
++	if (!budget)
++		return;
++
++	idx = release_pick_gigablock(zone);
++	if (idx >= zone->nr_gigablocks) {
++		count_vm_event(GIGABLOCK_RELEASE_NO_CANDIDATE);
++		return;
++	}
++
++	given = release_from_gigablock(zone, idx, budget);
++	count_vm_events(GIGABLOCK_RELEASE_BLOCK, given);
++	if (!given)
++		count_vm_event(GIGABLOCK_RELEASE_EMPTY);
++}
++
+ /*
+  * Skip unmixed gigablocks to preserve them for gigantic allocations. If every
+  * block is non-movable, reject it without scanning under zone->lock.
+@@ -3592,8 +3736,9 @@ static bool gigablock_can_serve_claim(struct zone *zone, unsigned long idx)
+ #define GIGABLOCK_REFILL_INTERVAL	64
+ 
+ /*
+- * __rmqueue_smallest() scans upward, so smaller blocks cannot satisfy this
+- * request. Refill the target with whole blocks for later requests.
++ * Smaller non-movable runs cannot serve this order. Refill whole free blocks
++ * in the target so later claims can use them without crossing a movable
++ * block.
+  *
+  * Called with zone->lock held.
+  */
+@@ -3601,20 +3746,24 @@ static void gigablock_refill_target(struct zone *zone, int start_type)
+ {
+ 	unsigned long idx = zone->gigablock_target;
+ 
+-	if (idx >= zone->nr_gigablocks)
++	if (!zone_gigablocks_enabled(zone))
+ 		return;
+ 
+ 	if (++zone->claims_since_refill < GIGABLOCK_REFILL_INTERVAL)
+ 		return;
+ 
+-	/* Reset for this attempt, even if it converts no blocks. */
+ 	zone->claims_since_refill = 0;
+ 
++	/* No room to refill: return excess above high, retry next interval. */
+ 	if (!claim_ahead_limit(zone)) {
+ 		count_vm_event(GIGABLOCK_CLAIM_AHEAD_WMARK);
++		nonmovable_release_excess(zone);
+ 		return;
+ 	}
+ 
++	if (idx >= zone->nr_gigablocks)
++		return;
++
+ 	count_vm_event(GIGABLOCK_REFILL);
+ 	gigablock_claim_ahead_blocks(zone, gigablock_start_pfn(zone, idx),
+ 				     start_type);
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index fba964994710..e1d1cf0c904b 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1377,6 +1377,9 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_AHEAD_BLOCKS)]			= "gigablock_claim_ahead_blocks",
+ 	[I(GIGABLOCK_CLAIM_AHEAD_WMARK)]		= "gigablock_claim_ahead_wmark",
+ 	[I(GIGABLOCK_CLAIM_AHEAD_CLAMPED)]		= "gigablock_claim_ahead_clamped",
++	[I(GIGABLOCK_RELEASE_BLOCK)]		= "gigablock_release_block",
++	[I(GIGABLOCK_RELEASE_EMPTY)]		= "gigablock_release_empty",
++	[I(GIGABLOCK_RELEASE_NO_CANDIDATE)]	= "gigablock_release_no_candidate",
+ 	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
+-- 
+2.43.0
+

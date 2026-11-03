@@ -1,0 +1,209 @@
+From 4c6b010dfcdf2a7389ea2d1b9ab1ebfe30308d44 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:38:15 -0700
+Subject: [PATCH 05/36] mm/page_alloc: check a pageblock's pages before
+ converting it to movable
+
+unreserve_highatomic_pageblock() and __isolate_free_page() can convert a
+non-movable pageblock to movable without checking its in-use pages. The
+block need not be empty: half of it can be slab next to a free page, and
+since nr_nonmovable_blocks counts by type, the gigablock then reads as
+having one non-movable pageblock fewer while a page nothing can migrate
+sits in it.
+
+Add pageblock_free_of_nonmovable(), which accepts a block only when its
+free and movable pages, as prep_move_freepages_block() counts them, and
+the pages already in the caller's hands cover the whole block. Apply it
+only to a pageblock the gigablock counts cover, so untracked zones and
+gigablocks=off unreserve and isolate as before.
+
+When unreserving for a movable allocation, a failing block stays reserved
+and the next order is tried. A reserve page freed to a per-cpu list is
+neither PageBuddy nor movable, so if the check held a block back and
+nothing was released, __alloc_pages_direct_reclaim() unreserves again
+after drain_all_pages().
+
+On that second pass, and on the forced pass before OOM, a block that
+still fails is released as MIGRATE_UNMOVABLE: it holds non-movable pages
+already, so no gigablock count changes, and movable allocations reach its
+free pages through fallback. Costly and __GFP_NORETRY allocations may
+never reach the forced pass.
+
+Isolation passes the number of pages it took off the free lists. A failing
+block keeps its non-movable type and is marked PB_migrate_mixed, because
+compaction can fill the isolated pages with movable pages before the
+block's type is next checked.
+
+The fragmentation workloads used to test these changes reach neither path:
+they never fill the high-order atomic reserve, and the blocks direct
+compaction isolates from are already movable.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 84 ++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 73 insertions(+), 11 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 304b81a031c1..05d53bfaa085 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -544,6 +544,13 @@ void gigablock_hotplug_off(struct zone *zone)
+ 		zone->name);
+ }
+ 
++/* Whether gigablock counts cover the pageblock holding @pfn. */
++static bool gigablock_tracks_block(struct zone *zone, unsigned long pfn)
++{
++	return pfn_to_gigablock(zone, pfn) &&
++	       gigablock_span_has_block(zone, pfn);
++}
++
+ /*
+  * Return the gigablock whose counts cover this pageblock, or NULL if none
+  * does.
+@@ -2187,6 +2194,24 @@ static bool prep_move_freepages_block(struct zone *zone, struct page *page,
+ 	return true;
+ }
+ 
++/*
++ * Converting a block that holds non-movable pages to movable would hide them
++ * from the gigablock counters. Convert only when free, movable and @nr_taken
++ * pages held by the caller cover the block.
++ */
++static bool pageblock_free_of_nonmovable(struct zone *zone, struct page *page,
++					   unsigned long nr_taken)
++{
++	unsigned long start_pfn;
++	int free_pages, movable_pages;
++
++	if (!prep_move_freepages_block(zone, page, &start_pfn, &free_pages,
++				       &movable_pages))
++		return false;
++
++	return free_pages + movable_pages + nr_taken == pageblock_nr_pages;
++}
++
+ static int move_freepages_block(struct zone *zone, struct page *page,
+ 				int old_mt, int new_mt)
+ {
+@@ -3316,15 +3341,30 @@ int __isolate_free_page(struct page *page, unsigned int order)
+ 	 */
+ 	if (order >= pageblock_order - 1) {
+ 		struct page *endpage = page + (1 << order) - 1;
++		/* Account for isolated pages missing from the scan. */
++		unsigned long nr_taken = min(1UL << order, pageblock_nr_pages);
++
+ 		for (; page < endpage; page += pageblock_nr_pages) {
+ 			int mt = get_pageblock_migratetype(page);
+ 			/*
+ 			 * Only change normal pageblocks (i.e., they can merge
+ 			 * with others)
+ 			 */
+-			if (migratetype_is_mergeable(mt))
+-				move_freepages_block(zone, page, mt,
+-						     MIGRATE_MOVABLE);
++			if (!migratetype_is_mergeable(mt))
++				continue;
++			/*
++			 * Keep the type while non-movable pages remain.
++			 * Mark it mixed so scans find later movable pages.
++			 */
++			if (!is_migrate_movable(mt) &&
++			    gigablock_tracks_block(zone, page_to_pfn(page)) &&
++			    !pageblock_free_of_nonmovable(zone, page,
++							    nr_taken)) {
++				set_pageblock_mixed(page, pageblock_order,
++							  mt);
++				continue;
++			}
++			move_freepages_block(zone, page, mt, MIGRATE_MOVABLE);
+ 		}
+ 	}
+ 
+@@ -3677,9 +3717,15 @@ static void reserve_highatomic_pageblock(struct page *page, int order,
+  *
+  * If @force is true, try to unreserve pageblocks even though highatomic
+  * pageblock is exhausted.
++ *
++ * A tracked block that still holds non-movable pages cannot become movable
++ * without hiding them. With @held, keep it reserved and set *@held so the
++ * caller can retry after draining the per-cpu lists; without, including
++ * when forced, release it as MIGRATE_UNMOVABLE so its free pages remain
++ * usable.
+  */
+ static bool unreserve_highatomic_pageblock(const struct alloc_context *ac,
+-						bool force)
++						bool force, bool *held)
+ {
+ 	struct zonelist *zonelist = ac->zonelist;
+ 	struct zoneref *z;
+@@ -3701,12 +3747,24 @@ static bool unreserve_highatomic_pageblock(const struct alloc_context *ac,
+ 		guard(spinlock_irqsave)(&zone->lock);
+ 		for (order = 0; order < NR_PAGE_ORDERS; order++) {
+ 			struct free_area *area = &(zone->free_area[order]);
++			int mt = ac->migratetype;
+ 			unsigned long size;
+ 
+ 			page = get_page_from_free_area(area, MIGRATE_HIGHATOMIC);
+ 			if (!page)
+ 				continue;
+ 
++			/* Hide no in-use pages in a movable block. */
++			if (order < pageblock_order && is_migrate_movable(mt) &&
++			    gigablock_tracks_block(zone, page_to_pfn(page)) &&
++			    !pageblock_free_of_nonmovable(zone, page, 0)) {
++				if (held) {
++					*held = true;
++					continue;
++				}
++				mt = MIGRATE_UNMOVABLE;
++			}
++
+ 			size = max(pageblock_nr_pages, 1UL << order);
+ 			/*
+ 			 * It should never happen but changes to
+@@ -3731,13 +3789,11 @@ static bool unreserve_highatomic_pageblock(const struct alloc_context *ac,
+ 			if (order < pageblock_order)
+ 				ret = move_freepages_block(zone, page,
+ 							   MIGRATE_HIGHATOMIC,
+-							   ac->migratetype);
++							   mt);
+ 			else {
+ 				move_to_free_list(page, zone, order,
+-						  MIGRATE_HIGHATOMIC,
+-						  ac->migratetype);
+-				change_pageblock_range(page, order,
+-						       ac->migratetype);
++						  MIGRATE_HIGHATOMIC, mt);
++				change_pageblock_range(page, order, mt);
+ 				ret = 1;
+ 			}
+ 			/*
+@@ -4673,8 +4729,14 @@ __alloc_pages_direct_reclaim(gfp_t gfp_mask, unsigned int order,
+ 	 * Shrink them and try again
+ 	 */
+ 	if (!page && !drained) {
+-		unreserve_highatomic_pageblock(ac, false);
++		bool held = false;
++		bool unreserved = unreserve_highatomic_pageblock(ac, false,
++								  &held);
++
+ 		drain_all_pages(NULL);
++		/* Drained reserve pages now count as free in the check. */
++		if (!unreserved && held)
++			unreserve_highatomic_pageblock(ac, false, NULL);
+ 		drained = true;
+ 		goto retry;
+ 	}
+@@ -4893,7 +4955,7 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
+ out:
+ 	/* Before OOM, exhaust highatomic_reserve */
+ 	if (!ret)
+-		return unreserve_highatomic_pageblock(ac, true);
++		return unreserve_highatomic_pageblock(ac, true, NULL);
+ 
+ 	return ret;
+ }
+-- 
+2.43.0
+

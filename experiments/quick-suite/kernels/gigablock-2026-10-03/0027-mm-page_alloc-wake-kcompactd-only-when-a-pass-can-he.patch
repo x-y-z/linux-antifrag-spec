@@ -1,0 +1,399 @@
+From 554a0ffd6beee5bde85eae8cd660a17dfa050556 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:14:01 -0700
+Subject: [PATCH 27/36] mm/page_alloc: wake kcompactd only when a pass can help
+
+Every claim that leaves movable pages behind, and every gigablock search
+that comes back empty, asks kcompactd for an evacuation pass. The request
+says nothing about whether non-movable free memory is short, or whether
+anything has changed since the last pass found nothing it could move.
+
+Let a request through only when the borrow epoch has moved since the last
+full cycle of the gigablocks that cleared nothing, and nr_free_nonmovable
+is both below the zone's high watermark and under a third of the zone's
+free pages.
+
+A full trip of the cursor around the zone that clears nothing closes the
+gate on the epoch the trip started at, so arrivals behind the cursor keep
+the gate open. A blocker that goes away advances nothing, so when the
+epoch test keeps closing the gate for 32 seconds, one claim is let
+through as a probe.
+
+The per-block resistance records stay: the epoch advances on arrivals
+whether or not the last attempt succeeded, so without them pages that will
+not migrate keep reopening the gate while every attempt fails.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |  15 ++-
+ include/linux/vm_event_item.h |  10 ++
+ mm/page_alloc.c               | 183 ++++++++++++++++++++++++++++++++--
+ mm/vmstat.c                   |  14 ++-
+ 4 files changed, 210 insertions(+), 12 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 30e30cb4a0f5..2c9febd27019 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1144,14 +1144,25 @@ struct zone {
+ 	unsigned long		nr_mixed_gigablocks;
+ 	/* Queued claim requests that found no block or left movable pages. */
+ 	atomic_t		gigablock_evac_credits;
++	/*
++	 * Movable-content arrival epoch. An empty cycle records its start in
++	 * gigablock_swept_epoch to detect new work.
++	 */
++	atomic_long_t		gigablock_borrow_epoch;
++	long			gigablock_swept_epoch;
++	unsigned long		gigablock_epoch_probe_after;
+ 	/* Gigablocks evacuation visited; the next is cursor % nr_gigablocks. */
+ 	unsigned long		gigablock_evac_cursor;
++	/* Current cursor cycle and its starting content epoch. */
++	unsigned long		gigablock_cycle;
++	long			gigablock_cycle_epoch;
++	bool			gigablock_cycle_cleared;
+ 	/* Pageblock cursor within the gigablock where a pass stopped. */
+ 	unsigned int		gigablock_evac_pass;
+ 	unsigned long		gigablock_evac_block;
+ 	/*
+-	 * Serialize passes that share the cursors and per-gigablock
+-	 * evacuation history.
++	 * Serialize passes that share the cursors, cycle state, and
++	 * per-gigablock evacuation history.
+ 	 */
+ 	struct mutex		gigablock_evac_lock;
+ 
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 1c2b2d735e6d..65cb003e13b9 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -62,6 +62,16 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
++		GIGABLOCK_EVAC_SCANNED,	/* pageblocks scanned by evacuation */
++		GIGABLOCK_EVAC_CLEARED,	/* pageblocks emptied of movable pages */
++		GIGABLOCK_EVAC_MIGRATED,	/* pages migrated out */
++		GIGABLOCK_EVAC_EPOCH_ARRIVAL,	/* arrivals that advanced the epoch */
++		GIGABLOCK_EVAC_CYCLE_EMPTY,	/* cycles that cleared nothing */
++		GIGABLOCK_EVAC_GATE_OPEN,	/* claim checks that passed the gate */
++		GIGABLOCK_EVAC_GATE_EPOCH,	/* gate closed: no new marked-block arrivals */
++		GIGABLOCK_EVAC_GATE_PROBE,	/* claim-time probes past the epoch gate */
++		GIGABLOCK_EVAC_GATE_WMARK,	/* gate closed: non-movable free meets high */
++		GIGABLOCK_EVAC_GATE_SHARE,	/* gate share >= 1/3 */
+ 		GIGABLOCK_REFILL,	/* target refills that ran */
+ 		GIGABLOCK_TARGET_MOVED,	/* full targets given up */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 2d273520039e..744477a1a0b4 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -516,6 +516,25 @@ static enum pb_mark pageblock_mark_mixed(const struct page *page,
+ 	return PB_MARK_NEW;
+ }
+ 
++/*
++ * test-and-set returns the old bit, so concurrent arrivals can count the
++ * transition without zone->lock.
++ */
++static bool test_and_set_pfnblock_bit(const struct page *page,
++				      unsigned long pfn,
++				      enum pageblock_bits pb_bit)
++{
++	unsigned long *bitmap_word;
++	unsigned long bitidx;
++
++	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
++		return true;
++
++	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
++
++	return test_and_set_bit(bitidx + pb_bit, bitmap_word);
++}
++
+ /**
+  * set_pfnblock_bit - Set a standalone bit of a pageblock
+  * @page: The page within the block of interest
+@@ -600,6 +619,22 @@ static void gigablock_forget_resisted(struct zone *zone, unsigned long pfn)
+ 	xchg(&gb->resisted[block], 0);
+ }
+ 
++/*
++ * An arrival in an already mixed block can be behind the cursor. Advance the
++ * epoch once per cycle so an empty pass cannot close the gate on that arrival.
++ */
++static void gigablock_epoch_arrival(struct zone *zone)
++{
++	long cycle_epoch = READ_ONCE(zone->gigablock_cycle_epoch);
++
++	if (atomic_long_read(&zone->gigablock_borrow_epoch) != cycle_epoch)
++		return;
++
++	if (atomic_long_cmpxchg(&zone->gigablock_borrow_epoch, cycle_epoch,
++				cycle_epoch + 1) == cycle_epoch)
++		count_vm_event(GIGABLOCK_EVAC_EPOCH_ARRIVAL);
++}
++
+ /*
+  * Choose the partly mixed gigablock with the most non-movable blocks.
+  * Only boot and the boot-time recount scan the zone for it; at runtime a
+@@ -790,6 +825,12 @@ static void count_pageblock_convert(int old_mt, int new_mt)
+ 				    GIGABLOCK_CONVERT_TO_MOVABLE, 1);
+ }
+ 
++/* LRU additions update the evacuation epoch without zone->lock. */
++static void gigablock_account_arrival(struct zone *zone)
++{
++	atomic_long_inc(&zone->gigablock_borrow_epoch);
++}
++
+ /*
+  * PB_migrate_mixed marks non-movable blocks that may still hold movable pages.
+  * Allocator spills, whole-block claims and LRU additions set it. A set bit
+@@ -821,10 +862,12 @@ static void set_pageblock_mixed(struct page *page, unsigned int order,
+ 
+ 		gigablock_forget_resisted(zone, pfn);
+ 
+-		if (get_pfnblock_bit(block, pfn, PB_migrate_mixed))
++		if (test_and_set_pfnblock_bit(block, pfn, PB_migrate_mixed)) {
++			gigablock_epoch_arrival(zone);
+ 			continue;
++		}
+ 
+-		set_pfnblock_bit(block, pfn, PB_migrate_mixed);
++		gigablock_account_arrival(zone);
+ 	}
+ }
+ 
+@@ -901,15 +944,22 @@ void __count_movable_added(const struct folio *folio)
+ 	 * putting them back is not an arrival.
+ 	 * The mark cannot have been cleared while they were isolated.
+ 	 */
+-	if (gigablock_in_putback())
++	if (gigablock_in_putback()) {
++		if (mark == PB_MARK_NEW)
++			gigablock_account_arrival(zone);
+ 		return;
++	}
+ 
+ 	gigablock_forget_resisted(zone, pfn);
+ 
+-	if (mark == PB_MARK_OLD)
++	if (mark == PB_MARK_OLD) {
+ 		count_vm_events(GIGABLOCK_MOVABLE_ADDED_MARKED, nr_pages);
+-	else
+-		count_vm_events(GIGABLOCK_MOVABLE_ADDED_UNMARKED, nr_pages);
++		gigablock_epoch_arrival(zone);
++		return;
++	}
++
++	count_vm_events(GIGABLOCK_MOVABLE_ADDED_UNMARKED, nr_pages);
++	gigablock_account_arrival(zone);
+ }
+ 
+ #ifdef CONFIG_COMPACTION
+@@ -3280,6 +3330,77 @@ static unsigned long nonmovable_free_room_share(struct zone *zone,
+ 	return (free - nonmovable_free * 3) / 3;
+ }
+ 
++/*
++ * A pass needs arrivals since an empty cycle. Stop when non-movable free
++ * reaches high or one third of total free pages. Migration targets can fall
++ * back to non-movable lists when movable orders do not fit.
++ */
++static enum vm_event_item gigablock_evacuation_verdict(struct zone *zone)
++{
++	unsigned long nonmovable_free;
++
++	nonmovable_free = READ_ONCE(zone->nr_free_nonmovable);
++	if (!nonmovable_free_room_wmark(zone, nonmovable_free))
++		return GIGABLOCK_EVAC_GATE_WMARK;
++
++	if (!nonmovable_free_room_share(zone, nonmovable_free))
++		return GIGABLOCK_EVAC_GATE_SHARE;
++
++	if (READ_ONCE(zone->gigablock_swept_epoch) ==
++	    atomic_long_read(&zone->gigablock_borrow_epoch))
++		return GIGABLOCK_EVAC_GATE_EPOCH;
++
++	return GIGABLOCK_EVAC_GATE_OPEN;
++}
++
++#define GIGABLOCK_EPOCH_PROBE_INTERVAL	(32 * HZ)
++
++/* Allow claims to retry state changes that do not advance the epoch. */
++static bool gigablock_epoch_probe(struct zone *zone,
++				  enum vm_event_item verdict)
++{
++	unsigned long deadline = zone->gigablock_epoch_probe_after;
++
++	lockdep_assert_held(&zone->lock);
++
++	if (verdict != GIGABLOCK_EVAC_GATE_EPOCH) {
++		zone->gigablock_epoch_probe_after = 0;
++		return false;
++	}
++
++	if (!deadline) {
++		zone->gigablock_epoch_probe_after =
++			jiffies + GIGABLOCK_EPOCH_PROBE_INTERVAL;
++		return false;
++	}
++
++	if (time_before(jiffies, deadline))
++		return false;
++
++	zone->gigablock_epoch_probe_after =
++		jiffies + GIGABLOCK_EPOCH_PROBE_INTERVAL;
++	return true;
++}
++
++/* Count why a claim attempt opens or skips evacuation. */
++static bool gigablock_evacuation_wanted(struct zone *zone)
++{
++	enum vm_event_item verdict;
++
++	if (!zone_gigablocks_enabled(zone))
++		return false;
++
++	verdict = gigablock_evacuation_verdict(zone);
++	if (gigablock_epoch_probe(zone, verdict)) {
++		count_vm_event(GIGABLOCK_EVAC_GATE_PROBE);
++		return true;
++	}
++
++	count_vm_event(verdict);
++
++	return verdict == GIGABLOCK_EVAC_GATE_OPEN;
++}
++
+ /*
+  * Mark movable pages left in the claimed block so evacuation can find them.
+  *
+@@ -3309,7 +3430,8 @@ static struct page *gigablock_claim_block(struct zone *zone,
+ 	/* An entirely free block needs no mark; a missed mark hides movable pages. */
+ 	if (scan->free_pages < pageblock_nr_pages) {
+ 		set_pageblock_mixed(block, pageblock_order, migratetype);
+-		gigablock_request_evacuate(zone);
++		if (gigablock_evacuation_wanted(zone))
++			gigablock_request_evacuate(zone);
+ 	}
+ 
+ 	return __rmqueue_smallest(zone, order, migratetype);
+@@ -3623,7 +3745,8 @@ static struct page *__rmqueue_gigablock(struct zone *zone, int order,
+ 	gigablock_scan_zone(zone, order, &scan);
+ 
+ 	if (!scan.free_pages) {
+-		gigablock_request_evacuate(zone);
++		if (gigablock_evacuation_wanted(zone))
++			gigablock_request_evacuate(zone);
+ 		return NULL;
+ 	}
+ 
+@@ -3658,6 +3781,8 @@ static const char * const gigablock_stuck_names[NR_GB_STUCK] = {
+ 
+ /* What one run of the evacuator did, and what it turned off to do it. */
+ struct gigablock_evac {
++	unsigned long	cycle;		/* cycle at the cursor */
++	unsigned int	turn_cleared;	/* cleared at the last cycle check */
+ 	bool		lru_disabled;	/* this run turned the LRU caches off */
+ 	unsigned int	tries;		/* blocks migration was run on */
+ 	unsigned int	max_tries;	/* migration-attempt limit */
+@@ -4131,6 +4256,40 @@ static bool gigablock_evacuate_one(struct zone *zone, unsigned long idx,
+ 	return true;
+ }
+ 
++/*
++ * Only a full cursor cycle can record a cycle with no cleared blocks; a
++ * partial run may not have reached later gigablocks. Arrivals during an empty
++ * cycle, even behind the cursor, advance the live epoch and keep the gate open.
++ *
++ * Called at each gigablock reached and once more when the run stops: a run can
++ * cross into a cycle partway, and a cycle can end with the run.
++ */
++static void gigablock_cycle_turn(struct zone *zone, unsigned long cursor,
++				 struct gigablock_evac *ev)
++{
++	unsigned long cycle = cursor / zone->nr_gigablocks;
++
++	/* Resistance records use the cycle containing this cursor. */
++	ev->cycle = cycle;
++
++	if (ev->cleared != ev->turn_cleared)
++		zone->gigablock_cycle_cleared = true;
++	ev->turn_cleared = ev->cleared;
++
++	if (cycle == zone->gigablock_cycle)
++		return;
++
++	if (!zone->gigablock_cycle_cleared) {
++		WRITE_ONCE(zone->gigablock_swept_epoch,
++			   zone->gigablock_cycle_epoch);
++		count_vm_event(GIGABLOCK_EVAC_CYCLE_EMPTY);
++	}
++	zone->gigablock_cycle_cleared = false;
++	zone->gigablock_cycle = cycle;
++	WRITE_ONCE(zone->gigablock_cycle_epoch,
++		   atomic_long_read(&zone->gigablock_borrow_epoch));
++}
++
+ /*
+  * Visit gigablocks from the zone cursor, at most one cycle and the pass's
+  * visit limit, until the requested blocks are cleared or the pass is spent.
+@@ -4152,6 +4311,8 @@ static unsigned long gigablock_evac_walk(struct zone *zone,
+ 		if (!zone_gigablocks_enabled(zone))
+ 			break;
+ 
++		gigablock_cycle_turn(zone, cursor, ev);
++
+ 		/* No candidates; start the next one at its first block. */
+ 		if (!gb->total_blocks || !gb->nr_nonmovable_blocks) {
+ 			zone->gigablock_evac_pass = 0;
+@@ -4212,6 +4373,12 @@ void gigablock_evacuate_zone(struct zone *zone, unsigned int nr_blocks)
+ 
+ 	cursor = gigablock_evac_walk(zone, &nr_blocks, &ev);
+ 	zone->gigablock_evac_cursor = cursor;
++	gigablock_cycle_turn(zone, cursor, &ev);
++
++	count_vm_events(GIGABLOCK_EVAC_SCANNED, ev.examined);
++	count_vm_events(GIGABLOCK_EVAC_CLEARED, ev.cleared);
++	count_vm_events(GIGABLOCK_EVAC_MIGRATED, ev.migrated);
++
+ 	if (ev.lru_disabled)
+ 		lru_cache_enable();
+ 	gigablock_evac_log(zone, &ev);
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 3b098b4557d6..fba964994710 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1380,6 +1380,16 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
++	[I(GIGABLOCK_EVAC_SCANNED)]		= "gigablock_evac_scanned",
++	[I(GIGABLOCK_EVAC_CLEARED)]		= "gigablock_evac_cleared",
++	[I(GIGABLOCK_EVAC_MIGRATED)]		= "gigablock_evac_migrated",
++	[I(GIGABLOCK_EVAC_EPOCH_ARRIVAL)]	= "gigablock_evac_epoch_arrival",
++	[I(GIGABLOCK_EVAC_CYCLE_EMPTY)]		= "gigablock_evac_cycle_empty",
++	[I(GIGABLOCK_EVAC_GATE_OPEN)]		= "gigablock_evac_gate_open",
++	[I(GIGABLOCK_EVAC_GATE_EPOCH)]		= "gigablock_evac_gate_epoch",
++	[I(GIGABLOCK_EVAC_GATE_PROBE)]		= "gigablock_evac_gate_probe",
++	[I(GIGABLOCK_EVAC_GATE_WMARK)]		= "gigablock_evac_gate_wmark",
++	[I(GIGABLOCK_EVAC_GATE_SHARE)]		= "gigablock_evac_gate_share",
+ 	[I(GIGABLOCK_REFILL)]			= "gigablock_refill",
+ 	[I(GIGABLOCK_TARGET_MOVED)]			= "gigablock_target_moved",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+@@ -2453,8 +2463,8 @@ static int extfrag_show(struct seq_file *m, void *arg)
+ }
+ 
+ /*
+- * A write asks each zone for up to this many cleared pageblocks. The pass
+- * may clear fewer; results are logged per block.
++ * A write asks each zone for up to this many cleared pageblocks, bypassing the
++ * evacuation gate. The pass may clear fewer; results are logged per block.
+  */
+ static ssize_t gigablock_evacuate_write(struct file *file,
+ 					const char __user *buf, size_t count,
+-- 
+2.43.0
+

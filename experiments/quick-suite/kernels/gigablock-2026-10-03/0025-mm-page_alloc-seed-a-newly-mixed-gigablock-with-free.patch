@@ -1,0 +1,268 @@
+From f68dcc68784cefd9f5bef99fe541e8e4e31c4151 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:10:26 -0700
+Subject: [PATCH 25/36] mm/page_alloc: seed a newly mixed gigablock with free
+ blocks
+
+A non-movable claim that mixes an unmixed gigablock takes one pageblock,
+but the demand behind it arrives a block at a time. A non-movable free page
+serves any non-movable allocation wherever its block sits, so nothing keeps
+the next claim in the same gigablock.
+
+On that claim, also convert the gigablock's entirely free movable blocks,
+up to GIGABLOCK_CLAIM_AHEAD of them. Blocks still holding movable pages are
+skipped: evacuation would have to move those pages back out, the cost this
+exists to avoid.
+
+move_freepages_block() moves whole buddies but converts only the block
+containing the head, so convert the run with change_pageblock_range(), as
+try_to_claim_block() does.
+
+The scan costs up to 512 block checks at 18-37 ns each, as timed in a
+VM guest, under zone->lock with interrupts off, and runs only on the claim
+that mixes a gigablock, tens of times a boot. Moving it to kcompactd
+would take it off the allocation path, but boot is where the demand rate
+is highest and demand arriving before the pass runs would miss the blocks.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |   3 +
+ mm/page_alloc.c               | 166 ++++++++++++++++++++++++++++++++++
+ mm/vmstat.c                   |   3 +
+ 3 files changed, 172 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 6f0c1f91359d..a4c2856712d2 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -56,6 +56,9 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_PARTIAL_SCAN,	/* gigablocks partly scanned, no candidate */
+ 		GIGABLOCK_TARGET_TRIED,	/* target checks */
+ 		GIGABLOCK_TARGET_SERVED,	/* target scans that found a block */
++		GIGABLOCK_CLAIM_AHEAD_BLOCKS,	/* blocks added by seeding */
++		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed: no headroom */
++		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed limit reduced */
+ 		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 2d26bc195e16..9c5371f5868c 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3253,6 +3253,33 @@ static struct page *gigablock_claim_run(struct zone *zone, struct page *block,
+ 	return block;
+ }
+ 
++/* Both room checks use one snapshot of non-movable free pages. */
++static unsigned long nonmovable_free_room_wmark(struct zone *zone,
++					    unsigned long nonmovable_free)
++{
++	unsigned long high = high_wmark_pages(zone);
++
++	if (nonmovable_free >= high)
++		return 0;
++
++	return high - nonmovable_free;
++}
++
++/*
++ * A claim moves free pages between lists without changing NR_FREE_PAGES, so
++ * the room keeps non-movable free pages below a third of the same total.
++ */
++static unsigned long nonmovable_free_room_share(struct zone *zone,
++					    unsigned long nonmovable_free)
++{
++	unsigned long free = zone_page_state(zone, NR_FREE_PAGES);
++
++	if (nonmovable_free * 3 >= free)
++		return 0;
++
++	return (free - nonmovable_free * 3) / 3;
++}
++
+ /*
+  * Mark movable pages left in the claimed block so evacuation can find them.
+  *
+@@ -3288,6 +3315,134 @@ static struct page *gigablock_claim_block(struct zone *zone,
+ 	return __rmqueue_smallest(zone, order, migratetype);
+ }
+ 
++/*
++ * A gigablock without non-movable pageblocks remains a placement candidate.
++ * A block the counts do not cover leaves the gigablock's count unchanged,
++ * so claiming it mixes nothing.
++ */
++static bool gigablock_is_unmixed(struct zone *zone, struct page *page)
++{
++	unsigned long pfn = page_to_pfn(page);
++
++	return gigablock_tracks_block(zone, pfn) &&
++	       !pfn_to_gigablock(zone, pfn)->nr_nonmovable_blocks;
++}
++
++/*
++ * Cap blocks claimed beyond the one needed now. Free pages serve any kernel
++ * allocation, so a pool in one gigablock gives the free lists locality.
++ */
++#define GIGABLOCK_CLAIM_AHEAD	512
++
++/*
++ * Retype the whole run: move_freepages_block() moves all pages but changes
++ * only the first block's type.
++ */
++static unsigned long claim_ahead_take_run(struct zone *zone, struct page *head,
++					  int start_type)
++{
++	unsigned int order = buddy_order(head);
++
++	if (order == pageblock_order) {
++		if (move_freepages_block(zone, head, MIGRATE_MOVABLE,
++					 start_type) == -1)
++			return 0;
++
++		return 1;
++	}
++
++	move_to_free_list(head, zone, order, MIGRATE_MOVABLE, start_type);
++	change_pageblock_range(head, order, start_type);
++
++	return 1UL << (order - pageblock_order);
++}
++
++/*
++ * Bound the seed by both free-page limits from one snapshot. Buddy runs may
++ * cross the block limit.
++ */
++static unsigned long claim_ahead_limit(struct zone *zone)
++{
++	unsigned long nonmovable_free = READ_ONCE(zone->nr_free_nonmovable);
++	unsigned long room = min(nonmovable_free_room_wmark(zone, nonmovable_free),
++				 nonmovable_free_room_share(zone, nonmovable_free));
++
++	return min_t(unsigned long, room >> pageblock_order,
++		     GIGABLOCK_CLAIM_AHEAD);
++}
++
++/*
++ * Take entirely free movable blocks of one gigablock for the claiming type,
++ * up to the budget, and report how many were taken.
++ *
++ * Called with zone->lock held.
++ */
++static unsigned int claim_ahead_from_gigablock(struct zone *zone,
++					       unsigned long idx,
++					       unsigned long budget,
++					       int start_type)
++{
++	unsigned long first = gigablock_first_block(zone, idx);
++	unsigned long nr = gigablock_nr_blocks(zone, idx);
++	unsigned long i, got;
++	unsigned int taken = 0;
++
++	for (i = 0; i < nr && taken < budget; i++) {
++		unsigned long block_pfn = first + (i << pageblock_order);
++		struct page *head;
++
++		head = pfn_to_online_page(block_pfn);
++		if (!head || page_zone(head) != zone)
++			continue;
++
++		if (get_pfnblock_migratetype(head, block_pfn) != MIGRATE_MOVABLE)
++			continue;
++
++		/* A free block heads a buddy of at least a pageblock. */
++		if (!PageBuddy(head) || buddy_order(head) < pageblock_order)
++			continue;
++
++		got = claim_ahead_take_run(zone, head, start_type);
++		taken += got;
++
++		/* A run of several blocks covered the ones behind it. */
++		if (got > 1)
++			i += got - 1;
++	}
++
++	return taken;
++}
++
++/*
++ * Seed with entirely free movable blocks. Occupied blocks would
++ * strand pages for evacuation.
++ *
++ * Called under zone->lock on the claim that first mixes a gigablock,
++ * not on every allocation.
++ */
++static void gigablock_claim_ahead_blocks(struct zone *zone, unsigned long pfn,
++					 int start_type)
++{
++	unsigned long idx = pfn_to_gigablock_idx(zone, pfn);
++	unsigned long budget;
++	unsigned int taken;
++
++	if (idx >= zone->nr_gigablocks || !gigablock_memmap_ready())
++		return;
++
++	budget = claim_ahead_limit(zone);
++	if (!budget) {
++		count_vm_event(GIGABLOCK_CLAIM_AHEAD_WMARK);
++		return;
++	}
++
++	if (budget < GIGABLOCK_CLAIM_AHEAD)
++		count_vm_event(GIGABLOCK_CLAIM_AHEAD_CLAMPED);
++
++	taken = claim_ahead_from_gigablock(zone, idx, budget, start_type);
++	count_vm_events(GIGABLOCK_CLAIM_AHEAD_BLOCKS, taken);
++}
++
+ /*
+  * Skip unmixed gigablocks to preserve them for gigantic allocations. If every
+  * block is non-movable, reject it without scanning under zone->lock.
+@@ -4048,6 +4203,8 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	struct free_area *area;
+ 	int current_order;
+ 	int min_order = order;
++	bool mixes_unmixed_gigablock;
++	struct page *claimed_page;
+ 	bool gigablock_tried = false;
+ 	bool smaller_only;
+ 	struct page *page;
+@@ -4097,12 +4254,21 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		smaller_only = !is_migrate_movable(start_migratetype) &&
+ 			       fallback_mt == MIGRATE_MOVABLE &&
+ 			       nonmovable_has_smaller_only(zone, order);
++		mixes_unmixed_gigablock = fallback_mt == MIGRATE_MOVABLE &&
++					!is_migrate_movable(start_migratetype) &&
++					gigablock_is_unmixed(zone, page);
++		claimed_page = page;
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+ 		if (page) {
+ 			census_claim_reason(start_migratetype, fallback_mt,
+ 					    smaller_only);
++			/* Seed only on first mix; later claims can use converted blocks. */
++			if (mixes_unmixed_gigablock)
++				gigablock_claim_ahead_blocks(zone,
++						   page_to_pfn(claimed_page),
++						   start_migratetype);
+ 			trace_mm_page_alloc_extfrag(page, order, current_order,
+ 						    start_migratetype, fallback_mt);
+ 			return page;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index c884162ed28f..9049e743bd58 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1374,6 +1374,9 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_PARTIAL_SCAN)]		= "gigablock_claim_partial_scan",
+ 	[I(GIGABLOCK_TARGET_TRIED)]			= "gigablock_target_tried",
+ 	[I(GIGABLOCK_TARGET_SERVED)]		= "gigablock_target_served",
++	[I(GIGABLOCK_CLAIM_AHEAD_BLOCKS)]			= "gigablock_claim_ahead_blocks",
++	[I(GIGABLOCK_CLAIM_AHEAD_WMARK)]		= "gigablock_claim_ahead_wmark",
++	[I(GIGABLOCK_CLAIM_AHEAD_CLAMPED)]		= "gigablock_claim_ahead_clamped",
+ 	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
+-- 
+2.43.0
+

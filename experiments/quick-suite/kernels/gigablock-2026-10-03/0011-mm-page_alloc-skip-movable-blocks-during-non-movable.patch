@@ -1,0 +1,141 @@
+From da2795e60e561329a8383d3afb9483503285049a Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:43:36 -0700
+Subject: [PATCH 11/36] mm/page_alloc: skip movable blocks during non-movable
+ steals
+
+__rmqueue_steal() hands a non-movable allocation pages from a movable
+pageblock and leaves its type alone, so the per-gigablock counts still read
+it as movable. On a 3 GB guest running ls -lR / and a 2.4 GB block device
+read against a fragmenter, a temporary counter found 2654, 5341 and 5272
+such allocations in three boots.
+
+__rmqueue_claim() runs before the steal and would convert the block, but it
+gets skipped: __rmqueue() memoizes the fallback mode across an
+rmqueue_bulk() batch, so after one steal succeeds the rest of the batch
+enters at RMQUEUE_STEAL and never reaches the claim.
+
+Skip a movable fallback for a non-movable request when the candidate page
+lies in a tracked pageblock, counting the skip once per call as
+gigablock_steal_skipped. Movable is last in fallbacks[] for both
+non-movable types, so only a larger order is left to try.
+
+Failing that, __rmqueue_steal() returns NULL, and the allocation goes on to
+a later claim, another zone, or reclaim.
+
+Keep the steal where mobility grouping is disabled or the block is not
+tracked. A pageblock straddling a zone's edge is never counted and can
+never be claimed, since prep_move_freepages_block() rejects it, so refusing
+it protects nothing and could fail a zone-constrained allocation while it
+has free pages.
+
+Only the list head is checked. An untracked block further down the list
+waits for a larger order, since finding it would take an unbounded list
+walk under zone->lock.
+
+Over three boots the skips number 1702 to 2765, allocstall_normal 48 to 129
+against 32 to 134 on the base, and compact_stall 324 to 415 against 288 to
+387. Neither direct reclaim nor compaction stalls rise beyond run-to-run
+spread.
+
+A batch that has memoized RMQUEUE_STEAL still does not run the claim; it
+only gets the skip. Running the claim at the skip was tried and moved
+nothing outside run-to-run spread.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  2 +-
+ mm/page_alloc.c               | 36 ++++++++++++++++++++++++++++++-----
+ mm/vmstat.c                   |  2 +-
+ 3 files changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 2b11e83a48b1..fea91f1d1149 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -51,7 +51,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		OOM_KILL,
+ 		GIGABLOCK_CLAIM_FREE_BLOCK,	/* pageblocks, entirely free */
+ 		GIGABLOCK_CLAIM_USED_BLOCK,	/* pageblocks, partly in use */
+-		KERNEL_STEAL_MOVABLE,	/* allocations, block left movable */
++		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+ 		GIGABLOCK_MOVABLE_CLAIM_FREE,	/* pageblocks, taken whole */
+ 		GIGABLOCK_MOVABLE_CLAIM_USED,	/* pageblocks, movable content in place */
+ 		GIGABLOCK_CONVERT_TO_NONMOVABLE,	/* pageblocks, movable to non-movable */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c82ed8de9885..c94b2e1d15f7 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2765,12 +2765,25 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ }
+ 
+ /*
+- * Try to steal a single page from some fallback migratetype. Leave the rest of
+- * the block as its current migratetype, potentially causing fragmentation.
++ * Keep tracked movable pageblocks for movable demand. A block the counts do
++ * not cover protects no gigablock, so stealing from it stays allowed.
++ */
++static bool gigablock_refuse_steal(struct zone *zone, struct page *page)
++{
++	return !page_group_by_mobility_disabled &&
++	       gigablock_tracks_block(zone, page_to_pfn(page));
++}
++
++/*
++ * Try to steal one page from a fallback type, leaving the rest of the block
++ * unchanged and possibly fragmented. A non-movable allocation must not steal
++ * from a movable block: without converting its type, the steal would be
++ * hidden from gigablock accounting.
+  */
+ static __always_inline struct page *
+ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ {
++	bool refused = false;
+ 	struct free_area *area;
+ 	int current_order;
+ 	struct page *page;
+@@ -2786,12 +2799,25 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 			continue;
+ 
+ 		page = get_page_from_free_area(area, fallback_mt);
++
++		/*
++		 * Movable is last in fallbacks[], so the other non-movable
++		 * list is empty at this order. Only the list head is checked:
++		 * an untracked block behind it waits for a larger order.
++		 */
++		if (!is_migrate_movable(start_migratetype) &&
++		    is_migrate_movable(fallback_mt) &&
++		    gigablock_refuse_steal(zone, page)) {
++			if (!refused) {
++				count_vm_event(GIGABLOCK_STEAL_SKIPPED);
++				refused = true;
++			}
++			continue;
++		}
++
+ 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
+ 		if (is_migrate_movable(start_migratetype))
+ 			set_pageblock_mixed(page, order, fallback_mt);
+-		else
+-			count_nonmovable_crossing(start_migratetype, fallback_mt,
+-					      KERNEL_STEAL_MOVABLE, 1);
+ 		trace_mm_page_alloc_extfrag(page, order, current_order,
+ 					    start_migratetype, fallback_mt);
+ 		return page;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 1dc87d99a551..3df50cb35ea9 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1369,7 +1369,7 @@ const char * const vmstat_text[] = {
+ 	[I(OOM_KILL)]				= "oom_kill",
+ 	[I(GIGABLOCK_CLAIM_FREE_BLOCK)]		= "gigablock_claim_free_block",
+ 	[I(GIGABLOCK_CLAIM_USED_BLOCK)]		= "gigablock_claim_used_block",
+-	[I(KERNEL_STEAL_MOVABLE)]		= "kernel_steal_movable",
++	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_FREE)]		= "gigablock_movable_claim_free",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_USED)]		= "gigablock_movable_claim_used",
+ 	[I(GIGABLOCK_CONVERT_TO_NONMOVABLE)]		= "gigablock_convert_to_nonmovable",
+-- 
+2.43.0
+

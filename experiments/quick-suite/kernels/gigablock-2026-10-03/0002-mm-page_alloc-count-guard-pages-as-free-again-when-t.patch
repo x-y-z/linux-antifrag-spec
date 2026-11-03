@@ -1,0 +1,60 @@
+From b8433506ff30604866afc888e0750f7d11bcaf99 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:32:13 -0700
+Subject: [PATCH 02/36] mm/page_alloc: count guard pages as free again when
+ their buddy merges
+
+With debug_guardpage_minorder set, expand() turns the unused halves of a
+split into guard pages, which page_del_and_expand() leaves out of the free
+counts. Freeing the allocated half credits only that half, and
+__free_one_page() then merges the guard buddy with clear_page_guard(),
+which no longer touches the counters.
+
+The merged block goes on a free list with the guard pages never counted,
+so NR_FREE_PAGES falls behind the free lists by every guard that merges.
+Before commit e0932b6c1f94 ("mm: page_alloc: consolidate free page
+accounting"), __set_page_guard() and __clear_page_guard() adjusted the
+counts themselves; that commit dropped both adjustments but kept the
+subtraction implicit in expand().
+
+Credit the guard pages under the merged block's migratetype when the
+buddy is cleared. account_freepages() skips an isolated block as it does
+for every other free page, and moving the block off the isolated list
+counts it then.
+
+A v7.3-rc1-based 16 GB guest booted with debug_pagealloc=on
+debug_guardpage_minorder=1 compared Normal zone free pages in
+/proc/buddyinfo with nr_free_pages after vm.stat_refresh, taking the last
+of several samples when idle, after a read and file-creation load, and
+after a second read load:
+
+                idle   after load   after second load
+    unpatched   -130        79205               99121
+    patched      -16           45                   0
+
+Without guard pages the difference swings by up to 1800 pages while
+background writeback and reclaim run, and settles back near zero.
+
+Fixes: e0932b6c1f94 ("mm: page_alloc: consolidate free page accounting")
+Cc: stable@vger.kernel.org
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 33f978ec1bfe..da20b55da5c8 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -990,6 +990,8 @@ static inline void __free_one_page(struct page *page,
+ 		 */
+ 		if (page_is_guard(buddy)) {
+ 			clear_page_guard(zone, buddy, order);
++			/* expand() left the guard pages out of the free counts. */
++			account_freepages(zone, 1 << order, migratetype);
+ 		} else {
+ 			__del_page_from_free_list(buddy, zone, order, buddy_mt);
+ 			/* The buddy's free pages join the merged block's type. */
+-- 
+2.43.0
+

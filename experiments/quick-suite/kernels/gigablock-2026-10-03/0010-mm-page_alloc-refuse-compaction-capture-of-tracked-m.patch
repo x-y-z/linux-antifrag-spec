@@ -1,0 +1,80 @@
+From b1df53d0c05456389539090b70de3daf2d408055 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:42:57 -0700
+Subject: [PATCH 10/36] mm/page_alloc: refuse compaction capture of tracked
+ movable blocks
+
+compaction_capture() refuses a movable block to a non-movable request only
+below pageblock_order. At pageblock_order or above, __free_one_page() hands
+the merged movable block to the compacting task and returns before any
+type change: the allocation is non-movable while its block stays typed
+and counted movable.
+
+Retyping inside the capture would bypass the claim path's refusal to mix an
+unmixed gigablock. Refuse the capture instead when the block is tracked.
+The block goes to the movable free list, and the allocation's retry
+reaches it through __rmqueue_claim(), which retypes and counts it or
+refuses it. Untracked zones capture as before.
+
+A captured page also skips the mixed-bit update __add_to_free_list() gives
+a whole free block. Blocks it covers held nothing else, so clear their old
+mark, and mark a non-movable block a movable request takes, as
+__rmqueue_steal() does.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 808dab6366c8..c82ed8de9885 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -957,6 +957,21 @@ static inline void set_buddy_order(struct page *page, unsigned int order)
+ }
+ 
+ #ifdef CONFIG_COMPACTION
++/*
++ * A captured page skips the free list, and with it the mixed-bit update a
++ * whole free block gets there. Blocks it covers held nothing else, so their
++ * old mark is stale; a movable caller in a non-movable block needs one.
++ */
++static void capture_update_mixed(struct page *page, unsigned int order,
++				 int block_mt, int alloc_mt)
++{
++	if (order >= pageblock_order)
++		clear_pageblock_mixed(page, order);
++
++	if (is_migrate_movable(alloc_mt))
++		set_pageblock_mixed(page, order, block_mt);
++}
++
+ static inline struct capture_control *task_capc(struct zone *zone)
+ {
+ 	struct capture_control *capc = current->capture_control;
+@@ -990,10 +1005,22 @@ compaction_capture(struct capture_control *capc, struct page *page,
+ 	    capc->migratetype != MIGRATE_MOVABLE)
+ 		return false;
+ 
++	/*
++	 * Nor whole movable blocks in a tracked zone: the gigablock counts
++	 * would miss a non-movable page in a block still typed movable. The
++	 * allocation's retry takes the block through the claim path instead,
++	 * which retypes and counts it, or refuses it.
++	 */
++	if (migratetype == MIGRATE_MOVABLE &&
++	    capc->migratetype != MIGRATE_MOVABLE &&
++	    gigablock_tracks_block(capc->zone, page_to_pfn(page)))
++		return false;
++
+ 	if (migratetype != capc->migratetype)
+ 		trace_mm_page_alloc_extfrag(page, capc->order, order,
+ 					    capc->migratetype, migratetype);
+ 
++	capture_update_mixed(page, order, migratetype, capc->migratetype);
+ 	capc->page = page;
+ 	return true;
+ }
+-- 
+2.43.0
+

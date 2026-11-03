@@ -124,3 +124,20 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   parameter since the same movable peak breaches 0 or many regions depending on when frees happen.
 - [ ] **Quantify `peak` under DCPerf-like workloads** (04 §8 item 4) to turn the bound into an expected number of 1 GB ranges per
   machine size. Untouched.
+
+## From the GigaBlocks comparison (`findings/16`, 2026-11-03)
+
+- [x] **Run Rik van Riel's GigaBlocks prototype in the suite** (`kernels/gigablock-2026-10-03/`, kernel `giga`, arms `gigaagecap` /
+  `gigapilotcap`, `host/giga_batch.sh`, findings/16): both zones tracked on the 8 GiB guest; 4–5 / 7–8 of 8 regions tainted on the
+  production / pilot mix against our boot + 1; his partial-scan misses open regions within seconds of load, his movable fallback is
+  the breach term; evacuation clears blocks, never regions; kcompactd 1 s vs our 156 s per 3 h, kswapd reclaim 4× ours.
+- [ ] **Prototype the exact index inside his claim path** (`gigablock_find_block` → a lookup in a per-gigablock, per-type, per-order
+  free-buddy count) and rerun `gigaagecap` / `gigapilotcap`: expected `gigablock_claim_partial_scan` → 0 and the fresh opens of the
+  first seconds gone, with his seeding still spreading the pool unless it is dropped too (16 §5.1). The patch is the material for the
+  linux-mm reply.
+- [ ] **His release path never ran** (`gigablock_release_block` 0 / 2 in four runs with 2–3× the high watermark on the non-movable lists):
+  check whether `nonmovable_release_excess()` is reachable outside the refill interval and whether that is intended.
+- [ ] **A watermark-less strict reserve on his tree**: his evacuation gate plus our strict refusal (no kcompactd watermark) would show
+  whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test.
+- [ ] **Scale**: both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
+  exercised as they would be on his 256 GiB hosts.

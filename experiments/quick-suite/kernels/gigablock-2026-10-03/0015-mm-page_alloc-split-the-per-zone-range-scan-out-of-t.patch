@@ -1,0 +1,126 @@
+From 5d90f4b9a0038f4d72758a13aea11774f6eba72d Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Fri, 18 Sep 2026 07:59:14 -0700
+Subject: [PATCH 15/36] mm/page_alloc: split the per-zone range scan out of the
+ contiguous search
+
+alloc_contig_frozen_pages_noprof() does two jobs in one function: it walks
+the zonelist and retries the whole search once for hugetlb ranges, and it
+scans one zone's candidate ranges, taking and dropping zone->lock around
+each attempt.
+
+Move the zone scan into zone_alloc_contig_frozen_range(), which returns the
+allocated page or NULL, and leave the zonelist walk and the retry in the
+caller, so range selection can change without touching either.
+
+No functional change intended.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 75 +++++++++++++++++++++++++++++++------------------
+ 1 file changed, 48 insertions(+), 27 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 871b450999de..b07354540d4e 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -8405,6 +8405,48 @@ static bool zone_spans_last_pfn(const struct zone *zone,
+ 	return zone_spans_pfn(zone, last_pfn);
+ }
+ 
++/*
++ * Find the first aligned range this zone can isolate and migrate. Report
++ * skipped hugetlb ranges so the caller can retry with hugetlb migration
++ * enabled.
++ */
++static struct page *zone_alloc_contig_frozen_range(struct zone *zone,
++						   unsigned long nr_pages,
++						   gfp_t gfp_mask,
++						   bool skip_hugetlb,
++						   bool *skipped_hugetlb)
++{
++	unsigned long flags, pfn, ret;
++
++	spin_lock_irqsave(&zone->lock, flags);
++
++	pfn = ALIGN(zone->zone_start_pfn, nr_pages);
++	while (zone_spans_last_pfn(zone, pfn, nr_pages)) {
++		if (pfn_range_valid_contig(zone, pfn, nr_pages, skip_hugetlb,
++					   skipped_hugetlb)) {
++			/*
++			 * We release the zone lock here because
++			 * alloc_contig_frozen_range() will also lock
++			 * the zone at some point. If there's an
++			 * allocation spinning on this lock, it may
++			 * win the race and cause allocation to fail.
++			 */
++			spin_unlock_irqrestore(&zone->lock, flags);
++			ret = alloc_contig_frozen_range_noprof(pfn,
++							       pfn + nr_pages,
++							       ACR_FLAGS_NONE,
++							       gfp_mask);
++			if (!ret)
++				return pfn_to_page(pfn);
++			spin_lock_irqsave(&zone->lock, flags);
++		}
++		pfn += nr_pages;
++	}
++	spin_unlock_irqrestore(&zone->lock, flags);
++
++	return NULL;
++}
++
+ /**
+  * alloc_contig_frozen_pages() -- tries to find and allocate contiguous range of frozen pages
+  * @nr_pages:	Number of contiguous pages to allocate
+@@ -8434,8 +8476,8 @@ static bool zone_spans_last_pfn(const struct zone *zone,
+ struct page *alloc_contig_frozen_pages_noprof(unsigned long nr_pages,
+ 		gfp_t gfp_mask, int nid, nodemask_t *nodemask)
+ {
+-	unsigned long ret, pfn, flags;
+ 	struct zonelist *zonelist;
++	struct page *page;
+ 	struct zone *zone;
+ 	struct zoneref *z;
+ 	bool skip_hugetlb = true;
+@@ -8445,32 +8487,11 @@ struct page *alloc_contig_frozen_pages_noprof(unsigned long nr_pages,
+ 	zonelist = node_zonelist(nid, gfp_mask);
+ 	for_each_zone_zonelist_nodemask(zone, z, zonelist,
+ 					gfp_zone(gfp_mask), nodemask) {
+-		spin_lock_irqsave(&zone->lock, flags);
+-
+-		pfn = ALIGN(zone->zone_start_pfn, nr_pages);
+-		while (zone_spans_last_pfn(zone, pfn, nr_pages)) {
+-			if (pfn_range_valid_contig(zone, pfn, nr_pages,
+-						   skip_hugetlb,
+-						   &skipped_hugetlb)) {
+-				/*
+-				 * We release the zone lock here because
+-				 * alloc_contig_frozen_range() will also lock
+-				 * the zone at some point. If there's an
+-				 * allocation spinning on this lock, it may
+-				 * win the race and cause allocation to fail.
+-				 */
+-				spin_unlock_irqrestore(&zone->lock, flags);
+-				ret = alloc_contig_frozen_range_noprof(pfn,
+-							pfn + nr_pages,
+-							ACR_FLAGS_NONE,
+-							gfp_mask);
+-				if (!ret)
+-					return pfn_to_page(pfn);
+-				spin_lock_irqsave(&zone->lock, flags);
+-			}
+-			pfn += nr_pages;
+-		}
+-		spin_unlock_irqrestore(&zone->lock, flags);
++		page = zone_alloc_contig_frozen_range(zone, nr_pages, gfp_mask,
++						      skip_hugetlb,
++						      &skipped_hugetlb);
++		if (page)
++			return page;
+ 	}
+ 	/*
+ 	 * If we failed, retry the search, but treat regions with HugeTLB pages
+-- 
+2.43.0
+

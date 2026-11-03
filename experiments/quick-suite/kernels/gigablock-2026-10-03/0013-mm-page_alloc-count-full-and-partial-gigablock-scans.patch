@@ -1,0 +1,196 @@
+From 57b224c5e0dd621d12052199f8f825e2f1b89513 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:50:51 -0700
+Subject: [PATCH 13/36] mm/page_alloc: count full and partial gigablock scans
+
+Before a non-movable claim falls back to a movable pageblock,
+__rmqueue_gigablock() looks for one in a mixed gigablock. A gigablock
+yields nothing when the claim runs out of content scans or block checks
+there, or when nothing in it can serve the claim; only the block limit is
+counted, as gigablock_claim_scan_limit.
+
+Count running out of content scans as gigablock_claim_partial_scan. A
+claim's 256 block checks are fewer than a gigablock's 512 pageblocks on
+x86, so the per-gigablock cursor carries the scan across claims: count
+blocks checked since the last find, and count gigablock_claim_full_scan
+whenever that reaches the number of blocks.
+
+A full scan says the cursor passed every block without finding one to
+claim, for claims that may have asked for different orders; an order-0
+claim may still find a block where order-3 claims did not. A partial scan
+says nothing about what the gigablock holds.
+
+Move the zone-wide loop into gigablock_scan_zone(). The zone cursor stays
+on the serving gigablock on a hit and moves past the last one searched on
+a miss, as before.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |  1 +
+ include/linux/vm_event_item.h |  2 +
+ mm/page_alloc.c               | 71 ++++++++++++++++++++++++-----------
+ mm/vmstat.c                   |  2 +
+ 4 files changed, 55 insertions(+), 21 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index ae146b0df7c0..462dda66ef68 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -984,6 +984,7 @@ struct gigablock {
+ 	unsigned int		nr_nonmovable_blocks;
+ 	unsigned int		total_blocks;	/* clipped to the zone */
+ 	unsigned int		scan_block;	/* where the last claim looked */
++	unsigned int		scan_missed;	/* blocks checked since a find */
+ };
+ 
+ struct zone {
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 395d662ef393..b88aa09b213e 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -52,6 +52,8 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_FREE_BLOCK,	/* pageblocks, entirely free */
+ 		GIGABLOCK_CLAIM_USED_BLOCK,	/* pageblocks, partly in use */
+ 		GIGABLOCK_CLAIM_FROM_MIXED,	/* claims from mixed gigablocks */
++		GIGABLOCK_CLAIM_FULL_SCAN,	/* gigablock sweeps finding no candidate */
++		GIGABLOCK_CLAIM_PARTIAL_SCAN,	/* gigablocks partly scanned, no candidate */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+ 		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 37f4c9e94764..d9ccc615ecc1 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2901,6 +2901,20 @@ static bool gigablock_block_serves(struct zone *zone, unsigned long pfn,
+ 	return true;
+ }
+ 
++/*
++ * The block limit is smaller than a gigablock, so a sweep of every block
++ * spans several claims. Count one each time the cursor has passed every
++ * block since the last find.
++ */
++static void gigablock_scan_miss(struct gigablock *gb, unsigned long nr_blocks)
++{
++	if (++gb->scan_missed < nr_blocks)
++		return;
++
++	count_vm_event(GIGABLOCK_CLAIM_FULL_SCAN);
++	gb->scan_missed = 0;
++}
++
+ /*
+  * Resume at gb->scan_block: boot-reserved movable blocks are not free but
+  * still consume the scan limit on every claim. Called with zone->lock held.
+@@ -2923,8 +2937,12 @@ static void gigablock_find_block(struct zone *zone, unsigned long idx,
+ 		pfn = first + ((unsigned long)gb->scan_block++ << pageblock_order);
+ 		scan->steps--;
+ 
+-		if (gigablock_block_serves(zone, pfn, order, scan))
++		if (gigablock_block_serves(zone, pfn, order, scan)) {
++			gb->scan_missed = 0;
+ 			return;
++		}
++
++		gigablock_scan_miss(gb, nr_blocks);
+ 	}
+ }
+ 
+@@ -3010,13 +3028,41 @@ static bool gigablock_try(struct zone *zone, unsigned long idx, int order,
+ 	if (scan->free_pages)
+ 		return true;
+ 
+-	/* The block limit left this gigablock's later blocks unchecked. */
++	/* Say which limit left this gigablock's later blocks unchecked. */
+ 	if (!scan->steps)
+ 		count_vm_event(GIGABLOCK_CLAIM_SCAN_LIMIT);
++	else if (!scan->walks)
++		count_vm_event(GIGABLOCK_CLAIM_PARTIAL_SCAN);
+ 
+ 	return false;
+ }
+ 
++/*
++ * Search the mixed gigablocks from zone->gigablock_scan.  Leave the cursor on
++ * the gigablock that has a block, or after the last one searched, so that
++ * misses cover the zone.
++ *
++ * Called with zone->lock held.
++ */
++static void gigablock_scan_zone(struct zone *zone, int order,
++				      struct claim_scan *scan)
++{
++	unsigned long i, idx = zone->gigablock_scan;
++
++	for (i = 0; i < zone->nr_gigablocks && scan->regions && scan->walks &&
++	     scan->steps; i++, idx++) {
++		if (idx >= zone->nr_gigablocks)
++			idx = 0;
++
++		if (gigablock_try(zone, idx, order, scan)) {
++			zone->gigablock_scan = idx;
++			return;
++		}
++	}
++
++	zone->gigablock_scan = idx < zone->nr_gigablocks ? idx : 0;
++}
++
+ /*
+  * Prefer blocks from gigablocks already counted as non-movable. This count is
+  * a placement heuristic, not a gigantic-page eligibility test; the size-ordered
+@@ -3032,36 +3078,19 @@ static struct page *__rmqueue_gigablock(struct zone *zone, int order,
+ 		.steps = GIGABLOCK_CLAIM_BLOCK_SCAN_LIMIT,
+ 		.regions = GIGABLOCK_CLAIM_GIGABLOCK_LIMIT,
+ 	};
+-	unsigned long i, idx = 0;
+ 	struct page *page;
+ 
+-	/* Larger allocations need a free run: the size-ordered search finds it. */
++	/* Large requests need a free run; leave them to the size-ordered search. */
+ 	if (!zone_gigablocks_enabled(zone) || order >= pageblock_order ||
+ 	    !gigablock_memmap_ready())
+ 		return NULL;
+ 
+-	idx = zone->gigablock_scan;
+-
+-	for (i = 0; i < zone->nr_gigablocks && scan.regions && scan.walks &&
+-	     scan.steps; i++, idx++) {
+-		if (idx >= zone->nr_gigablocks)
+-			idx = 0;
+-
+-		if (gigablock_try(zone, idx, order, &scan))
+-			break;
+-	}
++	gigablock_scan_zone(zone, order, &scan);
+ 
+ 	if (!scan.free_pages) {
+-		/*
+-		 * Resume after the last gigablock searched so misses cover the
+-		 * zone.  The loop has already stepped idx past it.
+-		 */
+-		zone->gigablock_scan = idx < zone->nr_gigablocks ? idx : 0;
+ 		return NULL;
+ 	}
+ 
+-	/* Start the next claim where this one succeeded. */
+-	zone->gigablock_scan = idx;
+ 	page = gigablock_claim_block(zone, &scan, order, migratetype, alloc_flags);
+ 	if (page)
+ 		trace_mm_page_alloc_extfrag(page, order,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index a1dc7f4cc73b..717497c49cb7 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1370,6 +1370,8 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_FREE_BLOCK)]		= "gigablock_claim_free_block",
+ 	[I(GIGABLOCK_CLAIM_USED_BLOCK)]		= "gigablock_claim_used_block",
+ 	[I(GIGABLOCK_CLAIM_FROM_MIXED)]		= "gigablock_claim_from_mixed",
++	[I(GIGABLOCK_CLAIM_FULL_SCAN)]		= "gigablock_claim_full_scan",
++	[I(GIGABLOCK_CLAIM_PARTIAL_SCAN)]		= "gigablock_claim_partial_scan",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+ 	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+-- 
+2.43.0
+

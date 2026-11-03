@@ -19,10 +19,16 @@ def phases(run):
     if 'phase 1' in ups: b['storm'] = (ups['phase 1'], ups.get('phase 2', ups['phase 1']))
     return b
 def boot_nm(run):
-    """non-movable-labelled blocks per region at p0-boot from the steer counters (steer kernel), else None."""
+    """non-movable-labelled blocks per region at p0-boot from the steer counters (steer kernel), else from Rik's
+    extfrag/gigablocks (giga kernel, snap/p0-boot.giga.txt: DMA gigablock i = region 1+i, Normal gigablock i = region 4+i), else None."""
     p = os.path.join(run, 'snap', 'p0-boot.txt'); d = {}
     try: s = open(p).read().split('## steer\n', 1)[1]
-    except Exception: return None
+    except Exception:
+        try: g = open(os.path.join(run, 'snap', 'p0-boot.giga.txt')).read()
+        except Exception: return None
+        for m in re.finditer(r'zone\s+(\w+) gigablock\s+(\d+) nonmovable_blocks\s+(\d+)', g):
+            d[{'DMA': 1, 'Normal': 4}.get(m.group(1), 0) + int(m.group(2))] = int(m.group(3))
+        return d or None
     for line in s.splitlines():
         w = line.split()
         if len(w) > 7 and w[0] == 'zone' and 'nm_blocks:' in w:

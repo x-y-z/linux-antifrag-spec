@@ -1,0 +1,58 @@
+From 275ef4cfad072aa975b7ed7a009d801df5253ce7 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Fri, 18 Sep 2026 07:59:17 -0700
+Subject: [PATCH 17/36] mm/compaction: let a caller isolate the folio that
+ fills a pageblock
+
+Compaction skips a folio of pageblock_order, because moving it cannot form
+a free run larger than a pageblock. A pass that empties one non-movable
+block wants the opposite: such a folio is the whole block, and moving it
+frees the block in one migration.
+
+Setting cc->alloc_contig lifts the size rule but also sends hugetlb folios
+to isolate_or_dissolve_huge_folio(), so an evacuation pass could dissolve a
+user's hugetlb page to make one pageblock claimable. Add
+cc->whole_block_folio, which exempts only a folio of exactly
+pageblock_order; larger folios stay skipped and the hugetlb path stays
+behind alloc_contig.
+
+Assisted-by: LLM
+---
+ mm/compaction.c | 8 ++++++++
+ mm/internal.h   | 1 +
+ 2 files changed, 9 insertions(+)
+
+diff --git a/mm/compaction.c b/mm/compaction.c
+index c50137fc5592..3f4da12438c7 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -824,6 +824,14 @@ static bool skip_isolation_on_order(struct compact_control *cc, int order)
+ 	 */
+ 	if (cc->alloc_contig)
+ 		return false;
++	/*
++	 * A folio the size of a pageblock is of no use to compaction, which
++	 * cannot build a larger free run, but a caller out to empty one block
++	 * frees it in a single migration.  A larger folio reaches into the
++	 * neighboring blocks and is left alone.
++	 */
++	if (cc->whole_block_folio && order == pageblock_order)
++		return false;
+ 	/*
+ 	 * Unless we are performing global compaction (i.e.,
+ 	 * is_via_compact_memory), skip any folios that are larger than the
+diff --git a/mm/internal.h b/mm/internal.h
+index cab0f6cf05a0..8cc5eab63bd0 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -859,6 +859,7 @@ struct compact_control {
+ 					 * ensure forward progress.
+ 					 */
+ 	bool alloc_contig;		/* alloc_contig_range allocation */
++	bool whole_block_folio;		/* Isolate a folio that fills a pageblock */
+ };
+ 
+ /*
+-- 
+2.43.0
+

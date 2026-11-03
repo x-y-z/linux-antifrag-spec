@@ -1,0 +1,137 @@
+From 5a7b3822471649463c9d77beccfe8af4bbc72122 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:39:57 -0700
+Subject: [PATCH 36/36] mm/page_alloc: count the outcome of each range a
+ contiguous alloc tries
+
+zone_alloc_contig_frozen_range() can fail a request in two places: the scan
+in pfn_range_valid_contig() turns a candidate range down, or
+alloc_contig_frozen_range() loses a range that passed while isolating and
+migrating. Nothing counts either, so a failed request says only that no
+range worked.
+
+The two call for opposite responses. page_is_unmovable() passes any page on
+the LRU or with movable_ops, so a page the scan stops on is one migration
+cannot reach at that moment. A range lost after the scan held content a
+retry or a background pass could still move.
+
+A range the first pass turns down for a hugetlb folio is a third case: the
+caller's own retry, which stops skipping hugetlb ranges, comes back for
+it. The scan reports that skip per range, and the caller's flag for the
+retry is the OR of those.
+
+Count the four outcomes: contig_frozen_range_skipped for a range the scan
+turned down, contig_frozen_range_deferred for one left to the hugetlb
+retry, contig_frozen_range_taken for one allocated, and
+contig_frozen_range_failed for one lost after the scan passed.
+
+The counters describe the whole-zone search alloc_contig_frozen_pages()
+runs for gigantic hugetlb folios and alloc_contig_pages(). A CMA
+reservation calls alloc_contig_range() directly and is not counted.
+
+Holes and other-zone pages land in contig_frozen_range_skipped too;
+extfrag/gigablock_contig separates them per gigablock.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  7 +++++++
+ mm/page_alloc.c               | 32 +++++++++++++++++++++++++++++---
+ mm/vmstat.c                   |  6 ++++++
+ 3 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 2ce1f326a6f2..eebb4003166e 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -90,6 +90,13 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_MOVABLE_ADDED_MARKED,	/* pages, LRU add in a marked block */
+ 		GIGABLOCK_MOVABLE_ADDED_UNMARKED,	/* pages, LRU add in an unmarked block */
+ 		HIGHATOMIC_FREE_TO_MOVABLE,	/* pages, highatomic to movable pcp */
++#ifdef CONFIG_CONTIG_ALLOC
++		/* Aligned ranges tried by the whole-zone frozen-range search. */
++		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
++		CONTIG_FROZEN_RANGE_DEFERRED,	/* hugetlb, left for the retry */
++		CONTIG_FROZEN_RANGE_TAKEN,	/* allocated */
++		CONTIG_FROZEN_RANGE_FAILED,	/* lost after the scan passed */
++#endif
+ #ifdef CONFIG_NUMA_BALANCING
+ 		NUMA_PTE_UPDATES,
+ 		NUMA_HUGE_PTE_UPDATES,
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 7660d6bf845f..c08bfeeb89be 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -10174,6 +10174,29 @@ static bool zone_spans_last_pfn(const struct zone *zone,
+ 	return zone_spans_pfn(zone, last_pfn);
+ }
+ 
++/*
++ * Count each range the scan turns down: as deferred when a hugetlb folio
++ * stopped it, since the caller's retry scans that range again, and as
++ * skipped otherwise.
++ */
++static bool zone_contig_range_valid(struct zone *zone, unsigned long pfn,
++				    unsigned long nr_pages, bool skip_hugetlb,
++				    bool *skipped_hugetlb)
++{
++	bool hugetlb = false;
++
++	if (pfn_range_valid_contig(zone, pfn, nr_pages, skip_hugetlb, &hugetlb))
++		return true;
++
++	if (hugetlb)
++		count_vm_event(CONTIG_FROZEN_RANGE_DEFERRED);
++	else
++		count_vm_event(CONTIG_FROZEN_RANGE_SKIPPED);
++	*skipped_hugetlb |= hugetlb;
++
++	return false;
++}
++
+ /*
+  * Find the first aligned range this zone can isolate and migrate. Report
+  * skipped hugetlb ranges so the caller can retry with hugetlb migration
+@@ -10191,8 +10214,8 @@ static struct page *zone_alloc_contig_frozen_range(struct zone *zone,
+ 
+ 	pfn = ALIGN(zone->zone_start_pfn, nr_pages);
+ 	while (zone_spans_last_pfn(zone, pfn, nr_pages)) {
+-		if (pfn_range_valid_contig(zone, pfn, nr_pages, skip_hugetlb,
+-					   skipped_hugetlb)) {
++		if (zone_contig_range_valid(zone, pfn, nr_pages, skip_hugetlb,
++					    skipped_hugetlb)) {
+ 			/*
+ 			 * We release the zone lock here because
+ 			 * alloc_contig_frozen_range() will also lock
+@@ -10205,8 +10228,11 @@ static struct page *zone_alloc_contig_frozen_range(struct zone *zone,
+ 							       pfn + nr_pages,
+ 							       ACR_FLAGS_NONE,
+ 							       gfp_mask);
+-			if (!ret)
++			if (!ret) {
++				count_vm_event(CONTIG_FROZEN_RANGE_TAKEN);
+ 				return pfn_to_page(pfn);
++			}
++			count_vm_event(CONTIG_FROZEN_RANGE_FAILED);
+ 			spin_lock_irqsave(&zone->lock, flags);
+ 		}
+ 		pfn += nr_pages;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 8577394bdb32..bb99038c3a59 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1408,6 +1408,12 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_MOVABLE_ADDED_MARKED)]		= "gigablock_movable_added_marked",
+ 	[I(GIGABLOCK_MOVABLE_ADDED_UNMARKED)]		= "gigablock_movable_added_unmarked",
+ 	[I(HIGHATOMIC_FREE_TO_MOVABLE)]		= "highatomic_free_to_movable",
++#ifdef CONFIG_CONTIG_ALLOC
++	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
++	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
++	[I(CONTIG_FROZEN_RANGE_TAKEN)]		= "contig_frozen_range_taken",
++	[I(CONTIG_FROZEN_RANGE_FAILED)]		= "contig_frozen_range_failed",
++#endif
+ 
+ #ifdef CONFIG_NUMA_BALANCING
+ 	[I(NUMA_PTE_UPDATES)]			= "numa_pte_updates",
+-- 
+2.43.0
+

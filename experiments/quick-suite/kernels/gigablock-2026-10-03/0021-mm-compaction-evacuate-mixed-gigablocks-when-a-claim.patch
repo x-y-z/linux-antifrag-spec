@@ -1,0 +1,418 @@
+From 2e0d536343c3a6f5b0741efabcbb15edc09ad59b Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:07:22 -0700
+Subject: [PATCH 21/36] mm/compaction: evacuate mixed gigablocks when a claim
+ finds no block
+
+A non-movable allocation the non-movable free lists cannot meet scans the
+mixed gigablocks for a pageblock to claim. When that scan comes back empty,
+the size-ordered fallback takes a block from an unmixed gigablock, giving
+up another gigabyte for gigantic pages.
+
+The mixed gigablocks are rarely out of memory then: they hold non-movable
+blocks with a few movable pages each. Record the failed scan on the zone
+and let kcompactd evacuate blocks for it.
+
+Migration sleeps and the scan runs under zone->lock with interrupts off,
+so the scan records the request under the lock and the wake fires once it
+is dropped. Only an allocation that may wake kswapd wakes kcompactd too;
+others leave the wake to a later allocation.
+
+Each request adds a zone credit, capped at 64, and kcompactd evacuates a
+block per credit; a pending bit would collapse a burst of claims into one
+block. A block that resists spends no credit.
+
+Gate the request on the zone having a mixed gigablock. Evacuation does
+nothing for the allocation in flight, which still takes its block from an
+unmixed gigablock.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |  9 ++++
+ include/linux/vm_event_item.h |  1 +
+ mm/compaction.c               | 95 +++++++++++++++++++++++++++++++++--
+ mm/internal.h                 | 27 ++++++++++
+ mm/mm_init.c                  |  4 +-
+ mm/page_alloc.c               | 51 ++++++++++++++++---
+ mm/vmstat.c                   |  1 +
+ 7 files changed, 177 insertions(+), 11 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 6523eeae60ae..91094edc2aae 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1127,6 +1127,10 @@ struct zone {
+ 	unsigned long		gigablock_rebased;
+ 	/* Gigablock of the last claim, searched first by the next one. */
+ 	unsigned long		gigablock_scan;
++	/* Gigablocks with a non-movable pageblock, including free blocks. */
++	unsigned long		nr_mixed_gigablocks;
++	/* Queued claim requests that found no block. */
++	atomic_t		gigablock_evac_credits;
+ 	/* Gigablocks evacuation visited; the next is cursor % nr_gigablocks. */
+ 	unsigned long		gigablock_evac_cursor;
+ 	/* Pageblock cursor within the gigablock where a pass stopped. */
+@@ -1216,6 +1220,9 @@ enum zone_flags {
+ 	ZONE_RECLAIM_ACTIVE,		/* kswapd may be scanning the zone. */
+ 	ZONE_BELOW_HIGH,		/* zone is below high watermark. */
+ 	ZONE_GIGABLOCK_OFF,		/* memory hotplug disabled tracking */
++	ZONE_GIGABLOCK_EVACUATE,	/* queued evacuation request.
++					 * Cleared when the wake path consumes it.
++					 */
+ };
+ 
+ static inline unsigned long wmark_pages(const struct zone *z,
+@@ -1578,6 +1585,8 @@ typedef struct pglist_data {
+ 
+ #ifdef CONFIG_COMPACTION
+ 	int kcompactd_max_order;
++	/* Zones with queued pageblock evacuation requests. */
++	unsigned long kcompactd_evacuate_zones;
+ 	enum zone_type kcompactd_highest_zoneidx;
+ 	wait_queue_head_t kcompactd_wait;
+ 	struct task_struct *kcompactd;
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 3d90dba94cbc..44dd11b072c3 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -58,6 +58,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
++		GIGABLOCK_EVAC_REQUEST,	/* requests queued for evacuation */
+ 		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+ 		GIGABLOCK_MOVABLE_CLAIM_FREE,	/* pageblocks, taken whole */
+ 		GIGABLOCK_MOVABLE_CLAIM_USED,	/* pageblocks, movable content in place */
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 3b8ac384713d..4908271cd17b 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -3072,7 +3072,93 @@ void compaction_unregister_node(struct node *node)
+ static inline bool kcompactd_work_requested(pg_data_t *pgdat)
+ {
+ 	return pgdat->kcompactd_max_order > 0 || kthread_should_stop() ||
+-		pgdat->proactive_compact_trigger;
++		pgdat->proactive_compact_trigger ||
++		pgdat->kcompactd_evacuate_zones;
++}
++
++/* Add credits for requested blocks, saturating at GIGABLOCK_EVAC_CREDITS. */
++static void gigablock_add_credits(struct zone *zone, unsigned int nr)
++{
++	int old = atomic_read(&zone->gigablock_evac_credits);
++	int new;
++
++	do {
++		if (old >= GIGABLOCK_EVAC_CREDITS)
++			return;
++		new = min_t(unsigned int, old + nr, GIGABLOCK_EVAC_CREDITS);
++	} while (!atomic_try_cmpxchg(&zone->gigablock_evac_credits, &old, new));
++}
++
++/*
++ * A bounded claim scan found no candidate among gigablocks with non-movable
++ * pageblocks. Queue evacuation, but leave unmixed gigablocks available to the
++ * size-ordered fallback; these counts are a placement hint, not gigantic-page
++ * eligibility.
++ *
++ * Called with zone->lock held and interrupts off, so the wake is left to
++ * gigablock_wake_evacuate().
++ */
++void gigablock_request_evacuate(struct zone *zone)
++{
++	pg_data_t *pgdat = zone->zone_pgdat;
++
++	if (!zone->nr_mixed_gigablocks)
++		return;
++
++	/* Preserve one block of work per request; a bit would merge requests. */
++	gigablock_add_credits(zone, 1);
++
++	count_vm_event(GIGABLOCK_EVAC_REQUEST);
++	/* kcompactd reads the zone bit, then the credits. */
++	smp_mb__before_atomic();
++	set_bit(zone_idx(zone), &pgdat->kcompactd_evacuate_zones);
++	set_bit(ZONE_GIGABLOCK_EVACUATE, &zone->flags);
++}
++
++/* Wake only after zone->lock is released. */
++void gigablock_wake_evacuate(struct zone *zone)
++{
++	pg_data_t *pgdat = zone->zone_pgdat;
++
++	if (!test_and_clear_bit(ZONE_GIGABLOCK_EVACUATE, &zone->flags))
++		return;
++
++	/* Pairs with the implicit barrier in wait_event_freezable_timeout(). */
++	if (!wq_has_sleeper(&pgdat->kcompactd_wait))
++		return;
++
++	wake_up_interruptible(&pgdat->kcompactd_wait);
++}
++
++/* Process one snapshot; requests added after xchg() stay queued for the next loop. */
++static void kcompactd_evacuate_node(pg_data_t *pgdat)
++{
++	unsigned long zones = xchg(&pgdat->kcompactd_evacuate_zones, 0);
++	int zoneid;
++
++	for_each_set_bit(zoneid, &zones, MAX_NR_ZONES) {
++		struct zone *zone = &pgdat->node_zones[zoneid];
++		unsigned int blocks;
++
++		if (kthread_should_stop())
++			return;
++
++		blocks = atomic_xchg(&zone->gigablock_evac_credits, 0);
++		if (blocks)
++			gigablock_evacuate_zone(zone, blocks);
++	}
++}
++
++/*
++ * A request can be queued without a wake, for kcompactd to find; with
++ * proactive compaction off it would otherwise wait for the next woken one.
++ */
++static long kcompactd_idle_timeout(pg_data_t *pgdat, long default_timeout)
++{
++	if (pgdat_has_gigablocks(pgdat))
++		return default_timeout << COMPACT_MAX_DEFER_SHIFT;
++
++	return MAX_SCHEDULE_TIMEOUT;
+ }
+ 
+ static bool kcompactd_node_suitable(pg_data_t *pgdat)
+@@ -3231,14 +3317,17 @@ static int kcompactd(void *p)
+ 		 * when it is disabled.
+ 		 */
+ 		if (!sysctl_compaction_proactiveness)
+-			timeout = MAX_SCHEDULE_TIMEOUT;
++			timeout = kcompactd_idle_timeout(pgdat, default_timeout);
+ 		trace_mm_compaction_kcompactd_sleep(pgdat->node_id);
+ 		if (wait_event_freezable_timeout(pgdat->kcompactd_wait,
+ 			kcompactd_work_requested(pgdat), timeout) &&
+ 			!pgdat->proactive_compact_trigger) {
+ 
+ 			psi_memstall_enter(&pflags);
+-			kcompactd_do_work(pgdat);
++			kcompactd_evacuate_node(pgdat);
++			/* An evacuation-only wake asks for no compaction. */
++			if (READ_ONCE(pgdat->kcompactd_max_order))
++				kcompactd_do_work(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 			/*
+ 			 * Reset the timeout value. The defer timeout from
+diff --git a/mm/internal.h b/mm/internal.h
+index 56255681e2cb..60442077f139 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1693,13 +1693,40 @@ static inline void count_movable_added(const struct folio *folio)
+ 	__count_movable_added(folio);
+ }
+ 
++/*
++ * Cap queued claim credits. This bounds cleared blocks, not pass duration;
++ * resistant blocks do not count.
++ */
++#define GIGABLOCK_EVAC_CREDITS	64
++
++static inline bool pgdat_has_gigablocks(pg_data_t *pgdat)
++{
++	int zoneid;
++
++	for (zoneid = 0; zoneid < MAX_NR_ZONES; zoneid++)
++		if (zone_gigablocks_enabled(&pgdat->node_zones[zoneid]))
++			return true;
++
++	return false;
++}
++
+ #ifdef CONFIG_COMPACTION
+ void gigablock_evacuate_zone(struct zone *zone, unsigned int nr_blocks);
++void gigablock_request_evacuate(struct zone *zone);
++void gigablock_wake_evacuate(struct zone *zone);
+ #else
+ static inline void gigablock_evacuate_zone(struct zone *zone,
+ 					   unsigned int nr_blocks)
+ {
+ }
++
++static inline void gigablock_request_evacuate(struct zone *zone)
++{
++}
++
++static inline void gigablock_wake_evacuate(struct zone *zone)
++{
++}
+ #endif
+ 
+ /*
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 6e61157285b6..6211f3102249 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1547,8 +1547,8 @@ static void __init gigablock_seed_block(struct zone *zone, unsigned long pfn,
+ 
+ 	gb = &zone->gigablocks[pfn_to_gigablock_idx(zone, pfn)];
+ 	gb->total_blocks++;
+-	if (starts_in_hole)
+-		gb->nr_nonmovable_blocks++;
++	if (starts_in_hole && !gb->nr_nonmovable_blocks++)
++		zone->nr_mixed_gigablocks++;
+ }
+ 
+ /*
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3515373c1b9a..3c5ff48902e0 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -706,10 +706,13 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	if (!gb)
+ 		return;
+ 
+-	if (is_kernel)
+-		gb->nr_nonmovable_blocks++;
+-	else
+-		gb->nr_nonmovable_blocks--;
++	/* Track gigablocks with non-movable pageblocks for claims and evacuation. */
++	if (is_kernel) {
++		if (!gb->nr_nonmovable_blocks++)
++			zone->nr_mixed_gigablocks++;
++	} else if (!--gb->nr_nonmovable_blocks) {
++		zone->nr_mixed_gigablocks--;
++	}
+ }
+ 
+ /* Crossing counts show whether non-movable use ratchets or turns over. */
+@@ -3022,6 +3025,11 @@ static void __init gigablock_rebase_one(struct zone *zone, unsigned long idx)
+ 			nonmovable++;
+ 	}
+ 
++	if (!gb->nr_nonmovable_blocks && nonmovable)
++		zone->nr_mixed_gigablocks++;
++	else if (gb->nr_nonmovable_blocks && !nonmovable)
++		zone->nr_mixed_gigablocks--;
++
+ 	gb->total_blocks = total;
+ 	gb->nr_nonmovable_blocks = nonmovable;
+ }
+@@ -3300,6 +3308,7 @@ static struct page *__rmqueue_gigablock(struct zone *zone, int order,
+ 	gigablock_scan_zone(zone, order, &scan);
+ 
+ 	if (!scan.free_pages) {
++		gigablock_request_evacuate(zone);
+ 		return NULL;
+ 	}
+ 
+@@ -3461,6 +3470,12 @@ static void gigablock_migrate_block(struct zone *zone, unsigned long pfn,
+ 	gigablock_putback(&cc.migratepages);
+ }
+ 
++/* kcompactd runs passes unattended; only a pass started from debugfs logs. */
++static bool gigablock_evac_logged(void)
++{
++	return !(current->flags & PF_KCOMPACTD);
++}
++
+ /*
+  * Report the first movable page's blocker. Page flags are read without
+  * zone->lock; a reference about to drop can make GB_STUCK_PINNED an upper
+@@ -3528,7 +3543,7 @@ static void gigablock_count_stuck(unsigned long pfn,
+ 	if (!folio)
+ 		return;
+ 
+-	if (ev->probes < 4) {
++	if (ev->probes < 4 && gigablock_evac_logged()) {
+ 		ev->probes++;
+ 		pr_info("gigablock evacuate: stuck pfn %#lx %s order %u refs %d expected %d mapcount %d mapping %s %pGp\n",
+ 			pfn, gigablock_stuck_names[reason], folio_order(folio),
+@@ -3704,6 +3719,9 @@ static void gigablock_evacuate_block(struct zone *zone, struct gigablock *gb,
+ 	else
+ 		ev->cleared++;
+ 
++	if (!gigablock_evac_logged())
++		return;
++
+ 	pr_info("gigablock evacuate: pfn %#lx movable %d -> %d isolated %lu migrated %lu unmoved %u err %d\n",
+ 		pfn, before, after, pass.isolated, pass.migrated, pass.unmoved,
+ 		pass.err);
+@@ -3845,6 +3863,9 @@ static void gigablock_evac_log(struct zone *zone,
+ {
+ 	int reason;
+ 
++	if (!gigablock_evac_logged())
++		return;
++
+ 	pr_info("gigablock evacuate: node %d zone %s scanned %u stale %u skipped %u cleared %u repaired %u migrated %lu left %lu unmoved %u usecs %lu\n",
+ 		zone->zone_pgdat->node_id, zone->name, ev->examined, ev->stale,
+ 		ev->skipped, ev->cleared, ev->repaired, ev->migrated, ev->left,
+@@ -5006,6 +5027,18 @@ static struct page *rmqueue_pcplist(struct zone *preferred_zone,
+ 	return page;
+ }
+ 
++/*
++ * Wake kcompactd for a request queued under zone->lock. Only a caller that may
++ * wake kswapd may do this: others can hold a runqueue or workqueue lock. Their
++ * requests wait for the next allocation that may, or for kcompactd's timer.
++ */
++static inline void gigablock_wake_if_requested(struct zone *zone)
++{
++	/* Separate test+clear to avoid unnecessary atomics. */
++	if (unlikely(test_bit(ZONE_GIGABLOCK_EVACUATE, &zone->flags)))
++		gigablock_wake_evacuate(zone);
++}
++
+ /*
+  * Allocate a page from the given zone.
+  * Use pcplists for THP or "cheap" high-order allocations.
+@@ -5044,6 +5077,9 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 		wakeup_kswapd(zone, 0, 0, zone_idx(zone));
+ 	}
+ 
++	if (alloc_flags & ALLOC_KSWAPD)
++		gigablock_wake_if_requested(zone);
++
+ 	VM_BUG_ON_PAGE(page && bad_range(zone, page), page);
+ 	return page;
+ }
+@@ -6802,7 +6838,7 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+ 			struct page **page_array)
+ {
+ 	struct page *page;
+-	struct zone *zone;
++	struct zone *zone, *wake_zone = NULL;
+ 	struct zoneref *z;
+ 	struct per_cpu_pages *pcp;
+ 	struct list_head *pcp_list;
+@@ -6895,6 +6931,7 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+ 	pcp = pcp_spin_trylock(zone->per_cpu_pageset);
+ 	if (!pcp)
+ 		goto failed;
++	wake_zone = zone;
+ 
+ 	/* Attempt the batch allocation */
+ 	pcp_list = &pcp->lists[order_to_pindex(ac.migratetype, 0)];
+@@ -6929,6 +6966,8 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
+ 	zone_statistics(zonelist_zone(ac.preferred_zoneref), zone, nr_account);
+ 
+ out:
++	if (wake_zone && (gfp & __GFP_KSWAPD_RECLAIM))
++		gigablock_wake_if_requested(wake_zone);
+ 	return nr_populated;
+ 
+ failed:
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index d0a747f56d2d..078f885a48ad 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1376,6 +1376,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
++	[I(GIGABLOCK_EVAC_REQUEST)]		= "gigablock_evac_request",
+ 	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_FREE)]		= "gigablock_movable_claim_free",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_USED)]		= "gigablock_movable_claim_used",
+-- 
+2.43.0
+

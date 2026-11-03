@@ -1,0 +1,614 @@
+From 6bf1bcee42a85f0b0f8f3e41ed8e389bf8bcc297 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:48:58 -0700
+Subject: [PATCH 12/36] mm/page_alloc: prefer claiming pageblocks from mixed
+ gigablocks
+
+A non-movable allocation that falls back to the movable side has
+__rmqueue_claim() take the largest free page, approximating the block with
+the most free pages, the cheapest to claim. Which gigablock a claim lands
+in outlasts the allocation, while the block's size only decides how soon
+the next claim comes.
+
+Converting a block in an unmixed gigablock takes that gigablock away from
+gigantic pages; a partly used block in an already mixed gigablock costs
+only the migration of its movable pages.
+
+For sub-pageblock orders, first search the gigablocks that have non-movable
+pageblocks and claim a movable block containing a free buddy at the
+requested order or above. A sum of smaller buddies cannot serve the
+allocation without a split, which the claim path does not do.
+
+The search runs under zone->lock with interrupts off, reads the pages of
+at most 4 pageblocks, and checks at most 256 pageblocks and 64 eligible
+mixed gigablocks. Unmixed and full gigablocks cost one descriptor read
+each so a search never ends before reaching a mixed gigablock with a
+block to offer; that descriptor walk is bounded only by the zone's
+gigablock count and unmeasured on large zones.
+
+Nothing here refuses an allocation: if no mixed gigablock offers a block,
+the size-ordered search runs unchanged. Before the search opens at
+page_alloc_init_late(), recount each gigablock from its initialized
+pageblocks, switching it in the same hold to the runtime coverage rule.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |   5 +
+ include/linux/vm_event_item.h |   3 +
+ mm/internal.h                 |   8 +
+ mm/mm_init.c                  |   7 +-
+ mm/page_alloc.c               | 400 +++++++++++++++++++++++++++++++++-
+ mm/vmstat.c                   |   3 +
+ 6 files changed, 414 insertions(+), 12 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 38f6d0c573cc..ae146b0df7c0 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -983,6 +983,7 @@ enum zone_type {
+ struct gigablock {
+ 	unsigned int		nr_nonmovable_blocks;
+ 	unsigned int		total_blocks;	/* clipped to the zone */
++	unsigned int		scan_block;	/* where the last claim looked */
+ };
+ 
+ struct zone {
+@@ -1113,6 +1114,10 @@ struct zone {
+ 	/* Boot-time bounds remain stable if memory hotplug changes the zone. */
+ 	unsigned long		gigablock_zone_start_pfn;
+ 	unsigned long		gigablock_zone_end_pfn;
++	/* Gigablocks below this index were recounted from initialized pages. */
++	unsigned long		gigablock_rebased;
++	/* Gigablock of the last claim, searched first by the next one. */
++	unsigned long		gigablock_scan;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index fea91f1d1149..395d662ef393 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -51,6 +51,9 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		OOM_KILL,
+ 		GIGABLOCK_CLAIM_FREE_BLOCK,	/* pageblocks, entirely free */
+ 		GIGABLOCK_CLAIM_USED_BLOCK,	/* pageblocks, partly in use */
++		GIGABLOCK_CLAIM_FROM_MIXED,	/* claims from mixed gigablocks */
++		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
++		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+ 		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+ 		GIGABLOCK_MOVABLE_CLAIM_FREE,	/* pageblocks, taken whole */
+ 		GIGABLOCK_MOVABLE_CLAIM_USED,	/* pageblocks, movable content in place */
+diff --git a/mm/internal.h b/mm/internal.h
+index 37a31f5140ec..cab0f6cf05a0 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1716,6 +1716,13 @@ static inline struct gigablock *pfn_to_gigablock(struct zone *zone,
+ 	return &zone->gigablocks[idx];
+ }
+ 
++static inline unsigned long gigablock_start_pfn(struct zone *zone,
++						unsigned long idx)
++{
++	return ALIGN_DOWN(zone->gigablock_zone_start_pfn,
++			  GIGABLOCK_NR_PAGES) + idx * GIGABLOCK_NR_PAGES;
++}
++
+ /*
+  * The counts cover only pageblocks wholly inside the boot-time zone span. A
+  * partial block at either end is never counted and stays out of placement,
+@@ -1732,5 +1739,6 @@ static inline bool gigablock_span_has_block(struct zone *zone,
+ 
+ void gigablock_init(struct zone *zone);
+ void gigablock_hotplug_off(struct zone *zone);
++void __init gigablock_enable_scans(void);
+ 
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 751a9adc3746..63807c114612 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1589,8 +1589,10 @@ static void __init gigablock_seed_totals(struct zone *zone)
+ }
+ 
+ /*
+- * A zone spanning fewer than two gigablocks has no placement choice. Memory
+- * hotplug disables tracking before changing its boot-time array geometry.
++ * Require two aligned gigablocks for placement choice. Counts use unsigned
++ * int because small pageblocks can exceed 65535 per gigablock.
++ * Memory hotplug disables tracking before changing a zone's boot-time
++ * array geometry.
+  */
+ #define GIGABLOCK_MIN_PER_ZONE	2
+ 
+@@ -2373,6 +2375,7 @@ void __init page_alloc_init_late(void)
+ 	files_maxfiles_init();
+ #endif
+ 	hugetlb_bootmem_struct_page_init();
++	gigablock_enable_scans();
+ 
+ 	/* Accounting of total+free memory is stable at this point. */
+ 	mem_init_print_info();
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c94b2e1d15f7..37f4c9e94764 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -556,6 +556,12 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 	clear_bit(bitidx + pb_bit, bitmap_word);
+ }
+ 
++static unsigned long gigablock_first_block(struct zone *zone, unsigned long idx)
++{
++	return pageblock_start_pfn(max(gigablock_start_pfn(zone, idx),
++				       zone->gigablock_zone_start_pfn));
++}
++
+ /*
+  * Fixed-size metadata cannot follow hotplugged zone geometry. Stop placement
+  * before the span changes; in-flight readers keep using the stored bounds.
+@@ -579,11 +585,34 @@ void gigablock_hotplug_off(struct zone *zone)
+ 		zone->name);
+ }
+ 
+-/* Whether gigablock counts cover the pageblock holding @pfn. */
++/*
++ * Once its gigablock is recounted, a pageblock counts only if walkers may
++ * read it whole: pageblock_pfn_to_page() finds both ends in @zone. Before
++ * that, struct pages may be uninitialized and the boot span decides.
++ *
++ * Called with zone->lock held.
++ */
++static bool gigablock_block_present(struct zone *zone, unsigned long pfn)
++{
++	unsigned long start = pageblock_start_pfn(pfn);
++
++	if (pfn_to_gigablock_idx(zone, pfn) >= zone->gigablock_rebased)
++		return true;
++
++	return pageblock_pfn_to_page(start, start + pageblock_nr_pages, zone);
++}
++
++/*
++ * Whether gigablock counts cover the pageblock holding @pfn. Allocation,
++ * seeding and type accounting share this one rule.
++ *
++ * Called with zone->lock held.
++ */
+ static bool gigablock_tracks_block(struct zone *zone, unsigned long pfn)
+ {
+ 	return pfn_to_gigablock(zone, pfn) &&
+-	       gigablock_span_has_block(zone, pfn);
++	       gigablock_span_has_block(zone, pfn) &&
++	       gigablock_block_present(zone, pfn);
+ }
+ 
+ /*
+@@ -606,11 +635,15 @@ static struct gigablock *gigablock_for_type_change(struct zone *zone,
+ 		return NULL;
+ 	}
+ 
++	/* The recount left out a block with an end in a hole. */
++	if (!gigablock_block_present(zone, pfn))
++		return NULL;
++
+ 	return gb;
+ }
+ 
+ /*
+- * Pageblock type counts record where non-movable blocks sit; they do not
++ * Pageblock type counts steer claims away from unmixed gigablocks; they do not
+  * determine gigantic-page eligibility, since a free non-movable block can
+  * still back one. Update the count at the only pageblock type-change site.
+  *
+@@ -2504,6 +2537,18 @@ static inline bool boost_watermark(struct zone *zone)
+ 	return true;
+ }
+ 
++/*
++ * Boost watermarks to increase reclaim pressure to reduce the likelihood of
++ * future fallbacks. Wake kswapd now as the node may be balanced overall and
++ * kswapd will not wake naturally.
++ */
++static void boost_fallback_watermark(struct zone *zone,
++				     unsigned int alloc_flags)
++{
++	if (boost_watermark(zone) && (alloc_flags & ALLOC_KSWAPD))
++		set_bit(ZONE_BOOSTED_WATERMARK, &zone->flags);
++}
++
+ /*
+  * When we are falling back to another migratetype during allocation, should we
+  * try to claim an entire block to satisfy further allocations, instead of
+@@ -2668,13 +2713,7 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 		return page;
+ 	}
+ 
+-	/*
+-	 * Boost watermarks to increase reclaim pressure to reduce the
+-	 * likelihood of future fallbacks. Wake kswapd now as the node
+-	 * may be balanced overall and kswapd will not wake naturally.
+-	 */
+-	if (boost_watermark(zone) && (alloc_flags & ALLOC_KSWAPD))
+-		set_bit(ZONE_BOOSTED_WATERMARK, &zone->flags);
++	boost_fallback_watermark(zone, alloc_flags);
+ 
+ 	/* moving whole block can fail due to zone boundary conditions */
+ 	if (!prep_move_freepages_block(zone, page, &start_pfn, &free_pages,
+@@ -2705,6 +2744,333 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	return __rmqueue_smallest(zone, order, start_type);
+ }
+ 
++/* Bound zone->lock holds with separate content and pageblock scan limits. */
++#define GIGABLOCK_CLAIM_PAGE_SCAN_LIMIT	4
++/*
++ * Type-only checks also hold zone->lock, so cap pageblock checks separately
++ * from content scans.
++ */
++#define GIGABLOCK_CLAIM_BLOCK_SCAN_LIMIT	256
++#define GIGABLOCK_CLAIM_GIGABLOCK_LIMIT	64
++
++struct claim_scan {
++	unsigned long	start_pfn;	/* block to claim */
++	int		free_order;	/* run headed at start_pfn, or 0 */
++	int		free_pages;	/* free pages; 0 if no block found */
++	int		walks;		/* pageblock scans left */
++	int		steps;		/* pageblock checks left */
++	int		regions;	/* gigablocks left */
++};
++
++/* Index the fixed boot span; total_blocks counts backed blocks. */
++static unsigned long gigablock_nr_blocks(struct zone *zone, unsigned long idx)
++{
++	unsigned long first = gigablock_first_block(zone, idx);
++	unsigned long end = min(gigablock_start_pfn(zone, idx) +
++				GIGABLOCK_NR_PAGES,
++				zone->gigablock_zone_end_pfn);
++
++	end = ALIGN(end, pageblock_nr_pages);
++	return end > first ? (end - first) >> pageblock_order : 0;
++}
++
++/* Gigablock scans start after every boot-time struct page is initialized. */
++static DEFINE_STATIC_KEY_FALSE(gigablock_scans_ready);
++
++static inline bool gigablock_memmap_ready(void)
++{
++	return static_branch_likely(&gigablock_scans_ready);
++}
++
++/*
++ * The seed guessed each pageblock's type and presence from memblock ranges
++ * before struct pages existed. Recount one gigablock from the initialized
++ * pages under the same lock as type changes, and switch its blocks to the
++ * runtime rule in gigablock_tracks_block() in the same hold.
++ */
++static void __init gigablock_rebase_one(struct zone *zone, unsigned long idx)
++{
++	struct gigablock *gb = &zone->gigablocks[idx];
++	unsigned long first = gigablock_first_block(zone, idx);
++	unsigned long nr = gigablock_nr_blocks(zone, idx);
++	unsigned int total = 0, nonmovable = 0;
++	unsigned long i;
++
++	guard(spinlock_irqsave)(&zone->lock);
++	if (!zone_gigablocks_enabled(zone))
++		return;
++
++	zone->gigablock_rebased = idx + 1;
++	for (i = 0; i < nr; i++) {
++		unsigned long pfn = first + (i << pageblock_order);
++
++		if (!gigablock_tracks_block(zone, pfn))
++			continue;
++
++		total++;
++		if (!is_migrate_movable(pageblock_base_migratetype(pfn_to_page(pfn))))
++			nonmovable++;
++	}
++
++	gb->total_blocks = total;
++	gb->nr_nonmovable_blocks = nonmovable;
++}
++
++static void __init gigablock_rebase_zone(struct zone *zone)
++{
++	unsigned long idx;
++
++	for (idx = 0; idx < zone->nr_gigablocks; idx++) {
++		gigablock_rebase_one(zone, idx);
++		cond_resched();
++	}
++}
++
++void __init gigablock_enable_scans(void)
++{
++	struct zone *zone;
++
++	for_each_populated_zone(zone)
++		if (zone_gigablocks_enabled(zone))
++			gigablock_rebase_zone(zone);
++
++	static_branch_enable(&gigablock_scans_ready);
++}
++
++/* Return the largest free buddy headed in the block and total free pages. */
++static int pageblock_max_free_order(unsigned long start_pfn,
++				    int *free_pages)
++{
++	unsigned long end_pfn = start_pfn + pageblock_nr_pages;
++	int max_order = -1;
++	unsigned long pfn;
++
++	*free_pages = 0;
++	for (pfn = start_pfn; pfn < end_pfn;) {
++		struct page *page = pfn_to_page(pfn);
++		int order;
++
++		if (!PageBuddy(page)) {
++			pfn++;
++			continue;
++		}
++
++		order = buddy_order(page);
++		*free_pages += 1 << order;
++		max_order = max(max_order, order);
++		pfn += 1 << order;
++	}
++
++	return max_order;
++}
++
++/*
++ * Whether the block at @pfn can serve this claim; record its free run in
++ * @scan if so. Called with zone->lock held.
++ */
++static bool gigablock_block_serves(struct zone *zone, unsigned long pfn,
++				   int order, struct claim_scan *scan)
++{
++	int free_pages, max_free_order;
++	struct page *page;
++
++	/* Only a counted block can be claimed and walked whole. */
++	if (!gigablock_tracks_block(zone, pfn))
++		return false;
++
++	page = pfn_to_page(pfn);
++	if (get_pfnblock_migratetype(page, pfn) != MIGRATE_MOVABLE)
++		return false;
++
++	max_free_order = pageblock_max_free_order(pfn, &free_pages);
++
++	scan->walks--;
++
++	/*
++	 * Claim a multi-block buddy whole, retyping every block in it.
++	 */
++	if (max_free_order >= (int)pageblock_order)
++		scan->free_order = max_free_order;
++
++	/* Smaller buddies cannot satisfy the allocation without a split. */
++	if (!scan->free_order && max_free_order < order)
++		return false;
++
++	scan->start_pfn = pfn;
++	scan->free_pages = free_pages;
++	return true;
++}
++
++/*
++ * Resume at gb->scan_block: boot-reserved movable blocks are not free but
++ * still consume the scan limit on every claim. Called with zone->lock held.
++ */
++static void gigablock_find_block(struct zone *zone, unsigned long idx,
++				 int order, struct claim_scan *scan)
++{
++	struct gigablock *gb = &zone->gigablocks[idx];
++	unsigned long first, nr_blocks;
++	unsigned int i;
++
++	first = gigablock_first_block(zone, idx);
++	nr_blocks = gigablock_nr_blocks(zone, idx);
++
++	for (i = 0; i < nr_blocks && scan->walks && scan->steps; i++) {
++		unsigned long pfn;
++
++		if (gb->scan_block >= nr_blocks)
++			gb->scan_block = 0;
++		pfn = first + ((unsigned long)gb->scan_block++ << pageblock_order);
++		scan->steps--;
++
++		if (gigablock_block_serves(zone, pfn, order, scan))
++			return;
++	}
++}
++
++/* Called with zone->lock held. */
++static struct page *gigablock_claim_run(struct zone *zone, struct page *block,
++				     unsigned int free_order, int order,
++				     int migratetype)
++{
++	unsigned int nr_added;
++
++	count_nonmovable_crossing(migratetype, MIGRATE_MOVABLE,
++			      GIGABLOCK_CLAIM_FREE_BLOCK,
++			      1UL << (free_order - pageblock_order));
++	del_page_from_free_list(block, zone, free_order, MIGRATE_MOVABLE);
++	change_pageblock_range(block, free_order, migratetype);
++	nr_added = expand(zone, block, order, free_order, migratetype);
++	account_freepages(zone, nr_added, migratetype);
++
++	return block;
++}
++
++/*
++ * Any movable pages remain in the claimed block and must stay discoverable.
++ *
++ * Called with zone->lock held.
++ */
++static struct page *gigablock_claim_block(struct zone *zone,
++				       struct claim_scan *scan, int order,
++				       int migratetype, unsigned int alloc_flags)
++{
++	struct page *block = pfn_to_page(scan->start_pfn);
++
++	count_vm_event(GIGABLOCK_CLAIM_FROM_MIXED);
++
++	if (scan->free_order)
++		return gigablock_claim_run(zone, block, scan->free_order, order,
++					migratetype);
++
++	boost_fallback_watermark(zone, alloc_flags);
++	count_nonmovable_crossing(migratetype, MIGRATE_MOVABLE,
++			      GIGABLOCK_CLAIM_USED_BLOCK, 1);
++	__move_freepages_block(zone, scan->start_pfn, MIGRATE_MOVABLE,
++			       migratetype);
++	set_pageblock_migratetype(block, migratetype);
++
++	/* An entirely free block needs no mark; a missed mark hides movable pages. */
++	if (scan->free_pages < pageblock_nr_pages)
++		set_pageblock_mixed(block, pageblock_order, migratetype);
++
++	return __rmqueue_smallest(zone, order, migratetype);
++}
++
++/*
++ * Skip unmixed gigablocks to preserve them for gigantic allocations. If every
++ * block is non-movable, reject it without scanning under zone->lock.
++ *
++ * Called with zone->lock held.
++ */
++static bool gigablock_can_serve_claim(struct zone *zone, unsigned long idx)
++{
++	struct gigablock *gb = &zone->gigablocks[idx];
++
++	if (!gb->nr_nonmovable_blocks)
++		return false;
++
++	if (gb->nr_nonmovable_blocks >= gb->total_blocks) {
++		count_vm_event(GIGABLOCK_NO_MOVABLE_BLOCKS);
++		return false;
++	}
++
++	return true;
++}
++
++static bool gigablock_try(struct zone *zone, unsigned long idx, int order,
++		       struct claim_scan *scan)
++{
++	if (!gigablock_can_serve_claim(zone, idx))
++		return false;
++
++	scan->regions--;
++
++	gigablock_find_block(zone, idx, order, scan);
++	if (scan->free_pages)
++		return true;
++
++	/* The block limit left this gigablock's later blocks unchecked. */
++	if (!scan->steps)
++		count_vm_event(GIGABLOCK_CLAIM_SCAN_LIMIT);
++
++	return false;
++}
++
++/*
++ * Prefer blocks from gigablocks already counted as non-movable. This count is
++ * a placement heuristic, not a gigantic-page eligibility test; the size-ordered
++ * search can still use an unmixed gigablock if none is found.
++ *
++ * Called with zone->lock held.
++ */
++static struct page *__rmqueue_gigablock(struct zone *zone, int order,
++				     int migratetype, unsigned int alloc_flags)
++{
++	struct claim_scan scan = {
++		.walks = GIGABLOCK_CLAIM_PAGE_SCAN_LIMIT,
++		.steps = GIGABLOCK_CLAIM_BLOCK_SCAN_LIMIT,
++		.regions = GIGABLOCK_CLAIM_GIGABLOCK_LIMIT,
++	};
++	unsigned long i, idx = 0;
++	struct page *page;
++
++	/* Larger allocations need a free run: the size-ordered search finds it. */
++	if (!zone_gigablocks_enabled(zone) || order >= pageblock_order ||
++	    !gigablock_memmap_ready())
++		return NULL;
++
++	idx = zone->gigablock_scan;
++
++	for (i = 0; i < zone->nr_gigablocks && scan.regions && scan.walks &&
++	     scan.steps; i++, idx++) {
++		if (idx >= zone->nr_gigablocks)
++			idx = 0;
++
++		if (gigablock_try(zone, idx, order, &scan))
++			break;
++	}
++
++	if (!scan.free_pages) {
++		/*
++		 * Resume after the last gigablock searched so misses cover the
++		 * zone.  The loop has already stepped idx past it.
++		 */
++		zone->gigablock_scan = idx < zone->nr_gigablocks ? idx : 0;
++		return NULL;
++	}
++
++	/* Start the next claim where this one succeeded. */
++	zone->gigablock_scan = idx;
++	page = gigablock_claim_block(zone, &scan, order, migratetype, alloc_flags);
++	if (page)
++		trace_mm_page_alloc_extfrag(page, order,
++					    scan.free_order ? : order,
++					    migratetype, MIGRATE_MOVABLE);
++
++	return page;
++}
++
+ /*
+  * Try to allocate from some fallback migratetype by claiming the entire block,
+  * i.e. converting it to the allocation's start migratetype.
+@@ -2720,6 +3086,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	struct free_area *area;
+ 	int current_order;
+ 	int min_order = order;
++	bool gigablock_tried = false;
+ 	struct page *page;
+ 	int fallback_mt;
+ 
+@@ -2750,6 +3117,19 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		if (result == FALLBACK_NOCLAIM)
+ 			break;
+ 
++		/*
++		 * A clean gigablock can be lost to gigantic-page allocation.
++		 * Prefer mixed gigablocks; non-movable fallbacks cross none.
++		 */
++		if (!gigablock_tried && fallback_mt == MIGRATE_MOVABLE &&
++		    !is_migrate_movable(start_migratetype)) {
++			gigablock_tried = true;
++			page = __rmqueue_gigablock(zone, order, start_migratetype,
++						alloc_flags);
++			if (page)
++				return page;
++		}
++
+ 		page = get_page_from_free_area(area, fallback_mt);
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 3df50cb35ea9..a1dc7f4cc73b 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1369,6 +1369,9 @@ const char * const vmstat_text[] = {
+ 	[I(OOM_KILL)]				= "oom_kill",
+ 	[I(GIGABLOCK_CLAIM_FREE_BLOCK)]		= "gigablock_claim_free_block",
+ 	[I(GIGABLOCK_CLAIM_USED_BLOCK)]		= "gigablock_claim_used_block",
++	[I(GIGABLOCK_CLAIM_FROM_MIXED)]		= "gigablock_claim_from_mixed",
++	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
++	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+ 	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_FREE)]		= "gigablock_movable_claim_free",
+ 	[I(GIGABLOCK_MOVABLE_CLAIM_USED)]		= "gigablock_movable_claim_used",
+-- 
+2.43.0
+

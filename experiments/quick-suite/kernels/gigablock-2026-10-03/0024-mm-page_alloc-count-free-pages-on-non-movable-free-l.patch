@@ -1,0 +1,98 @@
+From 454f73162f6b4a074ef6a31bba07b547c0dbfe12 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Sat, 3 Oct 2026 08:01:25 -0700
+Subject: [PATCH 24/36] mm/page_alloc: count free pages on non-movable free
+ lists
+
+A movable allocation whose own free lists are empty falls back to the
+unmovable and reclaimable ones. Those free pages are all a non-movable
+allocation has when it can neither claim a pageblock nor wait for one to be
+evacuated, and NR_FREE_PAGES does not separate the two.
+
+Track the level in zone->nr_free_nonmovable from account_freepages() and
+report it as free_nonmovable in /proc/zoneinfo. A vmstat item would not do
+for a level compared against a target: __mod_zone_page_state() buffers into
+a per-CPU s8 and folds only past stat_threshold, the drift
+zone->percpu_drift_mark works around for NR_FREE_PAGES.
+
+MIGRATE_HIGHATOMIC is not counted: no fallback list reaches its pages, and
+they are already reserved for the allocations a floor would protect.
+Isolated pages leave this count just as they leave NR_FREE_PAGES and come
+back on unisolation.
+
+The level is small, and it moves a long way. 12 GB guest, 4 cpus, zone
+Normal, against the sum of the Unmovable and Reclaimable rows of
+/proc/pagetypeinfo read in the same phase:
+
+                        boot   4 GB read   fragmenter   drop_caches
+    free_nonmovable      882        1120         1356       1040335
+    pagetypeinfo         882        1120         1356       1040335
+    pages free       2276879     1235550       865447       2215177
+
+The two rows agree exactly in 52 of the 54 zone-phase samples of four
+boots. The two that differ, by 56 and 63 pages, are both in a boot that
+reads /proc/zoneinfo second, and both in that direction: reading either
+file allocates, so the residual is the reader.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h | 6 ++++++
+ mm/page_alloc.c        | 4 ++++
+ mm/vmstat.c            | 6 ++++--
+ 3 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 71c9e7978576..a335e8ad2982 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1117,6 +1117,12 @@ struct zone {
+ 	/* free areas of different sizes */
+ 	struct free_area	free_area[NR_PAGE_ORDERS];
+ 
++	/*
++	 * Free pages on non-movable free lists. The highatomic reserve is
++	 * counted separately.
++	 */
++	unsigned long		nr_free_nonmovable;
++
+ 	/* Per-gigablock pageblock counts; NULL if the zone is not tracked. */
+ 	struct gigablock	*gigablocks;
+ 	unsigned long		nr_gigablocks;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 610d721bfaee..2d26bc195e16 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -1325,6 +1325,10 @@ static inline void account_freepages(struct zone *zone, int nr_pages,
+ 	else if (migratetype == MIGRATE_HIGHATOMIC)
+ 		WRITE_ONCE(zone->nr_free_highatomic,
+ 			   zone->nr_free_highatomic + nr_pages);
++	/* Free pages on non-movable lists available to movable allocations. */
++	else if (!is_migrate_movable(migratetype))
++		WRITE_ONCE(zone->nr_free_nonmovable,
++			   zone->nr_free_nonmovable + nr_pages);
+ }
+ 
+ /* Used for pages not on another list */
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index e281c363d598..c884162ed28f 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1882,11 +1882,13 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
+ 		   "\n  node_unreclaimable:  %u"
+ 		   "\n  start_pfn:           %lu"
+ 		   "\n  reserved_highatomic: %lu"
+-		   "\n  free_highatomic:     %lu",
++		   "\n  free_highatomic:     %lu"
++		   "\n  free_nonmovable:     %lu",
+ 		   kswapd_test_hopeless(pgdat),
+ 		   zone->zone_start_pfn,
+ 		   zone->nr_reserved_highatomic,
+-		   zone->nr_free_highatomic);
++		   zone->nr_free_highatomic,
++		   zone->nr_free_nonmovable);
+ 	seq_putc(m, '\n');
+ }
+ 
+-- 
+2.43.0
+

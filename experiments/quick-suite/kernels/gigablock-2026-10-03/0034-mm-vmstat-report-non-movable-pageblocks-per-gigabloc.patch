@@ -1,0 +1,100 @@
+From 9f5fd9c16324650f1060ab790a9ee1f43ee3b7ec Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:33:58 -0700
+Subject: [PATCH 34/36] mm/vmstat: report non-movable pageblocks per gigablock
+
+The per-gigablock pageblock counts are maintained but not readable, so
+neither a developer nor a test can tell whether they track reality.
+
+Add extfrag/gigablocks in debugfs, next to the other two fragmentation
+readouts, printing each gigablock's nr_nonmovable_blocks,
+nr_nonmovable_blocks_seen and size in pageblocks. A gigablock cut short by
+a zone edge holds fewer than a full gigablock's pageblocks (512 with 4 KB
+pages) and cannot hold a gigantic page.
+
+The two counts answer different questions. nr_nonmovable_blocks counts a
+type label: an entirely free non-movable block weighs as much as one
+holding a slab page, and a movable block holding non-movable pages is not
+in it at all.
+
+nr_nonmovable_blocks_seen counts blocks whose last evacuation scan found
+non-movable pages in use; freeing a whole block clears it. It misses
+blocks no scan has read and keeps blocks emptied a page at a time since.
+
+A zone disabled by memory hotplug reports that state instead of stale
+counters.
+
+Assisted-by: LLM
+---
+ mm/vmstat.c | 48 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 64c81d46430e..0a660b6b7d48 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -2467,6 +2467,51 @@ static int extfrag_show(struct seq_file *m, void *arg)
+ 	return 0;
+ }
+ 
++static void gigablock_show_print(struct seq_file *m,
++				 pg_data_t *pgdat, struct zone *zone)
++{
++	unsigned long i;
++
++	if (!zone->gigablocks)
++		return;
++	if (!zone_gigablocks_enabled(zone)) {
++		seq_printf(m, "Node %d, zone %8s gigablock tracking disabled after memory hotplug\n",
++			   pgdat->node_id, zone->name);
++		return;
++	}
++
++	for (i = 0; i < zone->nr_gigablocks; i++) {
++		struct gigablock *gb = &zone->gigablocks[i];
++
++		seq_printf(m, "Node %d, zone %8s gigablock %5lu nonmovable_blocks %5u nonmovable_seen %5u of %5u\n",
++			   pgdat->node_id, zone->name, i,
++			   gb->nr_nonmovable_blocks, gb->nr_nonmovable_blocks_seen,
++			   gb->total_blocks);
++	}
++}
++
++/*
++ * No non-movable pageblocks makes a gigablock a candidate, not proof that it
++ * can satisfy a gigantic-page allocation.
++ */
++static int gigablock_show(struct seq_file *m, void *arg)
++{
++	pg_data_t *pgdat = (pg_data_t *)arg;
++
++	walk_zones_in_node(m, pgdat, true, true, gigablock_show_print);
++
++	return 0;
++}
++
++static const struct seq_operations gigablock_sops = {
++	.start	= frag_start,
++	.next	= frag_next,
++	.stop	= frag_stop,
++	.show	= gigablock_show,
++};
++
++DEFINE_SEQ_ATTRIBUTE(gigablock);
++
+ /*
+  * A write asks each zone for up to this many cleared pageblocks, bypassing the
+  * evacuation gate. The pass may clear fewer; results are logged per block.
+@@ -2519,6 +2564,9 @@ static int __init extfrag_debug_init(void)
+ 	debugfs_create_file("extfrag_index", 0444, extfrag_debug_root, NULL,
+ 			    &extfrag_fops);
+ 
++	debugfs_create_file("gigablocks", 0444, extfrag_debug_root, NULL,
++			    &gigablock_fops);
++
+ 	debugfs_create_file("gigablock_evacuate", 0200, extfrag_debug_root,
+ 			    NULL, &gigablock_evacuate_fops);
+ 	return 0;
+-- 
+2.43.0
+

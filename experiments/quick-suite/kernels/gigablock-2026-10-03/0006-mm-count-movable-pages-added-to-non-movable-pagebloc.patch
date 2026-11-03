@@ -1,0 +1,220 @@
+From 50ba237b4653a57a0d1714ff1be7555378bb160e Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:39:03 -0700
+Subject: [PATCH 06/36] mm: count movable pages added to non-movable pageblocks
+
+Movable pages also arrive in non-movable blocks with nothing in a position
+to mark them: a page taken for a non-movable request joins the LRU
+afterwards, which is how GFP_USER block device page cache fills non-movable
+blocks.
+
+A scan to repair PB_migrate_mixed needs a trigger, and the bit does not go
+stale at a steady rate: five minutes of cached reads leave it accurate,
+then false negatives appear in a batch. Count the arrivals instead.
+
+folio_add_lru() counts pages landing in a non-movable block, split by
+whether PB_migrate_mixed is already set, as gigablock_movable_added_marked
+and gigablock_movable_added_unmarked. Zones without active gigablock
+tracking skip the hook.
+
+Pages freed from a highatomic block onto the movable per-CPU list count as
+highatomic_free_to_movable, on both free paths, once the page is committed
+to that list. A movable allocation can take them from there without any
+fallback, leaving the block unmarked.
+
+An isolated movable block reads as MIGRATE_ISOLATE, so the count judges
+it by its underlying type: alloc_contig_range() puts back into isolated
+movable blocks the folios that failed migration.
+
+Nothing here changes the bit, and the count is incomplete:
+mlock_new_folio() adds a folio to the unevictable list without
+folio_add_lru(), and a page that becomes movable through movable_ops is not
+counted. The LRU read is done without zone->lock, so an arrival racing a
+conversion of its own block is counted on the wrong side.
+
+On a 12 GB guest reading 2 GB from /dev/vda and writing a 1.5 GB file,
+re-reading cached ranges adds nothing:
+
+    gigablock_movable_added_marked 260
+    gigablock_movable_added_unmarked 514033
+
+The sixth interval reads past the cached region, so 100 MB of page cache is
+allocated rather than found, and both LRU counters move:
+
+    gigablock_movable_added_marked 5887
+    gigablock_movable_added_unmarked 534991
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  3 ++
+ mm/folio.c                    |  1 +
+ mm/internal.h                 | 14 ++++++++++
+ mm/page_alloc.c               | 52 ++++++++++++++++++++++++++++++++---
+ mm/vmstat.c                   |  3 ++
+ 5 files changed, 69 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 2628ccda076a..eedc17ed07d2 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -49,6 +49,9 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		PAGEOUTRUN, PGROTATED,
+ 		DROP_PAGECACHE, DROP_SLAB,
+ 		OOM_KILL,
++		GIGABLOCK_MOVABLE_ADDED_MARKED,	/* pages, LRU add in a marked block */
++		GIGABLOCK_MOVABLE_ADDED_UNMARKED,	/* pages, LRU add in an unmarked block */
++		HIGHATOMIC_FREE_TO_MOVABLE,	/* pages, highatomic to movable pcp */
+ #ifdef CONFIG_NUMA_BALANCING
+ 		NUMA_PTE_UPDATES,
+ 		NUMA_HUGE_PTE_UPDATES,
+diff --git a/mm/folio.c b/mm/folio.c
+index 50a6dbe55998..205dbaa0aaba 100644
+--- a/mm/folio.c
++++ b/mm/folio.c
+@@ -487,6 +487,7 @@ void folio_add_lru(struct folio *folio)
+ 	}
+ 
+ 	folio_batch_add_and_move(folio, lru_add);
++	count_movable_added(folio);
+ }
+ EXPORT_SYMBOL(folio_add_lru);
+ 
+diff --git a/mm/internal.h b/mm/internal.h
+index 5dba5f8c4c84..37a31f5140ec 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1674,6 +1674,20 @@ static inline bool zone_gigablocks_enabled(struct zone *zone)
+ 	       !test_bit(ZONE_GIGABLOCK_OFF, &zone->flags);
+ }
+ 
++void __count_movable_added(const struct folio *folio);
++
++/*
++ * Almost every folio joining the LRU sits in a movable pageblock, and that
++ * answer costs one bitmap read, so only the rest is worth a call.
++ */
++static inline void count_movable_added(const struct folio *folio)
++{
++	if (is_migrate_movable(folio_migratetype(folio)))
++		return;
++
++	__count_movable_added(folio);
++}
++
+ /*
+  * Gigablocks tile the boot-time zone span from the gigabyte boundary below
+  * its start, so gigantic pages remain physically aligned. Memory hotplug
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 05d53bfaa085..c22a3e6070a8 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -664,6 +664,46 @@ static void clear_pageblock_mixed(struct page *page, unsigned int order)
+ 	}
+ }
+ 
++/*
++ * A freed highatomic page joins the movable PCP list without marking its
++ * block. A drain returns it to the block's own list. Count only pages that
++ * reach a PCP list; the other free paths use the block's own list.
++ */
++static void count_highatomic_free_to_movable(int migratetype,
++					     unsigned int order)
++{
++	if (migratetype == MIGRATE_HIGHATOMIC)
++		count_vm_events(HIGHATOMIC_FREE_TO_MOVABLE, 1 << order);
++}
++
++/*
++ * A non-movable allocation can later become page cache and join the LRU.
++ * Allocator hooks cannot see that arrival, so count LRU pages by whether
++ * PB_migrate_mixed was already set.
++ *
++ * Called without zone->lock; a concurrent type conversion can misattribute the
++ * arrival. Movable blocks need no mixed accounting.
++ */
++void __count_movable_added(const struct folio *folio)
++{
++	const struct page *page = &folio->page;
++	struct zone *zone = page_zone(page);
++	unsigned long pfn = page_to_pfn(page);
++	unsigned long nr_pages = folio_nr_pages(folio);
++
++	if (!zone_gigablocks_enabled(zone))
++		return;
++
++	/* An isolated movable block is still movable. */
++	if (is_migrate_movable(pageblock_base_migratetype(page)))
++		return;
++
++	if (get_pfnblock_bit(page, pfn, PB_migrate_mixed))
++		count_vm_events(GIGABLOCK_MOVABLE_ADDED_MARKED, nr_pages);
++	else
++		count_vm_events(GIGABLOCK_MOVABLE_ADDED_UNMARKED, nr_pages);
++}
++
+ /**
+  * set_pageblock_migratetype - Set the migratetype of a pageblock
+  * @page: The page within the block of interest
+@@ -3138,7 +3178,7 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+ 	struct per_cpu_pages *pcp;
+ 	struct zone *zone;
+ 	unsigned long pfn = page_to_pfn(page);
+-	int migratetype;
++	int migratetype, pcp_migratetype;
+ 
+ 	if (!pcp_allowed_order(order)) {
+ 		__free_pages_ok(page, order, fpi_flags);
+@@ -3157,12 +3197,13 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+ 	 */
+ 	zone = page_zone(page);
+ 	migratetype = get_pfnblock_migratetype(page, pfn);
++	pcp_migratetype = migratetype;
+ 	if (unlikely(migratetype >= MIGRATE_PCPTYPES)) {
+ 		if (unlikely(is_migrate_isolate(migratetype))) {
+ 			free_one_page(zone, page, pfn, order, fpi_flags);
+ 			return;
+ 		}
+-		migratetype = MIGRATE_MOVABLE;
++		pcp_migratetype = MIGRATE_MOVABLE;
+ 	}
+ 
+ 	if (unlikely((fpi_flags & FPI_NOLOCK) && !can_spin_trylock())) {
+@@ -3171,7 +3212,8 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
+ 	}
+ 	pcp = pcp_spin_trylock(zone->per_cpu_pageset);
+ 	if (pcp) {
+-		if (!free_frozen_page_commit(zone, pcp, page, migratetype,
++		count_highatomic_free_to_movable(migratetype, order);
++		if (!free_frozen_page_commit(zone, pcp, page, pcp_migratetype,
+ 						order, fpi_flags))
+ 			return;
+ 		pcp_spin_unlock(pcp);
+@@ -3269,8 +3311,10 @@ void free_unref_folios(struct folio_batch *folios)
+ 		 * Non-isolated types over MIGRATE_PCPTYPES get added
+ 		 * to the MIGRATE_MOVABLE pcp list.
+ 		 */
+-		if (unlikely(migratetype >= MIGRATE_PCPTYPES))
++		if (unlikely(migratetype >= MIGRATE_PCPTYPES)) {
++			count_highatomic_free_to_movable(migratetype, order);
+ 			migratetype = MIGRATE_MOVABLE;
++		}
+ 
+ 		trace_mm_page_free_batched(&folio->page);
+ 		if (!free_frozen_page_commit(zone, pcp, &folio->page,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index cb57714539fb..c0b40eac2e96 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1367,6 +1367,9 @@ const char * const vmstat_text[] = {
+ 	[I(DROP_PAGECACHE)]			= "drop_pagecache",
+ 	[I(DROP_SLAB)]				= "drop_slab",
+ 	[I(OOM_KILL)]				= "oom_kill",
++	[I(GIGABLOCK_MOVABLE_ADDED_MARKED)]		= "gigablock_movable_added_marked",
++	[I(GIGABLOCK_MOVABLE_ADDED_UNMARKED)]		= "gigablock_movable_added_unmarked",
++	[I(HIGHATOMIC_FREE_TO_MOVABLE)]		= "highatomic_free_to_movable",
+ 
+ #ifdef CONFIG_NUMA_BALANCING
+ 	[I(NUMA_PTE_UPDATES)]			= "numa_pte_updates",
+-- 
+2.43.0
+

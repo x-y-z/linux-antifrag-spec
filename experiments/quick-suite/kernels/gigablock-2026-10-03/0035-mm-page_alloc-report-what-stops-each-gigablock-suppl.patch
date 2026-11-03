@@ -1,0 +1,395 @@
+From e067ea4e1d421e0aaeebe8f059839882bf520b8c Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:39:12 -0700
+Subject: [PATCH 35/36] mm/page_alloc: report what stops each gigablock
+ supplying a gigantic page
+
+extfrag/gigablocks counts non-movable pageblocks per gigablock, and the
+placement code treats a gigablock with none as one a gigantic page can come
+out of. The allocator never asks that: pfn_range_valid_contig() gives up on
+the first page page_is_unmovable() turns down, whatever the pageblock's
+migratetype says.
+
+Add extfrag/gigablock_contig to classify blocks as absent, reserved, huge,
+or other in-use, and the in-use pages as reserved, slab, pgtable, kmalloc,
+offlru or other. Every class is what the current attempt cannot take.
+
+The typed count misleads the other way too: a gigablock whose blocks are
+all non-movable can be held by a few blocks of slab or page tables, the
+rest free or holding movable pages.
+
+Assisted-by: LLM
+---
+ mm/internal.h   |  10 +++
+ mm/page_alloc.c | 159 +++++++++++++++++++++++++++++++++++++++++++++++-
+ mm/vmstat.c     | 139 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 307 insertions(+), 1 deletion(-)
+
+diff --git a/mm/internal.h b/mm/internal.h
+index 3d1ed83d779e..4794c6ed0c48 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1679,6 +1679,16 @@ static inline bool zone_gigablocks_enabled(struct zone *zone)
+ 	       !test_bit(ZONE_GIGABLOCK_OFF, &zone->flags);
+ }
+ 
++#ifdef CONFIG_CONTIG_ALLOC
++void gigablock_contig_record(struct zone *zone, unsigned long idx,
++			     struct seq_file *m);
++#else
++static inline void gigablock_contig_record(struct zone *zone,
++					   unsigned long idx,
++					   struct seq_file *m)
++{
++}
++#endif
+ void __count_movable_added(const struct folio *folio);
+ 
+ /*
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index bfb7f81d96d0..7660d6bf845f 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -992,15 +992,17 @@ void __count_movable_added(const struct folio *folio)
+ 	gigablock_account_arrival(zone);
+ }
+ 
+-#ifdef CONFIG_COMPACTION
+ /* Frozen slab and large kmalloc pages have zero refcount but remain in use. */
++#if defined(CONFIG_COMPACTION) || defined(CONFIG_CONTIG_ALLOC)
+ static bool page_is_frozen_kernel(struct page *page)
+ {
+ 	struct folio *folio = page_folio(page);
+ 
+ 	return folio_test_slab(folio) || folio_test_large_kmalloc(folio);
+ }
++#endif
+ 
++#ifdef CONFIG_COMPACTION
+ /*
+  * A free buddy larger than a pageblock covers the block. Its interior pages
+  * carry no per-page flags, so the page walk would misread them.
+@@ -3206,6 +3208,161 @@ void __init gigablock_enable_scans(void)
+ 	static_branch_enable(&gigablock_scans_ready);
+ }
+ 
++#ifdef CONFIG_CONTIG_ALLOC
++enum gigablock_blocker {
++	GIGABLOCK_BLOCKER_NONE,
++	GIGABLOCK_BLOCKER_RESERVED,
++	GIGABLOCK_BLOCKER_HUGE,
++	GIGABLOCK_BLOCKER_INUSE,
++	GIGABLOCK_BLOCKER_ABSENT,
++	NR_GIGABLOCK_BLOCKERS
++};
++
++/* What a page that stops a gigabyte turns out to be. */
++enum gigablock_page_class {
++	GIGABLOCK_PAGE_RESERVED,
++	GIGABLOCK_PAGE_SLAB,
++	GIGABLOCK_PAGE_PGTABLE,
++	GIGABLOCK_PAGE_KMALLOC,
++	GIGABLOCK_PAGE_OFFLRU,
++	GIGABLOCK_PAGE_OTHER,
++	NR_GIGABLOCK_PAGE_CLASSES
++};
++
++/*
++ * An off-LRU mapped folio may move on retry; slab, page-table and large
++ * kmalloc pages cannot.
++ */
++static int page_inuse_class(struct page *page)
++{
++	struct folio *folio = page_folio(page);
++
++	if (PageReserved(page))
++		return GIGABLOCK_PAGE_RESERVED;
++	if (folio_test_slab(folio))
++		return GIGABLOCK_PAGE_SLAB;
++	if (folio_test_pgtable(folio))
++		return GIGABLOCK_PAGE_PGTABLE;
++	if (folio_test_large_kmalloc(folio))
++		return GIGABLOCK_PAGE_KMALLOC;
++	if (folio->mapping)
++		return GIGABLOCK_PAGE_OFFLRU;
++	return GIGABLOCK_PAGE_OTHER;
++}
++
++/*
++ * The walk for pageblock_contig_scan(): a page in use outranks a reserved
++ * one, which outranks a gigantic folio.
++ */
++static int pageblock_contig_blocker(struct zone *zone, unsigned long start_pfn,
++				    unsigned long *counted)
++{
++	unsigned long end_pfn = start_pfn + pageblock_nr_pages;
++	int blocker = GIGABLOCK_BLOCKER_NONE;
++	unsigned long pfn;
++
++	for (pfn = start_pfn; pfn < end_pfn;) {
++		struct page *page = pfn_to_page(pfn);
++		unsigned long step = 1;
++
++		if (PageHuge(page) &&
++		    compound_nr(compound_head(page)) >= GIGABLOCK_NR_PAGES) {
++			if (blocker == GIGABLOCK_BLOCKER_NONE)
++				blocker = GIGABLOCK_BLOCKER_HUGE;
++		} else if (page_is_frozen_kernel(page) ||
++			   page_is_unmovable(zone, page, PB_ISOLATE_MODE_OTHER,
++					     &step)) {
++			counted[page_inuse_class(page)]++;
++			if (!PageReserved(page))
++				blocker = GIGABLOCK_BLOCKER_INUSE;
++			else if (blocker != GIGABLOCK_BLOCKER_INUSE)
++				blocker = GIGABLOCK_BLOCKER_RESERVED;
++		}
++
++		pfn += step;
++	}
++
++	return blocker;
++}
++
++/*
++ * Apply the contiguous-range page test to one block, and classify the pages
++ * that stop it, in one walk. migratetype alone does not identify blockers.
++ * Reserved and frozen pages keep a gigablock out for boot or allocation
++ * lifetime. A gigantic folio is in use, not fragmentation; smaller hugetlb
++ * folios can be retried for migration.
++ *
++ * @content takes the classification only for a block that a page other than
++ * a reserved one stops, which is what the second output line reports. A
++ * gigantic folio fills the whole gigablock, so it never shares a block with
++ * the pages classified there.
++ */
++static int pageblock_contig_scan(struct zone *zone, unsigned long start_pfn,
++				 unsigned long *content)
++{
++	unsigned long counted[NR_GIGABLOCK_PAGE_CLASSES] = {};
++	int blocker;
++	int i;
++
++	guard(spinlock_irqsave)(&zone->lock);
++
++	if (!gigablock_tracks_block(zone, start_pfn))
++		return GIGABLOCK_BLOCKER_ABSENT;
++
++	blocker = pageblock_contig_blocker(zone, start_pfn, counted);
++	if (blocker != GIGABLOCK_BLOCKER_INUSE)
++		return blocker;
++
++	for (i = 0; i < NR_GIGABLOCK_PAGE_CLASSES; i++)
++		content[i] += counted[i];
++
++	return GIGABLOCK_BLOCKER_INUSE;
++}
++
++/*
++ * One record: the blockers in a gigablock's pageblocks, and for the blocks
++ * an in-use page stops, what those pages are. Type counts do not prove
++ * contiguity, so this inspects blockers, frozen kernel pages included,
++ * without draining PCP lists or changing allocator state.
++ */
++void gigablock_contig_record(struct zone *zone, unsigned long idx,
++			     struct seq_file *m)
++{
++	unsigned long content[NR_GIGABLOCK_PAGE_CLASSES] = {};
++	unsigned long blockers[NR_GIGABLOCK_BLOCKERS] = {};
++	unsigned long nr_blocks = gigablock_nr_blocks(zone, idx);
++	unsigned long first = gigablock_first_block(zone, idx);
++	unsigned long i;
++
++	for (i = 0; i < nr_blocks; i++) {
++		unsigned long pfn = first + (i << pageblock_order);
++
++		blockers[pageblock_contig_scan(zone, pfn, content)]++;
++		cond_resched();
++	}
++
++	seq_printf(m, "Node %d, zone %8s gigablock %5lu nonmovable_blocks %5u absent %5lu reserved %5lu huge %5lu inuse %5lu of %5lu\n",
++		   zone->zone_pgdat->node_id, zone->name, idx,
++		   zone->gigablocks[idx].nr_nonmovable_blocks,
++		   blockers[GIGABLOCK_BLOCKER_ABSENT],
++		   blockers[GIGABLOCK_BLOCKER_RESERVED],
++		   blockers[GIGABLOCK_BLOCKER_HUGE],
++		   blockers[GIGABLOCK_BLOCKER_INUSE], nr_blocks);
++
++	if (!blockers[GIGABLOCK_BLOCKER_INUSE])
++		return;
++
++	seq_printf(m, "Node %d, zone %8s gigablock %5lu in-use pages reserved %5lu slab %5lu pgtable %5lu kmalloc %5lu offlru %5lu other %5lu\n",
++		   zone->zone_pgdat->node_id, zone->name, idx,
++		   content[GIGABLOCK_PAGE_RESERVED],
++		   content[GIGABLOCK_PAGE_SLAB],
++		   content[GIGABLOCK_PAGE_PGTABLE],
++		   content[GIGABLOCK_PAGE_KMALLOC],
++		   content[GIGABLOCK_PAGE_OFFLRU],
++		   content[GIGABLOCK_PAGE_OTHER]);
++}
++#endif /* CONFIG_CONTIG_ALLOC */
++
+ /* Return the largest free buddy headed in the block and total free pages. */
+ static int pageblock_max_free_order(unsigned long start_pfn,
+ 				    int *free_pages)
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 0a660b6b7d48..8577394bdb32 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -2490,6 +2490,139 @@ static void gigablock_show_print(struct seq_file *m,
+ 	}
+ }
+ 
++/*
++ * One record per (node, zone, gigablock). Walking the index space costs
++ * nothing; only show() scans a gigablock's pages, so a sequential read
++ * scans each gigablock once however small the reader's buffer is. An
++ * explicit seek re-walks the index space, not the pages.
++ */
++struct gigablock_contig_iter {
++	loff_t		pos;
++	int		nid;
++	unsigned int	zid;
++	unsigned long	idx;
++	bool		valid;
++};
++
++static struct zone *gigablock_contig_iter_zone(const struct gigablock_contig_iter *it)
++{
++	if (it->nid >= MAX_NUMNODES || !node_online(it->nid))
++		return NULL;
++
++	return &NODE_DATA(it->nid)->node_zones[it->zid];
++}
++
++/*
++ * Settle on the first tracked gigablock at or after the iterator. A node
++ * that went offline since the last record restarts the zone and gigablock
++ * position, so the node after it is walked whole.
++ */
++static bool gigablock_contig_settle(struct gigablock_contig_iter *it)
++{
++	for (; it->nid < MAX_NUMNODES; it->nid = next_online_node(it->nid)) {
++		pg_data_t *pgdat;
++
++		if (!node_online(it->nid)) {
++			it->zid = 0;
++			it->idx = 0;
++			continue;
++		}
++
++		pgdat = NODE_DATA(it->nid);
++		for (; it->zid < MAX_NR_ZONES; it->zid++) {
++			struct zone *zone = &pgdat->node_zones[it->zid];
++
++			if (zone_gigablocks_enabled(zone) &&
++			    it->idx < zone->nr_gigablocks)
++				return true;
++			it->idx = 0;
++		}
++		it->zid = 0;
++	}
++
++	return false;
++}
++
++static bool gigablock_contig_step(struct gigablock_contig_iter *it)
++{
++	it->idx++;
++	return gigablock_contig_settle(it);
++}
++
++static void *gigablock_contig_start(struct seq_file *m, loff_t *pos)
++{
++	struct gigablock_contig_iter *it = m->private;
++	loff_t skipped;
++
++	/* Keep the zone spans and their struct pages stable across the read. */
++	get_online_mems();
++
++	if (it->valid && it->pos == *pos)
++		return it;
++
++	it->nid = first_online_node;
++	it->zid = 0;
++	it->idx = 0;
++	it->valid = gigablock_contig_settle(it);
++
++	for (skipped = 0; it->valid && skipped < *pos; skipped++)
++		it->valid = gigablock_contig_step(it);
++
++	it->pos = *pos;
++	return it->valid ? it : NULL;
++}
++
++static void *gigablock_contig_next(struct seq_file *m, void *arg, loff_t *pos)
++{
++	struct gigablock_contig_iter *it = arg;
++
++	it->valid = gigablock_contig_step(it);
++	(*pos)++;
++	it->pos = *pos;
++
++	return it->valid ? it : NULL;
++}
++
++static void gigablock_contig_stop(struct seq_file *m, void *arg)
++{
++	put_online_mems();
++}
++
++static int gigablock_contig_show(struct seq_file *m, void *arg)
++{
++	struct gigablock_contig_iter *it = arg;
++	struct zone *zone = gigablock_contig_iter_zone(it);
++
++	/* Hotplug can stop tracking, or take the node, between records. */
++	if (!zone || !zone_gigablocks_enabled(zone) ||
++	    it->idx >= zone->nr_gigablocks)
++		return 0;
++
++	gigablock_contig_record(zone, it->idx, m);
++	return 0;
++}
++
++static const struct seq_operations gigablock_contig_sops = {
++	.start	= gigablock_contig_start,
++	.next	= gigablock_contig_next,
++	.stop	= gigablock_contig_stop,
++	.show	= gigablock_contig_show,
++};
++
++static int gigablock_contig_open(struct inode *inode, struct file *file)
++{
++	return seq_open_private(file, &gigablock_contig_sops,
++				sizeof(struct gigablock_contig_iter));
++}
++
++static const struct file_operations gigablock_contig_fops = {
++	.owner		= THIS_MODULE,
++	.open		= gigablock_contig_open,
++	.read		= seq_read,
++	.llseek		= seq_lseek,
++	.release	= seq_release_private,
++};
++
+ /*
+  * No non-movable pageblocks makes a gigablock a candidate, not proof that it
+  * can satisfy a gigantic-page allocation.
+@@ -2567,8 +2700,14 @@ static int __init extfrag_debug_init(void)
+ 	debugfs_create_file("gigablocks", 0444, extfrag_debug_root, NULL,
+ 			    &gigablock_fops);
+ 
++	if (IS_ENABLED(CONFIG_CONTIG_ALLOC))
++		debugfs_create_file("gigablock_contig", 0444,
++				    extfrag_debug_root, NULL,
++				    &gigablock_contig_fops);
++
+ 	debugfs_create_file("gigablock_evacuate", 0200, extfrag_debug_root,
+ 			    NULL, &gigablock_evacuate_fops);
++
+ 	return 0;
+ }
+ 
+-- 
+2.43.0
+

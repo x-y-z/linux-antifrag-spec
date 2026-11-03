@@ -1,0 +1,176 @@
+From 8bcc1e5faf5cee826b9f6a98530a699ec0f59b5d Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:42:25 -0700
+Subject: [PATCH 09/36] mm/page_alloc: convert any movable pageblock on a
+ non-movable allocation
+
+try_to_claim_block() converts a movable pageblock for a non-movable
+allocation only when half its pages are free or compatible; otherwise
+__rmqueue_steal() takes pages without converting. The stolen page lands in
+a block the counts still read as movable.
+
+Convert a block the gigablock counts cover whenever this claim path serves
+a non-movable allocation, however few of its pages are free, and mark it
+PB_migrate_mixed unless it was wholly free: a folio still in a per-CPU LRU
+batch is not PageLRU, so the movable count can miss it. The separate steal
+path can still bypass the claim and leave a movable block unchanged.
+
+A movable allocation now claims a tracked non-movable block only when all
+its pages are free or movable, where half used to be enough: it displaces
+none of the non-movable pages it reaches over.
+
+Claims between the two non-movable types keep their free-page threshold.
+They do not cross between movable and non-movable. Retyping a nearly full
+block for few free pages does not change gigablock eligibility.
+
+should_claim_used_block() applies these rules only to pageblocks the
+counts cover. A kernel booted with gigablocks=off, a zone too small to
+track and the partial pageblocks at a zone's edges keep the
+half-free-or-compatible rule.
+
+The tracked rules use is_migrate_movable() for start_type and block_type
+where the old checks compared both with MIGRATE_MOVABLE. start_type comes
+from gfp_migratetype(), which never returns MIGRATE_CMA, and fallbacks[]
+does not list MIGRATE_CMA, so find_suitable_fallback() never returns it to
+__rmqueue_claim(), the only caller.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 105 +++++++++++++++++++++++++++---------------------
+ 1 file changed, 59 insertions(+), 46 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 0b03e74e30b9..808dab6366c8 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2576,18 +2576,52 @@ static void count_movable_claim(int start_type, int block_type,
+ }
+ 
+ /*
+- * This function implements actual block claiming behaviour. If order is large
+- * enough, we can claim the whole pageblock for the requested migratetype. If
+- * not, we check the pageblock for constituent pages; if at least half of the
+- * pages are free or compatible, we can still claim the whole block, so pages
+- * freed in the future will be put on the correct free list.
++ * Whether to retype a partly used block. A tracked block must not hide pages
++ * from the gigablock counts; elsewhere, claim when half the block is free or
++ * compatible with the allocation.
+  */
++static bool should_claim_used_block(struct zone *zone, unsigned long start_pfn,
++				    int start_type, int block_type,
++				    int free_pages, int movable_pages)
++{
++	int alike_pages;
++
++	if (page_group_by_mobility_disabled)
++		return true;
++
++	if (gigablock_tracks_block(zone, start_pfn)) {
++		/* A movable claim does not migrate non-movable pages. */
++		if (is_migrate_movable(start_type))
++			return free_pages + movable_pages == pageblock_nr_pages;
++		/* Leaving a non-movable page in a movable block hides it. */
++		if (is_migrate_movable(block_type))
++			return true;
++		/* Between non-movable types, claim only for free pages. */
++		return free_pages >= (1 << (pageblock_order - 1));
++	}
++
++	/*
++	 * For a non-movable allocation from a movable block, every non-movable
++	 * page is compatible; between the two non-movable types, none can be
++	 * told apart.
++	 */
++	if (start_type == MIGRATE_MOVABLE)
++		alike_pages = movable_pages;
++	else if (block_type == MIGRATE_MOVABLE)
++		alike_pages = pageblock_nr_pages - (free_pages + movable_pages);
++	else
++		alike_pages = 0;
++
++	return free_pages + alike_pages >= (1 << (pageblock_order - 1));
++}
++
++/* Convert the block so later frees use the allocation's migratetype. */
+ static struct page *
+ try_to_claim_block(struct zone *zone, struct page *page,
+ 		   int current_order, int order, int start_type,
+ 		   int block_type, unsigned int alloc_flags)
+ {
+-	int free_pages, movable_pages, alike_pages;
++	int free_pages, movable_pages;
+ 	unsigned long start_pfn;
+ 
+ 	/* Take ownership for orders >= pageblock_order */
+@@ -2620,49 +2654,28 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 				       &movable_pages))
+ 		return NULL;
+ 
++	if (!should_claim_used_block(zone, start_pfn, start_type, block_type,
++				     free_pages, movable_pages))
++		return NULL;
++
++	count_nonmovable_crossing(start_type, block_type,
++				  GIGABLOCK_CLAIM_USED_BLOCK, 1);
++	count_movable_claim(start_type, block_type,
++			     GIGABLOCK_MOVABLE_CLAIM_USED, 1);
++	__move_freepages_block(zone, start_pfn, block_type, start_type);
++	set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
++
+ 	/*
+-	 * Determine how many pages are compatible with our allocation.
+-	 * For movable allocation, it's the number of movable pages which
+-	 * we just obtained. For other types it's a bit more tricky.
+-	 */
+-	if (start_type == MIGRATE_MOVABLE) {
+-		alike_pages = movable_pages;
+-	} else {
+-		/*
+-		 * If we are falling back a RECLAIMABLE or UNMOVABLE allocation
+-		 * to MOVABLE pageblock, consider all non-movable pages as
+-		 * compatible. If it's UNMOVABLE falling back to RECLAIMABLE or
+-		 * vice versa, be conservative since we can't distinguish the
+-		 * exact migratetype of non-movable pages.
+-		 */
+-		if (block_type == MIGRATE_MOVABLE)
+-			alike_pages = pageblock_nr_pages
+-						- (free_pages + movable_pages);
+-		else
+-			alike_pages = 0;
+-	}
+-	/*
+-	 * If a sufficient number of pages in the block are either free or of
+-	 * compatible migratability as our allocation, claim the whole block.
++	 * A non-movable claim leaves movable pages in place; mark the block for
++	 * later scans. A folio still in a per-cpu LRU batch is not PageLRU, so
++	 * a movable block not wholly free is marked whatever the count says.
+ 	 */
+-	if (free_pages + alike_pages >= (1 << (pageblock_order-1)) ||
+-			page_group_by_mobility_disabled) {
+-		count_nonmovable_crossing(start_type, block_type,
+-				      GIGABLOCK_CLAIM_USED_BLOCK, 1);
+-		count_movable_claim(start_type, block_type,
+-				     GIGABLOCK_MOVABLE_CLAIM_USED, 1);
+-		__move_freepages_block(zone, start_pfn, block_type, start_type);
+-		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
+-		/*
+-		 * The claim leaves these movable pages in a non-movable block.
+-		 */
+-		if (movable_pages)
+-			set_pageblock_mixed(pfn_to_page(start_pfn),
+-						  pageblock_order, start_type);
+-		return __rmqueue_smallest(zone, order, start_type);
+-	}
++	if (movable_pages ||
++	    (is_migrate_movable(block_type) && free_pages < pageblock_nr_pages))
++		set_pageblock_mixed(pfn_to_page(start_pfn),
++					  pageblock_order, start_type);
+ 
+-	return NULL;
++	return __rmqueue_smallest(zone, order, start_type);
+ }
+ 
+ /*
+-- 
+2.43.0
+

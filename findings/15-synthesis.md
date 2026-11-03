@@ -277,6 +277,18 @@ Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`.
 14. **Phase 2 of the pilot/watermark suites** still runs `stress-ng --exec` (SIGILL); port the `suite.sh`
     fix, implement `nowm` in `suite_wm.sh`, record `vm.steer_reserve_wm` in `env.txt` (TODO).
 
+15. **Rik van Riel's GigaBlocks prototype measured on this guest** (`16`, 2026-11-03): his 36 patches cherry-pick onto
+    v7.3 cleanly and both zones are tracked; on the same two mixes in one batch his tree ends at 4–5 / 7–8 of 8 regions tainted
+    (production / pilot) against our boot + 1, opening regions within 1–20 s of load because the claim's 256-pageblock scan
+    budget misses the target's free blocks (`gigablock_claim_partial_scan` 73–259 per run, full sweeps 0) — the misses term of
+    §3 with a different sample — and because movable allocations fall back onto the kernel lists (12–17 M LRU adds into
+    non-movable blocks per run, the breach term); seeding spreads each miss over up to hundreds of blocks and the typed fast
+    path then places later kernel allocations wherever those blocks are. Evacuation recovers blocks (58–197 per run), never a
+    region. He pays almost no daemon CPU (kcompactd 1.2 s per 3 h against our 156 s) and the same THP fallback rate, but 4× our
+    kswapd reclaim and 2.7× our compaction stalls. The data says the exact index should replace his scan and the strict reserve
+    his evacuation gate; the hybrid to test is his gate plus our refusal without the watermark (TODO). Not comparable: scale
+    (8 GiB vs 256 GiB), mixes (3 h vs 22 h soaks).
+
 ## 9. Reproduce
 
 ```bash

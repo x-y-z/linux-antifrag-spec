@@ -1,0 +1,179 @@
+From 8d644eb8ead29cf3525dc7085534ee7a83ce9928 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:41:46 -0700
+Subject: [PATCH 08/36] mm/page_alloc: count crossings between the non-movable
+ and movable sides
+
+Non-movable demand that non-movable pageblocks cannot meet reaches into
+movable ones, claiming a block or taking pages out of it. The per-gigablock
+counts say how many blocks are non-movable now, not how many crossed, in
+which direction, or by which path.
+
+Add vmstat events for the claims in both directions, for non-movable
+allocations served from a block left movable, and for conversions each way
+at set_pageblock_migratetype().
+
+The extfrag tracepoint covers the same cases while tracing is on, but its
+ring buffer drops events under the pressure worth measuring; a per-CPU
+counter can be read at any time.
+
+On fragmenter workloads, non-movable blocks turn over rather than ratchet:
+993 of 1622 conversions went back to movable. Once entirely free blocks
+run short, non-movable demand takes pages out of a movable block about 14
+times more often than it claims one, and those pages sit in blocks the
+per-gigablock counts read as movable.
+
+With the movable-claim pair, the blocks returning to movable are
+attributed to fallback claims: gigablock_convert_to_movable minus the pair
+is what the buddy merge, isolation and highatomic unreserve add up to.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  8 ++++++
+ mm/page_alloc.c               | 48 +++++++++++++++++++++++++++++++++++
+ mm/vmstat.c                   |  8 ++++++
+ 3 files changed, 64 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index eedc17ed07d2..2b11e83a48b1 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -49,6 +49,14 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		PAGEOUTRUN, PGROTATED,
+ 		DROP_PAGECACHE, DROP_SLAB,
+ 		OOM_KILL,
++		GIGABLOCK_CLAIM_FREE_BLOCK,	/* pageblocks, entirely free */
++		GIGABLOCK_CLAIM_USED_BLOCK,	/* pageblocks, partly in use */
++		KERNEL_STEAL_MOVABLE,	/* allocations, block left movable */
++		GIGABLOCK_MOVABLE_CLAIM_FREE,	/* pageblocks, taken whole */
++		GIGABLOCK_MOVABLE_CLAIM_USED,	/* pageblocks, movable content in place */
++		GIGABLOCK_CONVERT_TO_NONMOVABLE,	/* pageblocks, movable to non-movable */
++		GIGABLOCK_CONVERT_TO_MOVABLE,	/* pageblocks, non-movable to movable */
++		GIGABLOCK_KEEP_NONMOVABLE,	/* pageblocks kept by non-movable pages */
+ 		GIGABLOCK_MOVABLE_ADDED_MARKED,	/* pages, LRU add in a marked block */
+ 		GIGABLOCK_MOVABLE_ADDED_UNMARKED,	/* pages, LRU add in an unmarked block */
+ 		HIGHATOMIC_FREE_TO_MOVABLE,	/* pages, highatomic to movable pcp */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3d9faab04528..0b03e74e30b9 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -639,6 +639,19 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 		gb->nr_nonmovable_blocks--;
+ }
+ 
++/* Crossing counts show whether non-movable use ratchets or turns over. */
++static void count_pageblock_convert(int old_mt, int new_mt)
++{
++	bool was_nonmovable = !is_migrate_movable(old_mt);
++	bool is_kernel = !is_migrate_movable(new_mt);
++
++	if (was_nonmovable == is_kernel)
++		return;
++
++	count_vm_events(is_kernel ? GIGABLOCK_CONVERT_TO_NONMOVABLE :
++				    GIGABLOCK_CONVERT_TO_MOVABLE, 1);
++}
++
+ /*
+  * PB_migrate_mixed marks non-movable blocks that may still hold movable pages.
+  * Allocator spills, whole-block claims and LRU additions set it. A set bit
+@@ -759,6 +772,7 @@ static void set_pageblock_migratetype(struct page *page,
+ 		     "Use clear_pageblock_isolate() to unisolate pageblock");
+ 	/* PAGEBLOCK_ISO_MASK clears PB_migrate_isolate if it is set */
+ #endif
++	count_pageblock_convert(get_pageblock_migratetype(page), migratetype);
+ 	gigablock_account_type_change(page, pageblock_base_migratetype(page),
+ 				      migratetype);
+ 
+@@ -2541,6 +2555,26 @@ find_suitable_fallback(struct free_area *area, unsigned int order,
+ 	return FALLBACK_EMPTY;
+ }
+ 
++/* Count only non-movable demand reaching into a movable block. */
++static void count_nonmovable_crossing(int start_type, int block_type,
++				  enum vm_event_item item, unsigned long nr)
++{
++	if (is_migrate_movable(start_type) || !is_migrate_movable(block_type))
++		return;
++
++	count_vm_events(item, nr);
++}
++
++/* Separate movable claims from conversions counted on every path. */
++static void count_movable_claim(int start_type, int block_type,
++				 enum vm_event_item item, unsigned long nr)
++{
++	if (!is_migrate_movable(start_type) || is_migrate_movable(block_type))
++		return;
++
++	count_vm_events(item, nr);
++}
++
+ /*
+  * This function implements actual block claiming behaviour. If order is large
+  * enough, we can claim the whole pageblock for the requested migratetype. If
+@@ -2559,7 +2593,13 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	/* Take ownership for orders >= pageblock_order */
+ 	if (current_order >= pageblock_order) {
+ 		unsigned int nr_added;
++		unsigned long nr_blocks;
+ 
++		nr_blocks = 1UL << (current_order - pageblock_order);
++		count_nonmovable_crossing(start_type, block_type,
++				      GIGABLOCK_CLAIM_FREE_BLOCK, nr_blocks);
++		count_movable_claim(start_type, block_type,
++				     GIGABLOCK_MOVABLE_CLAIM_FREE, nr_blocks);
+ 		del_page_from_free_list(page, zone, current_order, block_type);
+ 		change_pageblock_range(page, current_order, start_type);
+ 		nr_added = expand(zone, page, order, current_order, start_type);
+@@ -2607,6 +2647,10 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	 */
+ 	if (free_pages + alike_pages >= (1 << (pageblock_order-1)) ||
+ 			page_group_by_mobility_disabled) {
++		count_nonmovable_crossing(start_type, block_type,
++				      GIGABLOCK_CLAIM_USED_BLOCK, 1);
++		count_movable_claim(start_type, block_type,
++				     GIGABLOCK_MOVABLE_CLAIM_USED, 1);
+ 		__move_freepages_block(zone, start_pfn, block_type, start_type);
+ 		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
+ 		/*
+@@ -2705,6 +2749,9 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
+ 		if (is_migrate_movable(start_migratetype))
+ 			set_pageblock_mixed(page, order, fallback_mt);
++		else
++			count_nonmovable_crossing(start_migratetype, fallback_mt,
++					      KERNEL_STEAL_MOVABLE, 1);
+ 		trace_mm_page_alloc_extfrag(page, order, current_order,
+ 					    start_migratetype, fallback_mt);
+ 		return page;
+@@ -3440,6 +3487,7 @@ int __isolate_free_page(struct page *page, unsigned int order)
+ 			    gigablock_tracks_block(zone, page_to_pfn(page)) &&
+ 			    !pageblock_free_of_nonmovable(zone, page,
+ 							    nr_taken)) {
++				count_vm_event(GIGABLOCK_KEEP_NONMOVABLE);
+ 				set_pageblock_mixed(page, pageblock_order,
+ 							  mt);
+ 				continue;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index c0b40eac2e96..1dc87d99a551 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1367,6 +1367,14 @@ const char * const vmstat_text[] = {
+ 	[I(DROP_PAGECACHE)]			= "drop_pagecache",
+ 	[I(DROP_SLAB)]				= "drop_slab",
+ 	[I(OOM_KILL)]				= "oom_kill",
++	[I(GIGABLOCK_CLAIM_FREE_BLOCK)]		= "gigablock_claim_free_block",
++	[I(GIGABLOCK_CLAIM_USED_BLOCK)]		= "gigablock_claim_used_block",
++	[I(KERNEL_STEAL_MOVABLE)]		= "kernel_steal_movable",
++	[I(GIGABLOCK_MOVABLE_CLAIM_FREE)]		= "gigablock_movable_claim_free",
++	[I(GIGABLOCK_MOVABLE_CLAIM_USED)]		= "gigablock_movable_claim_used",
++	[I(GIGABLOCK_CONVERT_TO_NONMOVABLE)]		= "gigablock_convert_to_nonmovable",
++	[I(GIGABLOCK_CONVERT_TO_MOVABLE)]		= "gigablock_convert_to_movable",
++	[I(GIGABLOCK_KEEP_NONMOVABLE)]		= "gigablock_keep_nonmovable",
+ 	[I(GIGABLOCK_MOVABLE_ADDED_MARKED)]		= "gigablock_movable_added_marked",
+ 	[I(GIGABLOCK_MOVABLE_ADDED_UNMARKED)]		= "gigablock_movable_added_unmarked",
+ 	[I(HIGHATOMIC_FREE_TO_MOVABLE)]		= "highatomic_free_to_movable",
+-- 
+2.43.0
+

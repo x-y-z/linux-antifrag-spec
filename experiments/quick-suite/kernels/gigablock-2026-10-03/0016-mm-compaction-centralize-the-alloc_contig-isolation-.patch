@@ -1,0 +1,82 @@
+From f622f86ef0153aa9119f0fcf6ac20021dbf55e82 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Fri, 18 Sep 2026 07:59:15 -0700
+Subject: [PATCH 16/36] mm/compaction: centralize the alloc_contig isolation
+ exception
+
+Both callers of skip_isolation_on_order() separately exempt alloc_contig,
+which must move every folio in its range regardless of order. Pass
+compact_control to the helper and keep the exception with the shared size
+rule.
+
+No functional change intended.
+
+Assisted-by: LLM
+---
+ mm/compaction.c | 21 +++++++++++++--------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/mm/compaction.c b/mm/compaction.c
+index a049415512c6..c50137fc5592 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -811,13 +811,19 @@ static bool too_many_isolated(struct compact_control *cc)
+ /**
+  * skip_isolation_on_order() - determine when to skip folio isolation based on
+  *			       folio order and compaction target order
++ * @cc:			compaction control of the running scan
+  * @order:		to-be-isolated folio order
+- * @target_order:	compaction target order
+  *
+  * This avoids unnecessary folio isolations during compaction.
+  */
+-static bool skip_isolation_on_order(int order, int target_order)
++static bool skip_isolation_on_order(struct compact_control *cc, int order)
+ {
++	/*
++	 * alloc_contig_range() needs every folio in its range moved out,
++	 * whatever its size.
++	 */
++	if (cc->alloc_contig)
++		return false;
+ 	/*
+ 	 * Unless we are performing global compaction (i.e.,
+ 	 * is_via_compact_memory), skip any folios that are larger than the
+@@ -825,7 +831,7 @@ static bool skip_isolation_on_order(int order, int target_order)
+ 	 * the desired target_order, so migrating this folio would likely fail
+ 	 * later.
+ 	 */
+-	if (!is_via_compact_memory(target_order) && order >= target_order)
++	if (!is_via_compact_memory(cc->order) && order >= cc->order)
+ 		return true;
+ 	/*
+ 	 * We limit memory compaction to pageblocks and won't try
+@@ -1048,11 +1054,11 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 		 * skip them at once. The check is racy, but we can consider
+ 		 * only valid values and the only danger is skipping too much.
+ 		 */
+-		if (PageCompound(page) && !cc->alloc_contig) {
++		if (PageCompound(page)) {
+ 			const unsigned int order = compound_order(page);
+ 
+ 			/* Skip based on page order and compaction target order. */
+-			if (skip_isolation_on_order(order, cc->order)) {
++			if (skip_isolation_on_order(cc, order)) {
+ 				if (order <= MAX_PAGE_ORDER) {
+ 					low_pfn += (1UL << order) - 1;
+ 					nr_scanned += (1UL << order) - 1;
+@@ -1199,9 +1205,8 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 			/*
+ 			 * Check LRU folio order under the lock
+ 			 */
+-			if (unlikely(skip_isolation_on_order(folio_order(folio),
+-							     cc->order) &&
+-				     !cc->alloc_contig)) {
++			if (unlikely(skip_isolation_on_order(cc,
++							     folio_order(folio)))) {
+ 				low_pfn += folio_nr_pages(folio) - 1;
+ 				nr_scanned += folio_nr_pages(folio) - 1;
+ 				folio_set_lru(folio);
+-- 
+2.43.0
+

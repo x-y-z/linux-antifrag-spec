@@ -1,0 +1,344 @@
+From 83203c1c67d2b7e97a09166a453eb91d0ebe3fed Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:08:56 -0700
+Subject: [PATCH 23/36] mm/page_alloc: concentrate non-movable claims in one
+ gigablock
+
+A claim searches the zone's mixed gigablocks round robin from where the
+last claim stopped, so non-movable demand spreads across all of them: a
+gigablock a few percent used is as likely to be picked as the one the
+non-movable claims have been filling.
+
+The cost of mixing is paid per gigablock, not per pageblock. One
+non-movable pageblock holding pages in use keeps a gigantic page out of its
+gigablock, so filling one gigablock to capacity costs one gigabyte, and
+taking a block from each of fifty can cost fifty.
+
+Search a target gigablock first; the round-robin cursor stays unchanged
+when the target serves a claim. Keep the target until it fills.
+Reassigning it on every newly mixed gigablock would make it chase the
+frontier and leave every gigablock a few percent used.
+
+Choosing the partly mixed gigablock with the most non-movable blocks reads
+every gigablock descriptor, too long to hold zone->lock with interrupts off
+on a large zone, so only boot does it: from the boot-time pageblock counts,
+and again once the boot recount has replaced them.
+
+At runtime, a target a claim finds full, or one that loses its last
+non-movable block, is dropped, and the round-robin search makes the
+gigablock serving its next claim the target. Until then, the first
+gigablock a type change turns partly mixed takes its place. A target that
+only misses a claim is kept.
+
+Memory hotplug invalidates the target under zone->lock when it disables
+tracking, so later refill and release calls cannot use stale metadata.
+
+The target gets half of each scan limit. An x86
+gigablock holds 512 pageblocks, so a target with nothing claimable ahead of
+its cursor would otherwise use up all 256 block checks, and the claim
+would mix an unmixed gigablock while other mixed ones had free blocks.
+
+gigablock_target_tried and gigablock_target_served count target checks and
+claims the target served; together they show whether one gigablock can take
+the demand. gigablock_target_moved counts full targets given up.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |   7 +-
+ include/linux/vm_event_item.h |   3 +
+ mm/internal.h                 |   1 +
+ mm/mm_init.c                  |   2 +
+ mm/page_alloc.c               | 128 +++++++++++++++++++++++++++++++++-
+ mm/vmstat.c                   |   3 +
+ 6 files changed, 140 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index b3675bdd48ac..71c9e7978576 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1125,8 +1125,13 @@ struct zone {
+ 	unsigned long		gigablock_zone_end_pfn;
+ 	/* Gigablocks below this index were recounted from initialized pages. */
+ 	unsigned long		gigablock_rebased;
+-	/* Gigablock of the last claim, searched first by the next one. */
++	/* Mixed-search cursor; misses advance to reach later gigablocks. */
+ 	unsigned long		gigablock_scan;
++	/*
++	 * Target gigablock for claims. Keeping claims here concentrates
++	 * non-movable pageblocks instead of spreading them across the zone.
++	 */
++	unsigned long		gigablock_target;
+ 	/* Gigablocks with a non-movable pageblock, including free blocks. */
+ 	unsigned long		nr_mixed_gigablocks;
+ 	/* Queued claim requests that found no block or left movable pages. */
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 44dd11b072c3..6f0c1f91359d 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -54,9 +54,12 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_FROM_MIXED,	/* claims from mixed gigablocks */
+ 		GIGABLOCK_CLAIM_FULL_SCAN,	/* gigablock sweeps finding no candidate */
+ 		GIGABLOCK_CLAIM_PARTIAL_SCAN,	/* gigablocks partly scanned, no candidate */
++		GIGABLOCK_TARGET_TRIED,	/* target checks */
++		GIGABLOCK_TARGET_SERVED,	/* target scans that found a block */
+ 		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
++		GIGABLOCK_TARGET_MOVED,	/* full targets given up */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+ 		GIGABLOCK_EVAC_REQUEST,	/* requests queued for evacuation */
+ 		GIGABLOCK_STEAL_SKIPPED,	/* steal calls that skipped movable blocks */
+diff --git a/mm/internal.h b/mm/internal.h
+index 60442077f139..43eb4b2c9afe 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1781,5 +1781,6 @@ static inline bool gigablock_span_has_block(struct zone *zone,
+ void gigablock_init(struct zone *zone);
+ void gigablock_hotplug_off(struct zone *zone);
+ void __init gigablock_enable_scans(void);
++void __init gigablock_pick_target(struct zone *zone);
+ 
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 6211f3102249..f87ee0370a94 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1658,6 +1658,7 @@ void __init gigablock_init(struct zone *zone)
+ 	zone->nr_gigablocks = nr;
+ 	zone->gigablock_zone_start_pfn = zone->zone_start_pfn;
+ 	zone->gigablock_zone_end_pfn = zone_end_pfn(zone);
++	zone->gigablock_target = ULONG_MAX;
+ 	mutex_init(&zone->gigablock_evac_lock);
+ 
+ 	/* Without records, evacuation retries blocks that already resisted. */
+@@ -1668,6 +1669,7 @@ void __init gigablock_init(struct zone *zone)
+ 
+ 	/* Blocks start movable, except where a hole covers their first pfn. */
+ 	gigablock_seed_totals(zone);
++	gigablock_pick_target(zone);
+ }
+ 
+ static void __init free_area_init_core(struct pglist_data *pgdat)
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 1b0a8b619c7b..610d721bfaee 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -600,6 +600,33 @@ static void gigablock_forget_resisted(struct zone *zone, unsigned long pfn)
+ 	xchg(&gb->resisted[block], 0);
+ }
+ 
++/*
++ * Choose the partly mixed gigablock with the most non-movable blocks.
++ * Only boot and the boot-time recount scan the zone for it; at runtime a
++ * claim elects the target.
++ */
++void __init gigablock_pick_target(struct zone *zone)
++{
++	unsigned long best = ULONG_MAX;
++	unsigned int most = 0;
++	unsigned long i;
++
++	for (i = 0; i < zone->nr_gigablocks; i++) {
++		struct gigablock *gb = &zone->gigablocks[i];
++
++		if (!gb->nr_nonmovable_blocks || !gb->total_blocks)
++			continue;
++		if (gb->nr_nonmovable_blocks >= gb->total_blocks)
++			continue;
++		if (gb->nr_nonmovable_blocks > most) {
++			most = gb->nr_nonmovable_blocks;
++			best = i;
++		}
++	}
++
++	zone->gigablock_target = best;
++}
++
+ /*
+  * Fixed-size metadata cannot follow hotplugged zone geometry. Stop placement
+  * before the span changes; in-flight readers keep using the stored bounds.
+@@ -617,6 +644,7 @@ void gigablock_hotplug_off(struct zone *zone)
+ 		return;
+ 	}
+ 	set_bit(ZONE_GIGABLOCK_OFF, &zone->flags);
++	zone->gigablock_target = ULONG_MAX;
+ 	spin_unlock_irqrestore(&zone->lock, flags);
+ 
+ 	pr_info("gigablock tracking disabled in zone %s after memory hotplug\n",
+@@ -680,6 +708,33 @@ static struct gigablock *gigablock_for_type_change(struct zone *zone,
+ 	return gb;
+ }
+ 
++/*
++ * Claims try the target first. A target that loses its last non-movable
++ * block is dropped, for the next claim to replace; meanwhile a gigablock
++ * that becomes partly mixed takes its place.
++ *
++ * Called with zone->lock held, once the gigablock's non-movable count has
++ * changed.
++ */
++static void gigablock_update_target(struct zone *zone, unsigned long idx,
++				    unsigned int old_count)
++{
++	struct gigablock *gb = &zone->gigablocks[idx];
++	unsigned int count = gb->nr_nonmovable_blocks;
++
++	if (zone->gigablock_target == idx) {
++		if (!count)
++			zone->gigablock_target = ULONG_MAX;
++		return;
++	}
++
++	/* A gigablock that just became partly mixed can take claims. */
++	if (zone->gigablock_target >= zone->nr_gigablocks &&
++	    count && count < gb->total_blocks &&
++	    (!old_count || old_count == gb->total_blocks))
++		zone->gigablock_target = idx;
++}
++
+ /*
+  * Pageblock type counts steer claims away from unmixed gigablocks; they do not
+  * determine gigantic-page eligibility, since a free non-movable block can
+@@ -692,6 +747,8 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ {
+ 	unsigned long pfn = page_to_pfn(page);
+ 	struct zone *zone = page_zone(page);
++	unsigned int old_count;
++	unsigned long idx;
+ 	struct gigablock *gb;
+ 	bool was_nonmovable, is_kernel;
+ 
+@@ -706,6 +763,9 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	if (!gb)
+ 		return;
+ 
++	idx = pfn_to_gigablock_idx(zone, pfn);
++	old_count = gb->nr_nonmovable_blocks;
++
+ 	/* Track gigablocks with non-movable pageblocks for claims and evacuation. */
+ 	if (is_kernel) {
+ 		if (!gb->nr_nonmovable_blocks++)
+@@ -713,6 +773,8 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	} else if (!--gb->nr_nonmovable_blocks) {
+ 		zone->nr_mixed_gigablocks--;
+ 	}
++
++	gigablock_update_target(zone, idx, old_count);
+ }
+ 
+ /* Crossing counts show whether non-movable use ratchets or turns over. */
+@@ -3042,6 +3104,11 @@ static void __init gigablock_rebase_zone(struct zone *zone)
+ 		gigablock_rebase_one(zone, idx);
+ 		cond_resched();
+ 	}
++
++	/* The recount can change which gigablock is fullest. */
++	guard(spinlock_irqsave)(&zone->lock);
++	if (zone_gigablocks_enabled(zone))
++		gigablock_pick_target(zone);
+ }
+ 
+ void __init gigablock_enable_scans(void)
+@@ -3259,10 +3326,44 @@ static bool gigablock_try(struct zone *zone, unsigned long idx, int order,
+ 	return false;
+ }
+ 
++static bool gigablock_try_target(struct zone *zone, int order,
++				 struct claim_scan *scan)
++{
++	count_vm_event(GIGABLOCK_TARGET_TRIED);
++	if (!gigablock_try(zone, zone->gigablock_target, order, scan))
++		return false;
++
++	count_vm_event(GIGABLOCK_TARGET_SERVED);
++	return true;
++}
++
++/* Try the target; give it up if it is full, for a claim to replace. */
++static bool gigablock_scan_target(struct zone *zone, int order,
++				  struct claim_scan *scan)
++{
++	struct gigablock *gb = &zone->gigablocks[zone->gigablock_target];
++
++	if (gigablock_try_target(zone, order, scan))
++		return true;
++
++	if (gb->nr_nonmovable_blocks < gb->total_blocks)
++		return false;
++
++	count_vm_event(GIGABLOCK_TARGET_MOVED);
++	zone->gigablock_target = ULONG_MAX;
++
++	return false;
++}
++
+ /*
+- * Search the mixed gigablocks from zone->gigablock_scan.  Leave the cursor on
+- * the gigablock that has a block, or after the last one searched, so that
+- * misses cover the zone.
++ * Keep the mixed-search cursor here so misses progress across the zone. Check
++ * the target first; target hits leave the cursor unchanged, while mixed-search
++ * hits leave it on the serving gigablock.
++ *
++ * The target gets half of the block checks and content scans. A target miss
++ * would otherwise spend a whole claim's limits in one gigablock of 512 blocks,
++ * and no other mixed gigablock would ever be searched before an unmixed one is
++ * converted. Its own cursor resumes the target at the next claim.
+  *
+  * Called with zone->lock held.
+  */
+@@ -3271,13 +3372,34 @@ static void gigablock_scan_zone(struct zone *zone, int order,
+ {
+ 	unsigned long i, idx = zone->gigablock_scan;
+ 
++	/* Check the target first to keep claims localized. */
++	if (zone->gigablock_target < zone->nr_gigablocks) {
++		int held_steps = scan->steps / 2;
++		int held_walks = scan->walks / 2;
++		bool found;
++
++		scan->steps -= held_steps;
++		scan->walks -= held_walks;
++		found = gigablock_scan_target(zone, order, scan);
++		scan->steps += held_steps;
++		scan->walks += held_walks;
++		if (found)
++			return;
++	}
++
+ 	for (i = 0; i < zone->nr_gigablocks && scan->regions && scan->walks &&
+ 	     scan->steps; i++, idx++) {
+ 		if (idx >= zone->nr_gigablocks)
+ 			idx = 0;
+ 
++		if (idx == zone->gigablock_target)
++			continue;
++
+ 		if (gigablock_try(zone, idx, order, scan)) {
+ 			zone->gigablock_scan = idx;
++			/* Without a target, this gigablock becomes it. */
++			if (zone->gigablock_target >= zone->nr_gigablocks)
++				zone->gigablock_target = idx;
+ 			return;
+ 		}
+ 	}
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 078f885a48ad..e281c363d598 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1372,9 +1372,12 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_FROM_MIXED)]		= "gigablock_claim_from_mixed",
+ 	[I(GIGABLOCK_CLAIM_FULL_SCAN)]		= "gigablock_claim_full_scan",
+ 	[I(GIGABLOCK_CLAIM_PARTIAL_SCAN)]		= "gigablock_claim_partial_scan",
++	[I(GIGABLOCK_TARGET_TRIED)]			= "gigablock_target_tried",
++	[I(GIGABLOCK_TARGET_SERVED)]		= "gigablock_target_served",
+ 	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
++	[I(GIGABLOCK_TARGET_MOVED)]			= "gigablock_target_moved",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+ 	[I(GIGABLOCK_EVAC_REQUEST)]		= "gigablock_evac_request",
+ 	[I(GIGABLOCK_STEAL_SKIPPED)]		= "gigablock_steal_skipped",
+-- 
+2.43.0
+

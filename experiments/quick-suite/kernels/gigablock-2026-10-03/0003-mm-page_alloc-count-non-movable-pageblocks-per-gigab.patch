@@ -1,0 +1,455 @@
+From 536633fe7e86a1881227441e34cef711b07fe692 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:36:12 -0700
+Subject: [PATCH 03/36] mm/page_alloc: count non-movable pageblocks per
+ gigablock
+
+The allocator cannot tell whether non-movable pageblocks are concentrated
+in a few gigablocks or spread across all of them, and that spread decides
+whether any gigabyte can be freed for a gigantic page.
+
+On a 765 GB node running a build and filesystem workload for 53 days, a
+walk of /proc/kpageflags found non-movable pages in 82% of pageblocks.
+They were 13.1% of all pages and 13.0% of the pages in the median
+gigabyte: the non-movable pages had spread evenly, and 0 of 754
+gigablocks were free of them.
+
+Count, per gigablock, its pageblocks and how many of them are non-movable.
+The count is a placement signal, not a gigantic-page eligibility test: an
+entirely free non-movable pageblock may still be usable.
+
+Use 1 GB-aligned units rather than PUD_SIZE: on arm64 with 16 KB pages,
+PUD_SIZE is 64 GB, while 1 GB is a contiguous run of 32 PMDs that a TLB
+can coalesce.
+
+A pageblock wholly in a hole inside a present section is counted as
+non-movable, as its reserved struct pages are typed; a block straddling
+the zone's start or end is left out, since it never changes type.
+
+Zones spanning fewer than two gigablocks stay untracked. The array keeps
+its boot-time geometry: a span change permanently disables tracking for
+the zone before it happens.
+
+KHO boots stay tracked. Preserved pages get initialized struct pages and
+sit in memblock ranges the seed reads, so scans see them as ordinary
+reserved memory holding non-movable content.
+
+Tracking serves runtime gigantic hugetlb allocation, so it needs
+CONFIG_CONTIG_ALLOC, CONFIG_HUGETLB_PAGE and CONFIG_ARCH_HAS_GIGANTIC_PAGE.
+
+Assisted-by: LLM
+---
+ .../admin-guide/kernel-parameters.txt         |   8 ++
+ include/linux/mmzone.h                        |  17 +++
+ mm/internal.h                                 |  65 ++++++++++
+ mm/memory_hotplug.c                           |   3 +
+ mm/mm_init.c                                  | 111 ++++++++++++++++++
+ mm/page_alloc.c                               |  86 ++++++++++++++
+ 6 files changed, 290 insertions(+)
+
+diff --git a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
+index e75344f4e0cd..6fe1dd02ab3d 100644
+--- a/Documentation/admin-guide/kernel-parameters.txt
++++ b/Documentation/admin-guide/kernel-parameters.txt
+@@ -1887,6 +1887,14 @@ Kernel parameters
+ 			When zero, profiling data is discarded and associated
+ 			debugfs files are removed at module unload time.
+ 
++	gigablocks=	[MM,EARLY] Format: <bool>
++			Track non-movable pageblocks per gigabyte of memory
++			and steer non-movable allocations into gigabytes that
++			already hold them, keeping the rest available for
++			runtime gigantic hugetlb pages. Only kernels that can
++			allocate gigantic pages at runtime track them.
++			Default: on.
++
+ 	goldfish	[X86] Enable the goldfish android emulator platform.
+ 			Don't use this when you are not running on the
+ 			android emulator
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 94f9c3ff5416..38f6d0c573cc 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -976,6 +976,15 @@ enum zone_type {
+ 
+ #define ASYNC_AND_SYNC 2
+ 
++/*
++ * Pageblock counts for a gigablock, the alignment unit of a gigantic page.
++ * Counts are maintained under zone->lock.
++ */
++struct gigablock {
++	unsigned int		nr_nonmovable_blocks;
++	unsigned int		total_blocks;	/* clipped to the zone */
++};
++
+ struct zone {
+ 	/* Read-mostly fields */
+ 
+@@ -1098,6 +1107,13 @@ struct zone {
+ 	/* free areas of different sizes */
+ 	struct free_area	free_area[NR_PAGE_ORDERS];
+ 
++	/* Per-gigablock pageblock counts; NULL if the zone is not tracked. */
++	struct gigablock	*gigablocks;
++	unsigned long		nr_gigablocks;
++	/* Boot-time bounds remain stable if memory hotplug changes the zone. */
++	unsigned long		gigablock_zone_start_pfn;
++	unsigned long		gigablock_zone_end_pfn;
++
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+ 	struct list_head	unaccepted_pages;
+@@ -1175,6 +1191,7 @@ enum zone_flags {
+ 					 */
+ 	ZONE_RECLAIM_ACTIVE,		/* kswapd may be scanning the zone. */
+ 	ZONE_BELOW_HIGH,		/* zone is below high watermark. */
++	ZONE_GIGABLOCK_OFF,		/* memory hotplug disabled tracking */
+ };
+ 
+ static inline unsigned long wmark_pages(const struct zone *z,
+diff --git a/mm/internal.h b/mm/internal.h
+index 38b1165212c9..5dba5f8c4c84 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -13,6 +13,7 @@
+ #include <linux/mm_inline.h>
+ #include <linux/mmu_notifier.h>
+ #include <linux/pagemap.h>
++#include <linux/sizes.h>
+ #include <linux/pagewalk.h>
+ #include <linux/rmap.h>
+ #include <linux/swap.h>
+@@ -1654,4 +1655,68 @@ static inline bool can_spin_trylock(void)
+ 	return true;
+ }
+ 
++/*
++ * A gigablock is 1 GiB: PUD_SIZE where gigantic pages are PUD-sized, or a
++ * contiguous run of 32 PMDs on arm64 with 16 kB pages, where it is smaller
++ * than PUD_SIZE; larger allocations need runs of aligned gigablocks,
++ * which the counters track.
++ */
++#define GIGABLOCK_NR_PAGES	(SZ_1G >> PAGE_SHIFT)
++
++/* Gigablock placement serves runtime gigantic hugetlb allocation. */
++#define GIGABLOCK_CAPABLE	(IS_ENABLED(CONFIG_CONTIG_ALLOC) &&	\
++				 IS_ENABLED(CONFIG_HUGETLB_PAGE) &&	\
++				 IS_ENABLED(CONFIG_ARCH_HAS_GIGANTIC_PAGE))
++
++static inline bool zone_gigablocks_enabled(struct zone *zone)
++{
++	return GIGABLOCK_CAPABLE && zone->gigablocks &&
++	       !test_bit(ZONE_GIGABLOCK_OFF, &zone->flags);
++}
++
++/*
++ * Gigablocks tile the boot-time zone span from the gigabyte boundary below
++ * its start, so gigantic pages remain physically aligned. Memory hotplug
++ * disables placement before changing that span, and in-flight readers keep
++ * indexing within the original array.
++ */
++static inline unsigned long pfn_to_gigablock_idx(struct zone *zone,
++						 unsigned long pfn)
++{
++	return (pfn - ALIGN_DOWN(zone->gigablock_zone_start_pfn,
++				 GIGABLOCK_NR_PAGES)) / GIGABLOCK_NR_PAGES;
++}
++
++static inline struct gigablock *pfn_to_gigablock(struct zone *zone,
++						 unsigned long pfn)
++{
++	unsigned long idx;
++
++	if (!zone_gigablocks_enabled(zone))
++		return NULL;
++
++	idx = pfn_to_gigablock_idx(zone, pfn);
++	if (idx >= zone->nr_gigablocks)
++		return NULL;
++
++	return &zone->gigablocks[idx];
++}
++
++/*
++ * The counts cover only pageblocks wholly inside the boot-time zone span. A
++ * partial block at either end is never counted and stays out of placement,
++ * as prep_move_freepages_block() already keeps it out of type changes.
++ */
++static inline bool gigablock_span_has_block(struct zone *zone,
++					    unsigned long pfn)
++{
++	unsigned long start = pageblock_start_pfn(pfn);
++
++	return start >= zone->gigablock_zone_start_pfn &&
++	       start + pageblock_nr_pages <= zone->gigablock_zone_end_pfn;
++}
++
++void gigablock_init(struct zone *zone);
++void gigablock_hotplug_off(struct zone *zone);
++
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/memory_hotplug.c b/mm/memory_hotplug.c
+index 226ab9cb078a..7c3a5199f3d0 100644
+--- a/mm/memory_hotplug.c
++++ b/mm/memory_hotplug.c
+@@ -547,6 +547,8 @@ void remove_pfn_range_from_zone(struct zone *zone,
+ 	struct pglist_data *pgdat = zone->zone_pgdat;
+ 	unsigned long pfn, cur_nr_pages;
+ 
++	gigablock_hotplug_off(zone);
++
+ 	/* Poison struct pages because they are now uninitialized again. */
+ 	for (pfn = start_pfn; pfn < end_pfn; pfn += cur_nr_pages) {
+ 		cond_resched();
+@@ -749,6 +751,7 @@ void move_pfn_range_to_zone(struct zone *zone, unsigned long start_pfn,
+ 	struct pglist_data *pgdat = zone->zone_pgdat;
+ 	int nid = pgdat->node_id;
+ 
++	gigablock_hotplug_off(zone);
+ 	clear_zone_contiguous(zone);
+ 
+ 	if (zone_is_empty(zone))
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 1533aebafb68..751a9adc3746 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1532,6 +1532,116 @@ int __ref free_area_init_core_hotplug(struct pglist_data *pgdat)
+ }
+ #endif
+ 
++/*
++ * Count one pageblock of the zone's memory. memmap init types only present,
++ * pageblock-aligned pfns, so a block starting in a hole stays
++ * MIGRATE_UNMOVABLE.
++ */
++static void __init gigablock_seed_block(struct zone *zone, unsigned long pfn,
++					bool starts_in_hole)
++{
++	struct gigablock *gb;
++
++	if (!gigablock_span_has_block(zone, pfn))
++		return;
++
++	gb = &zone->gigablocks[pfn_to_gigablock_idx(zone, pfn)];
++	gb->total_blocks++;
++	if (starts_in_hole)
++		gb->nr_nonmovable_blocks++;
++}
++
++/*
++ * Seed from present memblock ranges, not zone spans: a hole would otherwise
++ * look like a gigablock of movable pageblocks and a gigantic-page candidate.
++ * free_area_init() precedes sparse_init() and memmap_init(), so pfn_valid()
++ * cannot be used yet.
++ */
++static void __init gigablock_seed_totals(struct zone *zone)
++{
++	unsigned long start, end, spfn, epfn, pfn, last = ULONG_MAX;
++	unsigned long hole_start = 0;
++	int i;
++
++	for_each_mem_pfn_range(i, zone_to_nid(zone), &start, &end, NULL) {
++		spfn = max(start, zone->zone_start_pfn);
++		epfn = min(end, zone_end_pfn(zone));
++		if (spfn >= epfn) {
++			hole_start = end;
++			continue;
++		}
++
++		/*
++		 * Ranges arrive in ascending order and two can share the
++		 * pageblock they meet in, so one back-reference counts that
++		 * block once.
++		 */
++		for (pfn = ALIGN_DOWN(spfn, pageblock_nr_pages); pfn < epfn;
++		     pfn += pageblock_nr_pages) {
++			if (pfn == last)
++				continue;
++			last = pfn;
++			gigablock_seed_block(zone, pfn,
++					     pfn < start && pfn >= hole_start);
++		}
++		hole_start = end;
++	}
++}
++
++/*
++ * A zone spanning fewer than two gigablocks has no placement choice. Memory
++ * hotplug disables tracking before changing its boot-time array geometry.
++ */
++#define GIGABLOCK_MIN_PER_ZONE	2
++
++static bool gigablocks_enabled __initdata = true;
++
++static int __init gigablocks_setup(char *str)
++{
++	return kstrtobool(str, &gigablocks_enabled);
++}
++early_param("gigablocks", gigablocks_setup);
++
++/* Return how many gigablocks to track in @zone, or 0 to leave it untracked. */
++static unsigned long __init gigablock_zone_count(struct zone *zone)
++{
++	unsigned long start, end, nr;
++
++	/* Leave every zone untracked so allocation keeps upstream behavior. */
++	if (!GIGABLOCK_CAPABLE || !gigablocks_enabled)
++		return 0;
++
++	start = ALIGN_DOWN(zone->zone_start_pfn, GIGABLOCK_NR_PAGES);
++	end = ALIGN(zone_end_pfn(zone), GIGABLOCK_NR_PAGES);
++	nr = (end - start) / GIGABLOCK_NR_PAGES;
++
++	return nr < GIGABLOCK_MIN_PER_ZONE ? 0 : nr;
++}
++
++void __init gigablock_init(struct zone *zone)
++{
++	unsigned long nr = gigablock_zone_count(zone);
++	size_t size;
++
++	if (!nr)
++		return;
++
++	size = nr * sizeof(struct gigablock);
++	zone->gigablocks = memblock_alloc_node(size, SMP_CACHE_BYTES,
++					       zone_to_nid(zone));
++	if (!zone->gigablocks) {
++		pr_warn("%s: cannot track %lu gigablocks in zone %s\n",
++			__func__, nr, zone->name);
++		return;
++	}
++	zone->nr_gigablocks = nr;
++	zone->gigablock_zone_start_pfn = zone->zone_start_pfn;
++	zone->gigablock_zone_end_pfn = zone_end_pfn(zone);
++
++	/* Blocks start movable, except where a hole covers their first pfn. */
++	gigablock_seed_totals(zone);
++}
++
+ static void __init free_area_init_core(struct pglist_data *pgdat)
+ {
+ 	enum zone_type j;
+@@ -1554,6 +1664,7 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
+ 			continue;
+ 
+ 		setup_usemap(zone);
++		gigablock_init(zone);
+ 		init_currently_empty_zone(zone, zone->zone_start_pfn, size);
+ 	}
+ }
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index da20b55da5c8..fa6628ec3649 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -406,6 +406,13 @@ static unsigned long __get_pfnblock_flags_mask(const struct page *page,
+ 	return (word >> bitidx) & mask;
+ }
+ 
++/* The type a block keeps under isolation, which gigablock accounting counts. */
++static int pageblock_base_migratetype(const struct page *page)
++{
++	return __get_pfnblock_flags_mask(page, page_to_pfn(page),
++					 PAGEBLOCK_MIGRATETYPE_MASK);
++}
++
+ /**
+  * get_pfnblock_bit - Check if a standalone bit of a pageblock is set
+  * @page: The page within the block of interest
+@@ -518,6 +525,82 @@ void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
+ 	clear_bit(bitidx + pb_bit, bitmap_word);
+ }
+ 
++/*
++ * Fixed-size metadata cannot follow hotplugged zone geometry. Stop placement
++ * before the span changes; in-flight readers keep using the stored bounds.
++ */
++void gigablock_hotplug_off(struct zone *zone)
++{
++	unsigned long flags;
++
++	if (!zone_gigablocks_enabled(zone))
++		return;
++
++	spin_lock_irqsave(&zone->lock, flags);
++	if (test_bit(ZONE_GIGABLOCK_OFF, &zone->flags)) {
++		spin_unlock_irqrestore(&zone->lock, flags);
++		return;
++	}
++	set_bit(ZONE_GIGABLOCK_OFF, &zone->flags);
++	spin_unlock_irqrestore(&zone->lock, flags);
++
++	pr_info("gigablock tracking disabled in zone %s after memory hotplug\n",
++		zone->name);
++}
++
++/*
++ * Return the gigablock whose counts cover this pageblock, or NULL if none
++ * does.
++ *
++ * Called with zone->lock held.
++ */
++static struct gigablock *gigablock_for_type_change(struct zone *zone,
++						   unsigned long pfn)
++{
++	struct gigablock *gb = pfn_to_gigablock(zone, pfn);
++
++	if (!gb)
++		return NULL;
++
++	/* A block the seed left out cannot pass prep_move_freepages_block(). */
++	if (!gigablock_span_has_block(zone, pfn)) {
++		VM_WARN_ON_ONCE(1);
++		return NULL;
++	}
++
++	return gb;
++}
++
++/*
++ * Pageblock type counts record where non-movable blocks sit; they do not
++ * determine gigantic-page eligibility, since a free non-movable block can
++ * still back one. Update the count at the only pageblock type-change site.
++ *
++ * Called with zone->lock held.
++ */
++static void gigablock_account_type_change(struct page *page, int old_mt,
++					  int new_mt)
++{
++	unsigned long pfn = page_to_pfn(page);
++	struct zone *zone = page_zone(page);
++	struct gigablock *gb;
++	bool was_nonmovable, is_kernel;
++
++	was_nonmovable = !is_migrate_movable(old_mt);
++	is_kernel = !is_migrate_movable(new_mt);
++	if (was_nonmovable == is_kernel)
++		return;
++
++	gb = gigablock_for_type_change(zone, pfn);
++	if (!gb)
++		return;
++
++	if (is_kernel)
++		gb->nr_nonmovable_blocks++;
++	else
++		gb->nr_nonmovable_blocks--;
++}
++
+ /**
+  * set_pageblock_migratetype - Set the migratetype of a pageblock
+  * @page: The page within the block of interest
+@@ -540,6 +623,9 @@ static void set_pageblock_migratetype(struct page *page,
+ 		     "Use clear_pageblock_isolate() to unisolate pageblock");
+ 	/* PAGEBLOCK_ISO_MASK clears PB_migrate_isolate if it is set */
+ #endif
++	gigablock_account_type_change(page, pageblock_base_migratetype(page),
++				      migratetype);
++
+ 	__set_pfnblock_flags_mask(page, page_to_pfn(page),
+ 				  (unsigned long)migratetype,
+ 				  PAGEBLOCK_MIGRATETYPE_MASK | PAGEBLOCK_ISO_MASK);
+-- 
+2.43.0
+

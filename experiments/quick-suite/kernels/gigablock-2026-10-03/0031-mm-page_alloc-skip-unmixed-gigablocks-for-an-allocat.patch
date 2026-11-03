@@ -1,0 +1,189 @@
+From 8ada1edae8734c3554f8301b69f5a832920c2366 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Sat, 3 Oct 2026 05:42:09 -0700
+Subject: [PATCH 31/36] mm/page_alloc: skip unmixed gigablocks for an
+ allocation with a fallback
+
+Slab asks for a cache's preferred order first with reclaim and retries
+turned off, and falls back to the cache's minimum order with the caller's
+own flags.
+
+The allocator tries to keep free unmovable pageblocks around, so the first
+try finds one unless evacuation cannot keep up or the free unmovable
+memory is fragmented into runs smaller than the request. The first try
+runs without reclaim, so it cannot wait for a pass.
+
+This could claim a pageblock in a clean gigablock, making that memory
+unavailable as huge userspace pages. Fall back to smaller pages for this
+allocation, in order to preserve contiguous memory for userspace.
+
+Add ALLOC_HAS_FALLBACK for a higher-order non-movable allocation with
+__GFP_NORETRY, __GFP_IO and __GFP_FS and no reclaim bit or __GFP_NOFAIL.
+Its claims skip clean gigablocks.
+
+The test is a guess from gfp bits. A caller that sets them with no smaller
+allocation to fall back on fails where it would have mixed a gigablock,
+which __GFP_NORETRY says it accepts.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  1 +
+ mm/page_alloc.c               | 57 ++++++++++++++++++++++++++++++++++-
+ mm/page_alloc.h               |  6 ++++
+ mm/vmstat.c                   |  1 +
+ 4 files changed, 64 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index dd02905b3537..e82182217dd8 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -59,6 +59,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_AHEAD_BLOCKS,	/* blocks added to seed or refill target */
+ 		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed/refill: no headroom */
+ 		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed/refill limit reduced */
++		GIGABLOCK_MIX_FALLBACK,	/* claims skipped for a smaller-order fallback */
+ 		GIGABLOCK_RELEASE_BLOCK,	/* pageblocks handed back to movable */
+ 		GIGABLOCK_RELEASE_EMPTY,	/* selected gigablock had no free block */
+ 		GIGABLOCK_RELEASE_NO_CANDIDATE,	/* sampled window had no candidate */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 07973dfb475e..b9f5f994d06d 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -4611,6 +4611,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	bool mixes_unmixed_gigablock;
+ 	struct page *claimed_page;
+ 	bool gigablock_tried = false;
++	bool refused = false;
+ 	bool smaller_only;
+ 	struct page *page;
+ 	int fallback_mt;
+@@ -4662,6 +4663,15 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		mixes_unmixed_gigablock = fallback_mt == MIGRATE_MOVABLE &&
+ 					!is_migrate_movable(start_migratetype) &&
+ 					gigablock_is_unmixed(zone, page);
++		/*
++		 * Mixing costs a gigantic-page candidate.
++		 * Defer when the caller has a smaller fallback.
++		 */
++		if (mixes_unmixed_gigablock &&
++		    (alloc_flags & ALLOC_HAS_FALLBACK)) {
++			refused = true;
++			continue;
++		}
+ 		claimed_page = page;
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+@@ -4685,6 +4695,9 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		}
+ 	}
+ 
++	if (refused)
++		count_vm_event(GIGABLOCK_MIX_FALLBACK);
++
+ 	return NULL;
+ }
+ 
+@@ -7160,6 +7173,41 @@ static void check_alloc_stall_warn(gfp_t gfp_mask, const nodemask_t *nodemask,
+ 	warn_alloc_show_mem(gfp_mask, nodemask);
+ }
+ 
++/*
++ * Slab's preferred-order attempt disables reclaim, then retries at minimum
++ * order with caller flags. Preserve a clean gigablock for that retry.
++ * Mempool uses its reserve; page-frag caches keep kswapd reclaim.
++ */
++static bool gigablock_has_fallback(gfp_t gfp_mask, unsigned int order,
++				   int migratetype)
++{
++	const gfp_t fallback_pays = __GFP_IO | __GFP_FS;
++
++	if (!IS_ENABLED(CONFIG_COMPACTION) || is_migrate_movable(migratetype))
++		return false;
++
++	if (!order || (gfp_mask & (__GFP_RECLAIM | __GFP_NOFAIL)))
++		return false;
++
++	if ((gfp_mask & fallback_pays) != fallback_pays)
++		return false;
++
++	return gfp_mask & __GFP_NORETRY;
++}
++
++/*
++ * Keep this allocation's claims out of clean gigablocks when it has a
++ * smaller allocation to fall back on.
++ */
++static unsigned int gigablock_alloc_flags(gfp_t gfp_mask, unsigned int order,
++					  int migratetype)
++{
++	if (gigablock_has_fallback(gfp_mask, order, migratetype))
++		return ALLOC_HAS_FALLBACK;
++
++	return 0;
++}
++
+ static inline struct page *
+ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 						struct alloc_context *ac)
+@@ -7228,6 +7276,10 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 	VM_WARN_ON(ac->alloc_flags & ALLOC_WMARK_MASK);
+ 	alloc_flags = ac->alloc_flags | alloc_flags_slowpath(gfp_mask, order);
+ 
++	/* Throughout, if the caller has a smaller allocation to fall back on. */
++	if (gigablock_has_fallback(gfp_mask, order, ac->migratetype))
++		alloc_flags |= ALLOC_HAS_FALLBACK;
++
+ 	/*
+ 	 * We need to recalculate the starting point for the zonelist iterator
+ 	 * because we might have used different nodemask in the fast path, or
+@@ -7268,7 +7320,8 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 	reserve_flags = __gfp_pfmemalloc_flags(gfp_mask);
+ 	if (reserve_flags)
+ 		alloc_flags = alloc_flags_cma(gfp_mask) | reserve_flags |
+-				ac->alloc_flags | (alloc_flags & ALLOC_KSWAPD);
++				ac->alloc_flags |
++				(alloc_flags & (ALLOC_KSWAPD | ALLOC_HAS_FALLBACK));
+ 
+ 	/*
+ 	 * Reset the nodemask and zonelist iterators if memory policies can be
+@@ -7814,6 +7867,8 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
+ 			zonelist_zone(ac.preferred_zoneref), gfp);
+ 	}
+ 	fastpath_alloc_flags |= alloc_flags_nonblocking(gfp, order) & ALLOC_HIGHATOMIC;
++	fastpath_alloc_flags |= gigablock_alloc_flags(gfp, order,
++						      ac.migratetype);
+ 
+ 	/* First allocation attempt (or, for nolock, only attempt) */
+ 	page = get_page_from_freelist(alloc_gfp, order, fastpath_alloc_flags, &ac);
+diff --git a/mm/page_alloc.h b/mm/page_alloc.h
+index b9259deddb59..4295fde4a11d 100644
+--- a/mm/page_alloc.h
++++ b/mm/page_alloc.h
+@@ -56,6 +56,12 @@
+  * alloc_tag_sub_check().
+  */
+ #define ALLOC_NO_CODETAG       0x1000
++/*
++ * Preserve unmixed gigablocks for allocations with a smaller-order fallback.
++ * Their claims queue evacuation like other claims, but without
++ * __GFP_KSWAPD_RECLAIM they do not wake kcompactd.
++ */
++#define ALLOC_HAS_FALLBACK	0x2000
+ 
+ /* Flags that allow allocations below the min watermark. */
+ #define ALLOC_RESERVES (ALLOC_NON_BLOCK|ALLOC_MIN_RESERVE|ALLOC_HIGHATOMIC|ALLOC_OOM)
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index e1d1cf0c904b..16a167d903d8 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1377,6 +1377,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_AHEAD_BLOCKS)]			= "gigablock_claim_ahead_blocks",
+ 	[I(GIGABLOCK_CLAIM_AHEAD_WMARK)]		= "gigablock_claim_ahead_wmark",
+ 	[I(GIGABLOCK_CLAIM_AHEAD_CLAMPED)]		= "gigablock_claim_ahead_clamped",
++	[I(GIGABLOCK_MIX_FALLBACK)]		= "gigablock_mix_fallback",
+ 	[I(GIGABLOCK_RELEASE_BLOCK)]		= "gigablock_release_block",
+ 	[I(GIGABLOCK_RELEASE_EMPTY)]		= "gigablock_release_empty",
+ 	[I(GIGABLOCK_RELEASE_NO_CANDIDATE)]	= "gigablock_release_no_candidate",
+-- 
+2.43.0
+

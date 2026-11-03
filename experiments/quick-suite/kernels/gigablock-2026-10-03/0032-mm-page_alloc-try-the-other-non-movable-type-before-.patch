@@ -1,0 +1,192 @@
+From 23af0859c62ef00343168142035fe90a345e0f82 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Sat, 3 Oct 2026 05:42:55 -0700
+Subject: [PATCH 32/36] mm/page_alloc: try the other non-movable type before
+ unmixed gigablocks
+
+A non-movable allocation that falls through to __rmqueue_claim() takes the
+largest fallback block on offer, at high orders nearly always movable.
+Taking one from an unmixed gigablock mixes it, even when a lower order has
+a block of the other non-movable type or __rmqueue_steal() could take one
+of its pages.
+
+The fallback skip leaves out GFP_NOFS, GFP_NOIO and GFP_ATOMIC callers,
+whose flags never match its test, which in a slab burst is when the
+non-movable free lists hold tens of gigabytes in small pieces.
+
+Make an unmixed gigablock the last resort of every non-movable allocation.
+The claim passes one over and goes down the orders, then __rmqueue_steal()
+tries the other non-movable type, unless ALLOC_NOFRAGMENT rules it out.
+Only then does the claim run again with unmixed blocks allowed, without
+repeating its empty gigablock scan, all under one hold of zone->lock.
+
+rmqueue_bulk() keeps its mode: once a steal succeeds the refill goes on
+stealing, and a refill that runs dry in steal mode ends short, so the next
+refill starts with a claim that scans the mixed gigablocks.
+
+This costs up to one more scan of the orders on a claim that mixes a
+gigablock anyway, and 1.8 KB of text, since __rmqueue_claim() is inlined at
+both calls. Stealing mixes the two non-movable types, which can keep a
+reclaimable block from emptying when its caches shrink.
+
+gigablock_mix_fallback now counts a claim when the allocation refuses an
+unmixed block, not only when the claim comes back empty; a last-resort
+skip counts only in gigablock_mix_avoided. gigablock_mix_avoided counts
+claims that passed over an unmixed block and were served by a lower order
+or a steal.
+
+Assisted-by: LLM
+---
+ include/linux/vm_event_item.h |  1 +
+ mm/page_alloc.c               | 54 +++++++++++++++++++++++++++++------
+ mm/vmstat.c                   |  1 +
+ 3 files changed, 48 insertions(+), 8 deletions(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index e82182217dd8..2ce1f326a6f2 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -60,6 +60,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed/refill: no headroom */
+ 		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed/refill limit reduced */
+ 		GIGABLOCK_MIX_FALLBACK,	/* claims skipped for a smaller-order fallback */
++		GIGABLOCK_MIX_AVOIDED,	/* claims served after skipping an unmixed gigablock */
+ 		GIGABLOCK_RELEASE_BLOCK,	/* pageblocks handed back to movable */
+ 		GIGABLOCK_RELEASE_EMPTY,	/* selected gigablock had no free block */
+ 		GIGABLOCK_RELEASE_NO_CANDIDATE,	/* sampled window had no candidate */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index b9f5f994d06d..618aa2443991 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -4593,25 +4593,41 @@ unsigned int gigablock_evacuate_zone(struct zone *zone,
+ 
+ #endif /* CONFIG_COMPACTION */
+ 
++/* Whether a claim skipped or rejected an unmixed gigablock. */
++struct claim_unmixed {
++	bool	refused;	/* the allocation rejects unmixed candidates */
++	bool	skipped;	/* deferred until other types were tried */
++};
++
++/* Count an allocation served without mixing an unmixed gigablock. */
++static void count_mixing_avoided(const struct claim_unmixed *clean)
++{
++	if (clean->refused || clean->skipped)
++		count_vm_event(GIGABLOCK_MIX_AVOIDED);
++}
++
+ /*
+  * Try to allocate from some fallback migratetype by claiming the entire block,
+  * i.e. converting it to the allocation's start migratetype.
+  *
++ * Pass over an unmixed gigablock until the other non-movable type has been
++ * tried. The last-resort claim does not repeat the gigablock scan.
++ *
+  * The use of signed ints for order and current_order is a deliberate
+  * deviation from the rest of this file, to make the for loop
+  * condition simpler.
+  */
+ static __always_inline struct page *
+ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+-						unsigned int alloc_flags)
++		unsigned int alloc_flags, bool last_resort,
++		struct claim_unmixed *clean)
+ {
+ 	struct free_area *area;
+ 	int current_order;
+ 	int min_order = order;
+ 	bool mixes_unmixed_gigablock;
+ 	struct page *claimed_page;
+-	bool gigablock_tried = false;
+-	bool refused = false;
++	bool gigablock_tried = last_resort;
+ 	bool smaller_only;
+ 	struct page *page;
+ 	int fallback_mt;
+@@ -4669,7 +4685,14 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		 */
+ 		if (mixes_unmixed_gigablock &&
+ 		    (alloc_flags & ALLOC_HAS_FALLBACK)) {
+-			refused = true;
++			if (!clean->refused)
++				count_vm_event(GIGABLOCK_MIX_FALLBACK);
++			clean->refused = true;
++			continue;
++		}
++
++		if (mixes_unmixed_gigablock && !last_resort) {
++			clean->skipped = true;
+ 			continue;
+ 		}
+ 		claimed_page = page;
+@@ -4695,9 +4718,6 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		}
+ 	}
+ 
+-	if (refused)
+-		count_vm_event(GIGABLOCK_MIX_FALLBACK);
+-
+ 	return NULL;
+ }
+ 
+@@ -4778,6 +4798,7 @@ static __always_inline struct page *
+ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 	  unsigned int alloc_flags, enum rmqueue_mode *mode)
+ {
++	struct claim_unmixed clean = {};
+ 	struct page *page;
+ 
+ 	if (IS_ENABLED(CONFIG_CMA)) {
+@@ -4820,8 +4841,10 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		}
+ 		fallthrough;
+ 	case RMQUEUE_CLAIM:
+-		page = __rmqueue_claim(zone, order, migratetype, alloc_flags);
++		page = __rmqueue_claim(zone, order, migratetype, alloc_flags,
++				       false, &clean);
+ 		if (page) {
++			count_mixing_avoided(&clean);
+ 			/* Replenished preferred freelist, back to normal mode. */
+ 			*mode = RMQUEUE_NORMAL;
+ 			return page;
+@@ -4831,10 +4854,25 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		if (!(alloc_flags & ALLOC_NOFRAGMENT)) {
+ 			page = __rmqueue_steal(zone, order, migratetype);
+ 			if (page) {
++				count_mixing_avoided(&clean);
+ 				*mode = RMQUEUE_STEAL;
+ 				return page;
+ 			}
+ 		}
++		/*
++		 * If a claim skipped an unmixed gigablock, retry it only after
++		 * other fallback types. A bulk refill that enters steal mode
++		 * without a claim ends short; a later refill can scan mixed
++		 * gigablocks first.
++		 */
++		if (clean.skipped) {
++			page = __rmqueue_claim(zone, order, migratetype,
++					       alloc_flags, true, &clean);
++			if (page) {
++				*mode = RMQUEUE_NORMAL;
++				return page;
++			}
++		}
+ 	}
+ 	return NULL;
+ }
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 16a167d903d8..64c81d46430e 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1378,6 +1378,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_AHEAD_WMARK)]		= "gigablock_claim_ahead_wmark",
+ 	[I(GIGABLOCK_CLAIM_AHEAD_CLAMPED)]		= "gigablock_claim_ahead_clamped",
+ 	[I(GIGABLOCK_MIX_FALLBACK)]		= "gigablock_mix_fallback",
++	[I(GIGABLOCK_MIX_AVOIDED)]		= "gigablock_mix_avoided",
+ 	[I(GIGABLOCK_RELEASE_BLOCK)]		= "gigablock_release_block",
+ 	[I(GIGABLOCK_RELEASE_EMPTY)]		= "gigablock_release_empty",
+ 	[I(GIGABLOCK_RELEASE_NO_CANDIDATE)]	= "gigablock_release_no_candidate",
+-- 
+2.43.0
+

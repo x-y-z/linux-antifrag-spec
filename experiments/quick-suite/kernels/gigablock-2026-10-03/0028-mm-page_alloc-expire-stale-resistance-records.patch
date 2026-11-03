@@ -1,0 +1,169 @@
+From 407d0752a46e772f466418758dcfa3165618a08a Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:16:10 -0700
+Subject: [PATCH 28/36] mm/page_alloc: expire stale resistance records
+
+A resistance record keeps a block skipped until its movable-page count
+changes. Pages can become movable again without changing it: a blocker
+goes away, such as a buffer reference that drops, or a page a per-CPU
+refill took from the block before the pass recorded it is handed out later
+to an allocation that never reaches folio_add_lru(). Either way the block
+stays skipped for good.
+
+Pack the zone's evacuation cycle beside the count in each 32-bit record,
+and let a matching record expire after GIGABLOCK_RESIST_CYCLES (3) cycles,
+so such a block is retried at a bounded pace instead of never.
+
+Counts keep the low 16 bits; boot refuses records for pageblocks of 65535
+pages or more.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h |  9 +++++----
+ mm/mm_init.c           | 10 +++++++++-
+ mm/page_alloc.c        | 40 +++++++++++++++++++++++++++++++++-------
+ 3 files changed, 47 insertions(+), 12 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 2c9febd27019..2bf6b746bebb 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -987,10 +987,11 @@ struct gigablock {
+ 	unsigned int		scan_missed;	/* blocks checked since a find */
+ 
+ 	/*
+-	 * Per pageblock: the movable count its last pass left behind. Zero means
+-	 * no record; U32_MAX means a pass armed it and stored nothing, and
+-	 * matches no count. LRU arrivals clear it without zone->lock; the pass
+-	 * stores with cmpxchg() from the armed value.
++	 * Per pageblock: remaining movable count in the low 16 bits, zone cycle
++	 * in the high 16. Zero means no record or no pages left; U32_MAX means a
++	 * pass armed it and stored nothing, and matches no count. LRU arrivals
++	 * clear it without zone->lock; the pass stores with cmpxchg() from the
++	 * armed value.
+ 	 */
+ 	u32			*resisted;
+ };
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index f87ee0370a94..ae175dd440be 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1596,7 +1596,11 @@ static void __init gigablock_seed_totals(struct zone *zone)
+  */
+ #define GIGABLOCK_MIN_PER_ZONE	2
+ 
+-/* Store per-pageblock counts so evacuation can skip matching counts. */
++/*
++ * Each record packs the remaining movable count in 16 low bits and the zone
++ * cycle in 16 high bits. The init check below rejects oversized pageblocks;
++ * content changes clear records and expiry retries unchanged blocks.
++ */
+ static u32 * __init gigablock_alloc_resisted(struct zone *zone,
+ 					     unsigned long nr)
+ {
+@@ -1604,6 +1608,10 @@ static u32 * __init gigablock_alloc_resisted(struct zone *zone,
+ 	u32 *resisted;
+ 	unsigned long i;
+ 
++	/* Counts must fit the low 16 bits of a record. */
++	if (WARN_ON_ONCE(pageblock_nr_pages >= U16_MAX))
++		return NULL;
++
+ 	resisted = memblock_alloc_node(nr * per_gigablock * sizeof(*resisted),
+ 				       SMP_CACHE_BYTES, zone_to_nid(zone));
+ 	if (!resisted)
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 744477a1a0b4..f48296d8326a 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -598,6 +598,8 @@ static struct page *gigablock_pageblock_page(struct zone *zone,
+ /*
+  * Clear resistance when content or type changes, or a block is freed whole:
+  * an equal count later would not prove the same folios remain.
++ * A per-cpu refill can add content after a pass records the block, so
++ * records also expire.
+  *
+  * Called with zone->lock held except from the LRU-add path. xchg() clears a
+  * record; a pass stores one only with cmpxchg() from GIGABLOCK_RESIST_ARMED,
+@@ -3997,13 +3999,34 @@ static void gigablock_count_stuck(unsigned long pfn,
+ /* Set while a pass migrates a block; left in place if the pass fails. */
+ #define GIGABLOCK_RESIST_ARMED	U32_MAX
+ 
++static u32 gigablock_resist_record(unsigned long cycle, int movable)
++{
++	return movable ? (u32)(cycle & 0xffff) << 16 | movable : 0;
++}
++
++/*
++ * Retry when the cycle delta exceeds GIGABLOCK_RESIST_CYCLES to pace stuck
++ * blocks. Expiry catches a per-CPU refill made before the pass records the
++ * block but handed out afterward.
++ */
++#define GIGABLOCK_RESIST_CYCLES	3
++
++static bool gigablock_resists(u32 record, unsigned long cycle, int movable)
++{
++	if (!movable || !record || record == GIGABLOCK_RESIST_ARMED)
++		return false;
++
++	return (record & 0xffff) == movable &&
++	       (u16)(cycle - (record >> 16)) <= GIGABLOCK_RESIST_CYCLES;
++}
++
+ /*
+  * Count under zone->lock. LRU arrivals can clear an armed record without the
+  * lock; evacuator putbacks are not arrivals. cmpxchg() keeps a racing clear,
+  * so content that arrived during migration is never recorded as resisting.
+  */
+ static int gigablock_movable_pages(struct zone *zone, unsigned long pfn,
+-				   u32 *resisted)
++				   u32 *resisted, unsigned long cycle)
+ {
+ 	int kernel_pages, movable, reserved, hugetlb;
+ 
+@@ -4011,7 +4034,8 @@ static int gigablock_movable_pages(struct zone *zone, unsigned long pfn,
+ 	__pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved,
+ 				&hugetlb);
+ 	if (resisted)
+-		cmpxchg(resisted, GIGABLOCK_RESIST_ARMED, movable - hugetlb);
++		cmpxchg(resisted, GIGABLOCK_RESIST_ARMED,
++			gigablock_resist_record(cycle, movable - hugetlb));
+ 
+ 	return movable;
+ }
+@@ -4053,8 +4077,8 @@ static void gigablock_repair_hint(struct zone *zone, unsigned long pfn,
+ /*
+  * Return movable pages to migrate, or 0 to skip the block. A block still
+  * holding the count its last pass left is skipped until a content or type
+- * change clears the record. LRU arrivals clear it without zone->lock; a
+- * clear racing this check shows on the next pass.
++ * change clears the record, or the record expires. LRU arrivals clear it
++ * without zone->lock; a clear racing this check shows on the next pass.
+  */
+ static int gigablock_pages_to_evacuate(struct zone *zone, struct gigablock *gb,
+ 				       unsigned int block, unsigned long pfn,
+@@ -4065,8 +4089,9 @@ static int gigablock_pages_to_evacuate(struct zone *zone, struct gigablock *gb,
+ 
+ 	scoped_guard(spinlock_irqsave, &zone->lock) {
+ 		pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved);
+-		resists = movable && gb->resisted &&
+-			  READ_ONCE(gb->resisted[block]) == movable;
++		resists = gb->resisted &&
++			  gigablock_resists(READ_ONCE(gb->resisted[block]),
++					    ev->cycle, movable);
+ 	}
+ 
+ 	if (resists) {
+@@ -4152,7 +4177,8 @@ static void gigablock_evacuate_block(struct zone *zone, struct gigablock *gb,
+ 	gigablock_evac_migrate(zone, pfn, &pass, ev);
+ 
+ 	/* An aborted pass proves nothing; leave the slot armed. */
+-	after = gigablock_movable_pages(zone, pfn, pass.err ? NULL : record);
++	after = gigablock_movable_pages(zone, pfn, pass.err ? NULL : record,
++					ev->cycle);
+ 	ev->left += after;
+ 	if (after)
+ 		gigablock_count_stuck(pfn, &pass, ev);
+-- 
+2.43.0
+

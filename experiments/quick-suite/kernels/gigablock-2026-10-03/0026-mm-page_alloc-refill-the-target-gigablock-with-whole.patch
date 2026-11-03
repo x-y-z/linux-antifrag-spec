@@ -1,0 +1,163 @@
+From a434d242cb35fa14a258630fdaf0d56daa8969f5 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:11:13 -0700
+Subject: [PATCH 26/36] mm/page_alloc: refill the target gigablock with whole
+ blocks
+
+The seed fills a gigablock on the claim that mixes it, and nothing refills
+it after that. __rmqueue_smallest() scans upward only, so once the target's
+free pages are all smaller than the request, a claim happens even though
+the gigablock still holds entirely free blocks.
+
+The claim census identifies that case as gigablock_claim_smaller_only. On
+such a claim, move the target's entirely free blocks to the non-movable
+free lists, where later allocations up to pageblock order find them without
+searching. Refill on one in GIGABLOCK_REFILL_INTERVAL of them, so the walk
+over the target's blocks does not run on every such claim.
+
+gigablock_refill counts refills that had room to move blocks, not blocks
+moved; gigablock_claim_ahead_blocks counts the pageblocks moved. A refill
+that finds no room under the seed limit counts as
+gigablock_claim_ahead_wmark and waits for the next interval.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h        |  2 ++
+ include/linux/vm_event_item.h |  7 +++---
+ mm/page_alloc.c               | 43 ++++++++++++++++++++++++++++++++---
+ mm/vmstat.c                   |  1 +
+ 4 files changed, 47 insertions(+), 6 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index a335e8ad2982..30e30cb4a0f5 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1138,6 +1138,8 @@ struct zone {
+ 	 * non-movable pageblocks instead of spreading them across the zone.
+ 	 */
+ 	unsigned long		gigablock_target;
++	/* Qualifying claims since the last target refill attempt. */
++	unsigned int		claims_since_refill;
+ 	/* Gigablocks with a non-movable pageblock, including free blocks. */
+ 	unsigned long		nr_mixed_gigablocks;
+ 	/* Queued claim requests that found no block or left movable pages. */
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index a4c2856712d2..1c2b2d735e6d 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -56,12 +56,13 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_PARTIAL_SCAN,	/* gigablocks partly scanned, no candidate */
+ 		GIGABLOCK_TARGET_TRIED,	/* target checks */
+ 		GIGABLOCK_TARGET_SERVED,	/* target scans that found a block */
+-		GIGABLOCK_CLAIM_AHEAD_BLOCKS,	/* blocks added by seeding */
+-		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed: no headroom */
+-		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed limit reduced */
++		GIGABLOCK_CLAIM_AHEAD_BLOCKS,	/* blocks added to seed or refill target */
++		GIGABLOCK_CLAIM_AHEAD_WMARK,	/* seed/refill: no headroom */
++		GIGABLOCK_CLAIM_AHEAD_CLAMPED,	/* seed/refill limit reduced */
+ 		GIGABLOCK_CLAIM_SMALLER_ONLY,	/* claims with only smaller blocks free */
+ 		GIGABLOCK_CLAIM_NOTHING_FREE,	/* claims without smaller non-movable free blocks */
+ 		GIGABLOCK_CLAIM_SCAN_LIMIT,	/* gigablocks stopped at scan limit */
++		GIGABLOCK_REFILL,	/* target refills that ran */
+ 		GIGABLOCK_TARGET_MOVED,	/* full targets given up */
+ 		GIGABLOCK_NO_MOVABLE_BLOCKS,	/* gigablocks with no movable block */
+ 		GIGABLOCK_EVAC_REQUEST,	/* requests queued for evacuation */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 9c5371f5868c..2d273520039e 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3358,7 +3358,7 @@ static unsigned long claim_ahead_take_run(struct zone *zone, struct page *head,
+ }
+ 
+ /*
+- * Bound the seed by both free-page limits from one snapshot. Buddy runs may
++ * Bound seed/refill by both free-page limits from one snapshot. Buddy runs may
+  * cross the block limit.
+  */
+ static unsigned long claim_ahead_limit(struct zone *zone)
+@@ -3414,10 +3414,10 @@ static unsigned int claim_ahead_from_gigablock(struct zone *zone,
+ }
+ 
+ /*
+- * Seed with entirely free movable blocks. Occupied blocks would
++ * Seed or refill with entirely free movable blocks. Occupied blocks would
+  * strand pages for evacuation.
+  *
+- * Called under zone->lock on the claim that first mixes a gigablock,
++ * Called under zone->lock on a first mix or a periodic refill,
+  * not on every allocation.
+  */
+ static void gigablock_claim_ahead_blocks(struct zone *zone, unsigned long pfn,
+@@ -3464,6 +3464,38 @@ static bool gigablock_can_serve_claim(struct zone *zone, unsigned long idx)
+ 	return true;
+ }
+ 
++/* Refill periodically; scanning on every claim would hold zone->lock. */
++#define GIGABLOCK_REFILL_INTERVAL	64
++
++/*
++ * __rmqueue_smallest() scans upward, so smaller blocks cannot satisfy this
++ * request. Refill the target with whole blocks for later requests.
++ *
++ * Called with zone->lock held.
++ */
++static void gigablock_refill_target(struct zone *zone, int start_type)
++{
++	unsigned long idx = zone->gigablock_target;
++
++	if (idx >= zone->nr_gigablocks)
++		return;
++
++	if (++zone->claims_since_refill < GIGABLOCK_REFILL_INTERVAL)
++		return;
++
++	/* Reset for this attempt, even if it converts no blocks. */
++	zone->claims_since_refill = 0;
++
++	if (!claim_ahead_limit(zone)) {
++		count_vm_event(GIGABLOCK_CLAIM_AHEAD_WMARK);
++		return;
++	}
++
++	count_vm_event(GIGABLOCK_REFILL);
++	gigablock_claim_ahead_blocks(zone, gigablock_start_pfn(zone, idx),
++				     start_type);
++}
++
+ static bool gigablock_try(struct zone *zone, unsigned long idx, int order,
+ 		       struct claim_scan *scan)
+ {
+@@ -4262,6 +4294,9 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+ 		if (page) {
++			bool crossing = fallback_mt == MIGRATE_MOVABLE &&
++					!is_migrate_movable(start_migratetype);
++
+ 			census_claim_reason(start_migratetype, fallback_mt,
+ 					    smaller_only);
+ 			/* Seed only on first mix; later claims can use converted blocks. */
+@@ -4269,6 +4304,8 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 				gigablock_claim_ahead_blocks(zone,
+ 						   page_to_pfn(claimed_page),
+ 						   start_migratetype);
++			else if (crossing && smaller_only)
++				gigablock_refill_target(zone, start_migratetype);
+ 			trace_mm_page_alloc_extfrag(page, order, current_order,
+ 						    start_migratetype, fallback_mt);
+ 			return page;
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 9049e743bd58..3b098b4557d6 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1380,6 +1380,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_SMALLER_ONLY)]		= "gigablock_claim_smaller_only",
+ 	[I(GIGABLOCK_CLAIM_NOTHING_FREE)]		= "gigablock_claim_nothing_free",
+ 	[I(GIGABLOCK_CLAIM_SCAN_LIMIT)]		= "gigablock_claim_scan_limit",
++	[I(GIGABLOCK_REFILL)]			= "gigablock_refill",
+ 	[I(GIGABLOCK_TARGET_MOVED)]			= "gigablock_target_moved",
+ 	[I(GIGABLOCK_NO_MOVABLE_BLOCKS)]		= "gigablock_no_movable_blocks",
+ 	[I(GIGABLOCK_EVAC_REQUEST)]		= "gigablock_evac_request",
+-- 
+2.43.0
+

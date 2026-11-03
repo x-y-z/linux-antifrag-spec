@@ -67,6 +67,7 @@ for name, t, cpu, kv in ev:
         vmemmap = kv['page'] - kv['pfn'] * 64; break
 def page2pfn(p):
     return (p - vmemmap) // 64 if (vmemmap is not None and p) else None
+if vmemmap is None and opts.get('vmemmap'): vmemmap = int(opts['vmemmap'], 0)   # from an earlier pass of this boot (probe_1g.sh): the base is fixed without KASLR
 
 # ---- replay.  One hugetlb attempt = acfp_e ... acfp_r.  Inside it the candidates are scanned in order; a piu_r hit
 # (ret != 0) in a candidate without an open try is the pfn_range_valid_contig refusal of a new try; acfr_e opens a try

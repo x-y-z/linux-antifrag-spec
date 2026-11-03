@@ -1,0 +1,237 @@
+From 66e0b695134898267853d5d0d52fff88923f168d Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:37:26 -0700
+Subject: [PATCH 04/36] mm/page_alloc: mark non-movable pageblocks that hold
+ movable pages
+
+Movable pages end up in non-movable pageblocks when a movable allocation
+falls back to a non-movable free list, or when a block still holding
+movable pages is claimed for a non-movable allocation. Finding them by
+block type alone means scanning all 512 pages of every non-movable block.
+
+Set PB_migrate_mixed where that happens: in try_to_claim_block(), in
+__rmqueue_steal(), in the two allocations from the high-order atomic
+reserve, and in reserve_highatomic_pageblock(), which converts a movable
+block without looking at what it holds. Clear it when the block is
+converted to movable or becomes entirely free.
+
+Allocation and free paths in an untracked zone, which includes every zone
+under gigablocks=off, leave the bit alone and do no extra bitmap work.
+
+Without CONFIG_MEMORY_ISOLATION the new bit takes NR_PAGEBLOCK_BITS from 4
+to 8.
+
+The bit is a hint. It stays set on a block whose movable pages have since
+been freed, costing a wasted scan, and it misses pages that become movable
+later: a GFP_USER allocation lands on a non-movable free list, then joins
+the LRU as page cache.
+
+Reading 2 GB through a block device on a 12 GB guest left the bit clear on
+1011 of the 1040 blocks claimed during that read, so a scan that must find
+every movable page still has to check unmarked blocks.
+
+Assisted-by: LLM
+---
+ include/linux/pageblock-flags.h |   1 +
+ mm/page_alloc.c                 | 105 +++++++++++++++++++++++++++++---
+ 2 files changed, 99 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/pageblock-flags.h b/include/linux/pageblock-flags.h
+index 9a6c3ea17684..1f0f4fb09ecc 100644
+--- a/include/linux/pageblock-flags.h
++++ b/include/linux/pageblock-flags.h
+@@ -27,6 +27,7 @@ enum pageblock_bits {
+ 	 */
+ 	PB_migrate_isolate, /* If set the block is isolated */
+ #endif
++	PB_migrate_mixed,	/* Non-movable block may hold movable pages */
+ 	/*
+ 	 * Assume the bits will always align on a word. If this assumption
+ 	 * changes then get/set pageblock needs updating.
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index fa6628ec3649..304b81a031c1 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -363,11 +363,7 @@ get_pfnblock_bitmap_bitidx(const struct page *page, unsigned long pfn,
+ 	unsigned long *bitmap;
+ 	unsigned long word_bitidx;
+ 
+-#ifdef CONFIG_MEMORY_ISOLATION
+ 	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 8);
+-#else
+-	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 4);
+-#endif
+ 	BUILD_BUG_ON(__MIGRATE_TYPE_END > PAGEBLOCK_MIGRATETYPE_MASK);
+ 	VM_BUG_ON_PAGE(!zone_spans_pfn(page_zone(page), pfn), page);
+ 
+@@ -591,6 +587,13 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	if (was_nonmovable == is_kernel)
+ 		return;
+ 
++	/*
++	 * Clear the mixed marker on conversion to movable. Otherwise it can remain
++	 * set until the whole block is freed, which may not happen while in use.
++	 */
++	if (!is_kernel)
++		clear_pfnblock_bit(page, pfn, PB_migrate_mixed);
++
+ 	gb = gigablock_for_type_change(zone, pfn);
+ 	if (!gb)
+ 		return;
+@@ -601,6 +604,59 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 		gb->nr_nonmovable_blocks--;
+ }
+ 
++/*
++ * PB_migrate_mixed marks non-movable blocks that may still hold movable pages.
++ * Allocator spills and whole-block claims set it. A set bit may be stale; a
++ * clear bit may still hide movable pages.
++ *
++ * Pass the caller's type explicitly: isolated blocks report MIGRATE_ISOLATE,
++ * not the type used for gigablock accounting.
++ *
++ * Called with zone->lock held.
++ */
++static void set_pageblock_mixed(struct page *page, unsigned int order,
++				int migratetype)
++{
++	unsigned long pfn = page_to_pfn(page);
++	unsigned long end = pfn + (1UL << order);
++	struct zone *zone = page_zone(page);
++
++	/* Nothing reads the marker in an untracked zone. */
++	if (!zone_gigablocks_enabled(zone))
++		return;
++
++	/* Movable pages in a movable block need no mixed marker. */
++	if (is_migrate_movable(migratetype))
++		return;
++
++	/* The bit is per pageblock; step by blocks for a larger allocation. */
++	for (; pfn < end; pfn += pageblock_nr_pages) {
++		struct page *block = pfn_to_page(pfn);
++
++		if (get_pfnblock_bit(block, pfn, PB_migrate_mixed))
++			continue;
++
++		set_pfnblock_bit(block, pfn, PB_migrate_mixed);
++	}
++}
++
++static void clear_pageblock_mixed(struct page *page, unsigned int order)
++{
++	unsigned long pfn = page_to_pfn(page);
++	unsigned long end = pfn + (1UL << order);
++	struct zone *zone = page_zone(page);
++
++	/* An untracked zone never sets the marker. */
++	if (!zone_gigablocks_enabled(zone))
++		return;
++
++	for (; pfn < end; pfn += pageblock_nr_pages) {
++		struct page *block = pfn_to_page(pfn);
++
++		clear_pfnblock_bit(block, pfn, PB_migrate_mixed);
++	}
++}
++
+ /**
+  * set_pageblock_migratetype - Set the migratetype of a pageblock
+  * @page: The page within the block of interest
+@@ -894,8 +950,11 @@ static inline void __add_to_free_list(struct page *page, struct zone *zone,
+ 		list_add(&page->buddy_list, &area->free_list[migratetype]);
+ 	area->nr_free++;
+ 
+-	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
++	if (order >= pageblock_order && !is_migrate_isolate(migratetype)) {
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, nr_pages);
++		/* Whole blocks are free: whatever was movable in them is gone. */
++		clear_pageblock_mixed(page, order);
++	}
+ }
+ 
+ /*
+@@ -2449,6 +2508,12 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 			page_group_by_mobility_disabled) {
+ 		__move_freepages_block(zone, start_pfn, block_type, start_type);
+ 		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
++		/*
++		 * The claim leaves these movable pages in a non-movable block.
++		 */
++		if (movable_pages)
++			set_pageblock_mixed(pfn_to_page(start_pfn),
++						  pageblock_order, start_type);
+ 		return __rmqueue_smallest(zone, order, start_type);
+ 	}
+ 
+@@ -2537,6 +2602,8 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 
+ 		page = get_page_from_free_area(area, fallback_mt);
+ 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
++		if (is_migrate_movable(start_migratetype))
++			set_pageblock_mixed(page, order, fallback_mt);
+ 		trace_mm_page_alloc_extfrag(page, order, current_order,
+ 					    start_migratetype, fallback_mt);
+ 		return page;
+@@ -3311,6 +3378,21 @@ static inline void zone_statistics(struct zone *preferred_zone, struct zone *z,
+ #endif
+ }
+ 
++/*
++ * The high-order atomic reserve is non-movable, so a movable allocation can
++ * receive pages from it without consulting a fallback list.
++ */
++static struct page *rmqueue_highatomic(struct zone *zone, unsigned int order,
++				       int migratetype)
++{
++	struct page *page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC);
++
++	if (page && is_migrate_movable(migratetype))
++		set_pageblock_mixed(page, order, MIGRATE_HIGHATOMIC);
++
++	return page;
++}
++
+ static __always_inline
+ struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+ 			   unsigned int order, unsigned int alloc_flags,
+@@ -3328,7 +3410,7 @@ struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+ 			spin_lock_irqsave(&zone->lock, flags);
+ 		}
+ 		if (alloc_flags & ALLOC_HIGHATOMIC)
+-			page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC);
++			page = rmqueue_highatomic(zone, order, migratetype);
+ 		if (!page) {
+ 			enum rmqueue_mode rmqm = RMQUEUE_NORMAL;
+ 
+@@ -3341,7 +3423,7 @@ struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+ 			 * high-order atomic allocation in the future.
+ 			 */
+ 			if (!page && (alloc_flags & (ALLOC_OOM|ALLOC_NON_BLOCK)))
+-				page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC);
++				page = rmqueue_highatomic(zone, order, migratetype);
+ 
+ 			if (!page) {
+ 				spin_unlock_irqrestore(&zone->lock, flags);
+@@ -3572,9 +3654,18 @@ static void reserve_highatomic_pageblock(struct page *page, int order,
+ 		if (move_freepages_block(zone, page, mt, MIGRATE_HIGHATOMIC) == -1)
+ 			return;
+ 		zone->nr_reserved_highatomic += pageblock_nr_pages;
++		/*
++		 * Reserving does not look at what the rest of the block holds,
++		 * so a movable block may bring movable pages along with it.
++		 */
++		if (is_migrate_movable(mt))
++			set_pageblock_mixed(page, pageblock_order,
++						  MIGRATE_HIGHATOMIC);
+ 	} else {
+ 		change_pageblock_range(page, order, MIGRATE_HIGHATOMIC);
+ 		zone->nr_reserved_highatomic += 1 << order;
++		if (is_migrate_movable(mt))
++			set_pageblock_mixed(page, order, MIGRATE_HIGHATOMIC);
+ 	}
+ }
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,126 @@
+From 5e72ce72db4cb6455a90c4d784181ef6444db3ae Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:15:06 -0700
+Subject: [PATCH 33/36] mm/page_alloc: track pageblocks with non-movable pages
+ seen by scans
+
+nr_nonmovable_blocks counts pageblock types, not blocks whose pages are in
+use. An entirely free non-movable block weighs the same in it as one
+holding a slab page, and only the second keeps a gigantic page out of its
+gigablock. A run of the 1 GB endpoint harness in which that count swung
+36x delivered the same number of gigantic pages.
+
+Counting in-use pages live would need an event when a block's last
+non-movable page is freed, and there is no cheap place for one. The
+evacuation scan already reads a non-movable block's pages under zone->lock
+and can record what it saw instead.
+
+pageblock_record_nonmovable() sets PB_has_nonmovable and updates
+nr_nonmovable_blocks_seen when that scan finds non-movable pages in use,
+and clears both when it finds none. The whole-block free clears the bit
+alongside PB_migrate_mixed, so a freed block does not keep a stale
+positive.
+
+The count is a last-observed snapshot: it misses blocks no scan has read,
+movable blocks holding non-movable pages among them, and keeps stale
+positives until another scan or a whole-block free.
+
+Placement still reads nr_nonmovable_blocks. The next patch prints the
+snapshot beside that type count, in gigablock_show() for
+extfrag/gigablocks: the type count alone does not show which gigablocks
+hold pages in use.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h          |  6 ++++++
+ include/linux/pageblock-flags.h |  1 +
+ mm/page_alloc.c                 | 30 ++++++++++++++++++++++++++++++
+ 3 files changed, 37 insertions(+)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 46e145e227ba..8a0b38906a92 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -982,6 +982,12 @@ enum zone_type {
+  */
+ struct gigablock {
+ 	unsigned int		nr_nonmovable_blocks;
++	/*
++	 * Blocks whose last scan found non-movable pages, regardless of type.
++	 * Unscanned blocks are absent; stale positives persist until a rescan
++	 * or free.
++	 */
++	unsigned int		nr_nonmovable_blocks_seen;
+ 	unsigned int		total_blocks;	/* clipped to the zone */
+ 	unsigned int		scan_block;	/* where the last claim looked */
+ 	unsigned int		scan_missed;	/* blocks checked since a find */
+diff --git a/include/linux/pageblock-flags.h b/include/linux/pageblock-flags.h
+index 1f0f4fb09ecc..456f2551de7d 100644
+--- a/include/linux/pageblock-flags.h
++++ b/include/linux/pageblock-flags.h
+@@ -28,6 +28,7 @@ enum pageblock_bits {
+ 	PB_migrate_isolate, /* If set the block is isolated */
+ #endif
+ 	PB_migrate_mixed,	/* Non-movable block may hold movable pages */
++	PB_has_nonmovable,	/* last scan found non-movable pages */
+ 	/*
+ 	 * Assume the bits will always align on a word. If this assumption
+ 	 * changes then get/set pageblock needs updating.
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 618aa2443991..bfb7f81d96d0 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -873,6 +873,33 @@ static void set_pageblock_mixed(struct page *page, unsigned int order,
+ 	}
+ }
+ 
++/*
++ * Only content scans set this bit; allocator hooks cannot see every way a
++ * block acquires non-movable content. Unscanned blocks are absent, and stale
++ * positives remain until another scan or a whole-block free.
++ *
++ * Called with zone->lock held.
++ */
++static void pageblock_record_nonmovable(struct zone *zone, struct page *page,
++				     unsigned long pfn, bool has_content)
++{
++	struct gigablock *gb = pfn_to_gigablock(zone, pfn);
++	bool was_set = get_pfnblock_bit(page, pfn, PB_has_nonmovable);
++
++	if (was_set == has_content)
++		return;
++
++	if (has_content) {
++		set_pfnblock_bit(page, pfn, PB_has_nonmovable);
++		if (gb)
++			gb->nr_nonmovable_blocks_seen++;
++	} else {
++		clear_pfnblock_bit(page, pfn, PB_has_nonmovable);
++		if (gb && gb->nr_nonmovable_blocks_seen)
++			gb->nr_nonmovable_blocks_seen--;
++	}
++}
++
+ static void clear_pageblock_mixed(struct page *page, unsigned int order)
+ {
+ 	unsigned long pfn = page_to_pfn(page);
+@@ -887,6 +914,7 @@ static void clear_pageblock_mixed(struct page *page, unsigned int order)
+ 		struct page *block = pfn_to_page(pfn);
+ 
+ 		/* A block freed whole holds nothing; drop its scan results. */
++		pageblock_record_nonmovable(zone, block, pfn, false);
+ 		gigablock_forget_resisted(zone, pfn);
+ 		clear_pfnblock_bit(block, pfn, PB_migrate_mixed);
+ 	}
+@@ -4265,6 +4293,8 @@ static int gigablock_pages_to_evacuate(struct zone *zone, struct gigablock *gb,
+ 
+ 	scoped_guard(spinlock_irqsave, &zone->lock) {
+ 		pageblock_count_inuse(pfn, &kernel_pages, &movable, &reserved);
++		pageblock_record_nonmovable(zone, pfn_to_page(pfn), pfn,
++					    kernel_pages > 0);
+ 		resists = gb->resisted &&
+ 			  gigablock_resists(READ_ONCE(gb->resisted[block]),
+ 					    ev->cycle, movable);
+-- 
+2.43.0
+

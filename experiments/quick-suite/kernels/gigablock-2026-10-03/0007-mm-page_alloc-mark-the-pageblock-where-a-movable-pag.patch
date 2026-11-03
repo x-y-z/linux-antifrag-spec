@@ -1,0 +1,182 @@
+From 5b2b7fa35fbb27e35e58d31049defe28c74eac59 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 08:41:09 -0700
+Subject: [PATCH 07/36] mm/page_alloc: mark the pageblock where a movable page
+ lands
+
+folio_add_lru() counts movable pages landing in non-movable blocks, and
+most land in blocks nothing marked. On a 251 GB host reading its block
+device, 51476 pages arrived with PB_migrate_mixed clear against 18033 set;
+on a movable-dominant workload with a slow trickle of non-movable
+allocations, 23529 against 0.
+
+Set the bit there. folio_add_lru() runs without zone->lock, while a
+conversion to movable under the lock clears the bit; an arrival that read
+the old type could then set the bit on a movable block, where nothing
+clears it until the whole block is freed.
+
+The type and the mixed bit share one bitmap word. Set the bit with a
+cmpxchg that rechecks the type in that word, and have
+set_pageblock_migratetype() clear the bit in the update that stores a
+movable type. Whichever lands second sees the other: the conversion clears
+a bit the arrival set, or the arrival finds the block movable and leaves
+it.
+
+A stale mark costs one wasted scan; a missed mark leaves the block to be
+found by reading its pages.
+
+An isolated movable block stays unmarked: alloc_contig_range() puts back
+into it the folios that failed migration, and a mark would outlive the
+isolation.
+
+The counters change meaning: gigablock_movable_added_unmarked now counts
+pages whose arrival found the bit clear and set it,
+gigablock_movable_added_marked those that found it set. The arrival that
+sets it need not be the block's first movable page; earlier ones may have
+come by a path that does not mark.
+
+A folio spanning pageblocks marks only the block holding its head, the
+block it is counted against. Pages added by mlock_new_folio() and pages
+that become movable through movable_ops without joining the LRU are not
+marked.
+
+Assisted-by: LLM
+---
+ mm/page_alloc.c | 70 +++++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 53 insertions(+), 17 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c22a3e6070a8..3d9faab04528 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -481,6 +481,41 @@ static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
+ 	} while (!try_cmpxchg(bitmap_word, &word, (word & ~mask) | flags));
+ }
+ 
++enum pb_mark {
++	PB_MARK_MOVABLE,	/* the block is movable; nothing set */
++	PB_MARK_NEW,		/* this call set the bit */
++	PB_MARK_OLD,		/* the bit was already set */
++};
++
++/*
++ * Set PB_migrate_mixed without zone->lock, but only while the block's type
++ * is non-movable. Testing the type in the same cmpxchg that sets the bit
++ * orders this against set_pageblock_migratetype(), which clears the bit in
++ * the update that makes a block movable.
++ */
++static enum pb_mark pageblock_mark_mixed(const struct page *page,
++					 unsigned long pfn)
++{
++	unsigned long *bitmap_word;
++	unsigned long bitidx;
++	unsigned long word;
++	unsigned long bit;
++
++	get_pfnblock_bitmap_bitidx(page, pfn, &bitmap_word, &bitidx);
++	bit = BIT(bitidx + PB_migrate_mixed);
++
++	word = READ_ONCE(*bitmap_word);
++	do {
++		if (is_migrate_movable((word >> bitidx) &
++				       PAGEBLOCK_MIGRATETYPE_MASK))
++			return PB_MARK_MOVABLE;
++		if (word & bit)
++			return PB_MARK_OLD;
++	} while (!try_cmpxchg(bitmap_word, &word, word | bit));
++
++	return PB_MARK_NEW;
++}
++
+ /**
+  * set_pfnblock_bit - Set a standalone bit of a pageblock
+  * @page: The page within the block of interest
+@@ -594,13 +629,6 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 	if (was_nonmovable == is_kernel)
+ 		return;
+ 
+-	/*
+-	 * Clear the mixed marker on conversion to movable. Otherwise it can remain
+-	 * set until the whole block is freed, which may not happen while in use.
+-	 */
+-	if (!is_kernel)
+-		clear_pfnblock_bit(page, pfn, PB_migrate_mixed);
+-
+ 	gb = gigablock_for_type_change(zone, pfn);
+ 	if (!gb)
+ 		return;
+@@ -613,8 +641,8 @@ static void gigablock_account_type_change(struct page *page, int old_mt,
+ 
+ /*
+  * PB_migrate_mixed marks non-movable blocks that may still hold movable pages.
+- * Allocator spills and whole-block claims set it. A set bit may be stale; a
+- * clear bit may still hide movable pages.
++ * Allocator spills, whole-block claims and LRU additions set it. A set bit
++ * may be stale; a clear bit may still hide movable pages.
+  *
+  * Pass the caller's type explicitly: isolated blocks report MIGRATE_ISOLATE,
+  * not the type used for gigablock accounting.
+@@ -678,11 +706,12 @@ static void count_highatomic_free_to_movable(int migratetype,
+ 
+ /*
+  * A non-movable allocation can later become page cache and join the LRU.
+- * Allocator hooks cannot see that arrival, so count LRU pages by whether
+- * PB_migrate_mixed was already set.
++ * Allocator hooks cannot see that arrival, so mark the block here, without
++ * zone->lock. pageblock_mark_mixed() reports whether this arrival set the
++ * bit.
+  *
+- * Called without zone->lock; a concurrent type conversion can misattribute the
+- * arrival. Movable blocks need no mixed accounting.
++ * A stale bit costs a scan; a missing one leaves the block to whatever reads
++ * its pages.
+  */
+ void __count_movable_added(const struct folio *folio)
+ {
+@@ -690,15 +719,17 @@ void __count_movable_added(const struct folio *folio)
+ 	struct zone *zone = page_zone(page);
+ 	unsigned long pfn = page_to_pfn(page);
+ 	unsigned long nr_pages = folio_nr_pages(folio);
++	enum pb_mark mark;
+ 
+ 	if (!zone_gigablocks_enabled(zone))
+ 		return;
+ 
+ 	/* An isolated movable block is still movable. */
+-	if (is_migrate_movable(pageblock_base_migratetype(page)))
++	mark = pageblock_mark_mixed(page, pfn);
++	if (mark == PB_MARK_MOVABLE)
+ 		return;
+ 
+-	if (get_pfnblock_bit(page, pfn, PB_migrate_mixed))
++	if (mark == PB_MARK_OLD)
+ 		count_vm_events(GIGABLOCK_MOVABLE_ADDED_MARKED, nr_pages);
+ 	else
+ 		count_vm_events(GIGABLOCK_MOVABLE_ADDED_UNMARKED, nr_pages);
+@@ -712,6 +743,8 @@ void __count_movable_added(const struct folio *folio)
+ static void set_pageblock_migratetype(struct page *page,
+ 				      enum migratetype migratetype)
+ {
++	unsigned long mask = PAGEBLOCK_MIGRATETYPE_MASK | PAGEBLOCK_ISO_MASK;
++
+ 	if (unlikely(page_group_by_mobility_disabled &&
+ 		     migratetype < MIGRATE_PCPTYPES))
+ 		migratetype = MIGRATE_UNMOVABLE;
+@@ -729,9 +762,12 @@ static void set_pageblock_migratetype(struct page *page,
+ 	gigablock_account_type_change(page, pageblock_base_migratetype(page),
+ 				      migratetype);
+ 
++	/* A movable block has no use for the mixed-content hint. */
++	if (is_migrate_movable(migratetype))
++		mask |= BIT(PB_migrate_mixed);
++
+ 	__set_pfnblock_flags_mask(page, page_to_pfn(page),
+-				  (unsigned long)migratetype,
+-				  PAGEBLOCK_MIGRATETYPE_MASK | PAGEBLOCK_ISO_MASK);
++				  (unsigned long)migratetype, mask);
+ }
+ 
+ void __meminit init_pageblock_migratetype(struct page *page,
+-- 
+2.43.0
+

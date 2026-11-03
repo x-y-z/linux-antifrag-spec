@@ -1,0 +1,93 @@
+From 5cd6c4f3463e418fc61fd1f8c90b2ee05b383350 Mon Sep 17 00:00:00 2001
+From: Rik van Riel <riel@surriel.com>
+Date: Wed, 30 Sep 2026 09:07:57 -0700
+Subject: [PATCH 22/36] mm/page_alloc: ask for evacuation when a claim leaves
+ movable pages behind
+
+A non-movable allocation the non-movable free lists cannot meet claims a
+pageblock from a mixed gigablock where it can. That block is usually not
+wholly free: its free pages serve the allocation, its movable pages stay,
+and PB_migrate_mixed records what is left behind.
+
+gigablock_request_evacuate() is called only when the scan finds no block,
+so evacuation is requested when a claim fails and never when one succeeds.
+Request it in gigablock_claim_block() too, where PB_migrate_mixed is set
+and on the same condition. A block claimed by the size-ordered fallback in
+try_to_claim_block() does not ask.
+
+The cost is more migration: each such claim adds a credit, and a pass can
+drain movable pages from blocks it does not empty, which keep
+PB_migrate_mixed.
+
+The request names a zone, not a block, so the pass takes PB_migrate_mixed
+blocks from where the last pass stopped, wherever they sit. Recording the
+pfn of the claimed block would change which block is emptied, not how
+many, so it is not worth the state.
+
+Assisted-by: LLM
+---
+ include/linux/mmzone.h | 2 +-
+ mm/compaction.c        | 8 ++++----
+ mm/page_alloc.c        | 6 ++++--
+ 3 files changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 91094edc2aae..b3675bdd48ac 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1129,7 +1129,7 @@ struct zone {
+ 	unsigned long		gigablock_scan;
+ 	/* Gigablocks with a non-movable pageblock, including free blocks. */
+ 	unsigned long		nr_mixed_gigablocks;
+-	/* Queued claim requests that found no block. */
++	/* Queued claim requests that found no block or left movable pages. */
+ 	atomic_t		gigablock_evac_credits;
+ 	/* Gigablocks evacuation visited; the next is cursor % nr_gigablocks. */
+ 	unsigned long		gigablock_evac_cursor;
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 4908271cd17b..bb154f3e8786 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -3090,10 +3090,10 @@ static void gigablock_add_credits(struct zone *zone, unsigned int nr)
+ }
+ 
+ /*
+- * A bounded claim scan found no candidate among gigablocks with non-movable
+- * pageblocks. Queue evacuation, but leave unmixed gigablocks available to the
+- * size-ordered fallback; these counts are a placement hint, not gigantic-page
+- * eligibility.
++ * Queue evacuation when a claim leaves movable pages or its bounded scan finds
++ * no candidate among counted gigablocks. These counts guide placement, not
++ * gigantic-page eligibility; the size-ordered fallback can still use an
++ * unmixed gigablock.
+  *
+  * Called with zone->lock held and interrupts off, so the wake is left to
+  * gigablock_wake_evacuate().
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3c5ff48902e0..1b0a8b619c7b 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3183,7 +3183,7 @@ static struct page *gigablock_claim_run(struct zone *zone, struct page *block,
+ }
+ 
+ /*
+- * Any movable pages remain in the claimed block and must stay discoverable.
++ * Mark movable pages left in the claimed block so evacuation can find them.
+  *
+  * Called with zone->lock held.
+  */
+@@ -3209,8 +3209,10 @@ static struct page *gigablock_claim_block(struct zone *zone,
+ 	set_pageblock_migratetype(block, migratetype);
+ 
+ 	/* An entirely free block needs no mark; a missed mark hides movable pages. */
+-	if (scan->free_pages < pageblock_nr_pages)
++	if (scan->free_pages < pageblock_nr_pages) {
+ 		set_pageblock_mixed(block, pageblock_order, migratetype);
++		gigablock_request_evacuate(zone);
++	}
+ 
+ 	return __rmqueue_smallest(zone, order, migratetype);
+ }
+-- 
+2.43.0
+

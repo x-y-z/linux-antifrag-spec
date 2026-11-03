@@ -1,0 +1,125 @@
+### n=2 t=342 up=345.36
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1      137    24675 |        6      3 {'Reclaimable': 3} (0)
+     2      149    15159 |       54     13 {'Unmovable': 11, 'Reclaimable': 2} (0)
+     3      140    24649 |      512      1 {'CMA': 1} (0)
+     4      253    66846 |    63563    155 {'Unmovable': 144, 'Reclaimable': 11} (0)
+     5      265     8530 |     5009     40 {'Reclaimable': 19, 'Unmovable': 21} (0)
+     6      273     2504 |        0      0 {} (2)
+     7      212     2905 |      279      3 {'Unmovable': 3} (5)
+     8      372    48478 |     3122     22 {'Reclaimable': 14, 'Unmovable': 8} (50)
+regions with content taint: 8 ; with page_owner non-movable pages: 7 ; of 8
+## buddyinfo
+Node 0, zone      DMA     25     24     30     30     30     30     29     22     14    156     13 
+Node 0, zone   Normal   9354   7307   4779   2167   1378    825    438    228    156      0      0 
+## steer
+## meminfo
+MemFree:         1013380 kB
+Cached:          2682508 kB
+AnonPages:       4063608 kB
+Slab:              61332 kB
+SReclaimable:      21740 kB
+AnonHugePages:   3934208 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144   33225 ( 64)   215041        6    13872
+     2  262144   39882 ( 77)   219648     2614        0
+     3  262144   40446 ( 78)   203778     1536    16384
+     4  262144   36926 ( 72)   159623    65595        0
+     5  262144   40954 ( 79)   215158     6032        0
+     6  262144   35560 ( 69)   226425      159        0
+     7  262144   34183 ( 66)   226269     1692        0
+     8  262144   34818 ( 68)   178943     5835    42548
+## vmstat
+pgsteal_kswapd 64815788
+pgsteal_direct 5240459
+pgsteal_khugepaged 256
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 70056503
+pgscan_kswapd 65383343
+pgscan_direct 5290770
+pgscan_khugepaged 256
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 70674369
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 257
+allocstall_movable 15261
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 2741566
+compact_migrate_scanned 27710835
+compact_free_scanned 40799140
+compact_isolated 9651865
+compact_stall 28171
+compact_fail 17766
+compact_success 10405
+compact_daemon_wake 5365
+compact_daemon_migrate_scanned 6495497
+compact_daemon_free_scanned 16001039
+thp_fault_alloc 125461
+thp_fault_fallback 2465
+thp_fault_fallback_charge 0
+## kcost
+kswapd0 schedstat 13684614272 7877549440 21676 utime_stime 0 1369
+kcompactd0 schedstat 3590130496 1521719424 7617 utime_stime 0 358
+## giga vmstat
+gigablock_claim_free_block 233
+gigablock_claim_used_block 26
+gigablock_claim_from_mixed 47
+gigablock_claim_full_scan 0
+gigablock_claim_partial_scan 101
+gigablock_target_tried 86
+gigablock_target_served 12
+gigablock_claim_ahead_blocks 55
+gigablock_claim_ahead_wmark 3
+gigablock_claim_ahead_clamped 5
+gigablock_mix_fallback 4
+gigablock_mix_avoided 9
+gigablock_release_block 0
+gigablock_release_empty 0
+gigablock_release_no_candidate 0
+gigablock_claim_smaller_only 104
+gigablock_claim_nothing_free 52
+gigablock_claim_scan_limit 1
+gigablock_evac_scanned 506
+gigablock_evac_cleared 61
+gigablock_evac_migrated 2321
+gigablock_evac_epoch_arrival 3
+gigablock_evac_cycle_empty 2
+gigablock_evac_gate_open 37
+gigablock_evac_gate_epoch 7
+gigablock_evac_gate_probe 0
+gigablock_evac_gate_wmark 13
+gigablock_evac_gate_share 13
+gigablock_refill 0
+gigablock_target_moved 0
+gigablock_no_movable_blocks 0
+gigablock_evac_request 37
+gigablock_steal_skipped 2
+gigablock_movable_claim_free 76
+gigablock_movable_claim_used 0
+gigablock_convert_to_nonmovable 319
+gigablock_convert_to_movable 83
+gigablock_keep_nonmovable 0
+gigablock_movable_added_marked 2054221
+gigablock_movable_added_unmarked 98
+highatomic_free_to_movable 0
+contig_frozen_range_skipped 27
+contig_frozen_range_deferred 12
+contig_frozen_range_taken 12
+contig_frozen_range_failed 0
+## giga zoneinfo
+Node 0, zone      DMA   free_nonmovable:     8120
+Node 0, zone   Normal   free_nonmovable:     25554
+## giga gigablocks
+Node 0, zone      DMA gigablock     0 nonmovable_blocks     3 nonmovable_seen     3 of   512
+Node 0, zone      DMA gigablock     1 nonmovable_blocks    13 nonmovable_seen    13 of   512
+Node 0, zone      DMA gigablock     2 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     0 nonmovable_blocks   155 nonmovable_seen   148 of   512
+Node 0, zone   Normal gigablock     1 nonmovable_blocks    40 nonmovable_seen    33 of   512
+Node 0, zone   Normal gigablock     2 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     3 nonmovable_blocks     3 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     4 nonmovable_blocks    22 nonmovable_seen    11 of   512
