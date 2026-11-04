@@ -72,9 +72,10 @@ def env(run):
     except Exception: return ''
 
 def policy(run, sE):
+    if not (sE or {}).get('policy'): return 'fixed C (steer-wm)'   # kernel without the hook: the policy is compiled in
     m = re.search(r'^bpf_policy=(\S*)', env(run), re.M)
-    if m: return {'steer_policy.bpf.o': 'fixed (program)', 'steer_alt.bpf.o': 'alt (program)'}.get(m.group(1), 'built-in (no program)')
-    return (sE or {}).get('policy', 'fixed C (steer-wm)')
+    if m and m.group(1): return {'steer_policy.bpf.o': 'fixed (program)', 'steer_alt.bpf.o': 'alt (program)'}.get(m.group(1), m.group(1))
+    return 'built-in (no program)'
 
 def pct(hist, q):
     """value at quantile q from log2 buckets (bucket b = [2^(b-1), 2^b)), midpoint, in ns."""

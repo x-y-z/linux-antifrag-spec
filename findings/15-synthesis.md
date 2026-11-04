@@ -282,7 +282,11 @@ Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`.
    region is opened only with ≥ r free blocks, and non-movable requests may use the reserve. The hook
    can order and refuse; it cannot make the bound worse than boot + ⌈peak/r⌉.
    *(2026-11-04: built — `21-bpf-hook.md`: `struct steer_policy_ops` with four callbacks over kernel-built candidate lists, the
-   obligations enforced around the call, a program that reproduces the fixed policy and one that does not, verification and cost.)*
+   obligations enforced around the call, a program that reproduces the fixed policy and one that does not. Verified on the
+   production arm: the program's 12.0 M decisions equal the built-in's (`differs 0`), the hook kernel with and without the
+   program places every claim in the same region as the `steer-wm` kernel, the different policy stayed admissible (fresh
+   claims 0, breaches 0) while refusing 197 M times; the hook costs ~190 ns per movable pick against 48 ns built in,
+   0.007 % of the machine, churn throughput unchanged.)*
 9. **Probe follow-ups** (13 §8): a full suite run on the `probe-debug` kernel to confirm the as-is
    pass equals the drain pass at the end of a real run; `summarize.py`'s headline hugetlb column still
    reports the old metric; whether jbd2 could be asked to checkpoint a buffer whose only reference is

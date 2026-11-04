@@ -267,11 +267,137 @@ unpinned) guest — §4 has the batch numbers.
 
 ## 3. Verification
 
-*(filled in from the batches of 2026-11-04 below, §3.1–§3.3)*
+Four 3 h 20 min runs of the production arm (`agecaprsv32wmstrict`: 3 h aging churn, cap, reserve 32, watermark pass,
+strict reserve, R4), 8 GiB / 8 vCPU guests, 2026-11-04, in two batches of two because this session may run two guests at a
+time: **batch 1** (03:14–06:32, 8 guests on the host) `steerbpf…fixed/run1` (the fixed program) and the control
+`steer10…/run21` (the fixed C policy, `steer-wm` kernel, `suite_bpf.sh` without a program); **batch 2** (06:32–09:51,
+5 guests on the host) `steerbpf…/run1` (the hook kernel, no program: the built-in) and `steerbpf…alt/run1` (the alt
+program). Region agreement and the counters do not depend on the pairing; throughput is compared within a batch only (§4.2).
+`vm.steer_hook_timing=1` on the three `steerbpf` runs. Tables: `python3 -I host/bpf_table.py results <arms>` and
+`--hook`; claim traces: `host/claim_regions.py`. No warning in any `dmesg`; the only `dmesg-issues` entries are the
+storm's memcg OOM kills (6–8 per run, the same in the control).
+
+### 3.1 The fixed program, the built-in and the control agree region for region
+
+| run | policy | non-movable claims, churn | storm | rest | the one fresh claim | fresh claims forced: churn → end | breaches | nm strict refusals | index_check | label / page_owner regions, end |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `steerbpf…fixed/run1` | fixed program | 8:57 | 7:31 8:84 | 7:25 | o10, region 7, churn +10830.8 s, `stress-ng-dentr` | 0 → 1 | 0 | 0 | ok | 4 / 3 |
+| `steerbpf…/run1` | built-in (no program) | 8:59 | 7:30 8:88 | 7:19 | o10, region 7, +10826.3 s, `stress-ng-dentr` | 0 → 1 | 0 | 0 | ok | 4 / 3 |
+| `steer10…/run21` | fixed C (`steer-wm`) | 8:58 | 7:36 8:80 | 7:29 | o10, region 7, +10829.9 s, `stress-ng-dentr` | 0 → 1 | 0 | — | ok | 4 / 3 |
+| `steer10…/run1–5` (reference) | fixed C | 8:53–60 | 7:30–40 8:82–88 | 7:11–41 (run3: + 8:4) | o10, region 7, +10824–10831 s | 0 → 1 | 0 | — | ok | 4 / 3 |
+
+`r:n` = *n* claims of non-movable pageblocks in region *r*. The three runs place every claim in the same region at
+every phase: the churn's claims all go to region 8 (the boot-tainted region with the most taint, rule 3's choice), the
+slab storm's first order-10 request finds no tainted buddy at any order and opens region 7 with its reserve intact (the
+single fresh claim, `fresh_reserve_ok 1`, `claim_fresh_forced` 0 → 1), and from then on the storm and the rest split
+between 7 and 8. What differs is **timing only**: the counts (57 / 59 / 58 churn claims; 41–73 region-7 claims over the
+seven runs) follow when the per-cpu lists drain against the churn's schedule, and the fresh claim's moment moves within
++10824…+10831 s of the churn start — it is the first order-10 allocation of the dentry stressor in six of seven runs
+(`bash` in `run5`). The two `steerbpf` runs also agree with the control on `claim_fresh 1`, `mov_breach 0`,
+`nm_refused_strict 0`, `walk_miss 0` / `mov_walk_miss 0`, `index_check ok … bad_slots 0` in both zones at every
+snapshot, and 3 / 2 → 4 / 3 tainted regions (label / page_owner) after the churn → end. `claim_deferred` (6 / 16 / —) is
+the new gate's deferral count, a handful of upward moves in the fallback loop with no visible effect on placement.
+
+The stronger evidence is inside the hook kernel: with a program attached `steer_policy_run()` also computes the
+built-in's answer for every call and counts the calls on which they differ. For the fixed program over the whole run:
+
+| callback | calls | program calls | refused | bad returns | **differs** |
+|---|---|---|---|---|---|
+| `pick_tainted` | 270 | 196 | 0 | 0 | **0** |
+| `pick_clean` | 1 | 1 | 0 | 0 | **0** |
+| `pick_movable` | 11 956 742 | 11 956 741 | 0 | 0 | **0** |
+| `pick_compact` | 21 115 | 21 115 | 0 | 0 | **0** |
+
+(`program calls` < `calls` are the calls before the loader attached the program at uptime 3.2 s: the boot's 74
+non-movable claims and one movable pick.) The program's own counters (`steer_load -s`, pinned map) are 196 / 1 /
+11 956 741 / 21 115 — identical to the kernel's. So the program answered 12.0 M calls exactly as the C policy would
+have, and the built-in reproduced the `steer-wm` kernel's trace region for region on a different build of the
+allocator (`steer_choose_region()`, `steer_mov_pick()` and `steer_wm_pick_region()` rewritten around candidate lists).
+
+### 3.2 The alt program: a different admissible policy stays within the obligations
+
+| run | policy | churn | storm | rest | fresh claims forced | `claim_fresh` | breaches | nm strict refusals | index_check | tainted regions, end |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `steerbpf…alt/run1` | alt program | 8:58 | 1:24 3:19 8:82 | 1:8 3:7 | 0 → 0 | 0 | 0 | 0 | ok | 3 / 3 |
+
+The alt policy (§1.6: least-tainted region for a tainted pick, *never* open a clean region, prefer tainted regions for
+movable picks, compact clean regions first) differed from the built-in on 57 of 198 tainted picks, 6 745 176 of
+14 589 746 movable picks, 12 853 of 20 602 compaction picks and every one of its 197 064 406 clean calls (all refusals;
+`bad_return 0` everywhere) — and the kernel's obligations held: `claim_fresh_forced` 0 → 0 (region 7 was never opened;
+the run ends with the three boot-tainted regions and no other), `mov_breach 0`, `nm_refused_strict 0`, `index_check ok`
+in both zones, `fresh_reserve_miss 0`. The storm's claims went to regions **1 and 3** instead of 7: they are the two
+boot-tainted regions of `ZONE_DMA` (regions 1–3; `ZONE_NORMAL` is 4–8), and the alt's tainted pick takes the least
+tainted candidate. The 197 M clean calls are the price of its refusal, and they show what admissibility does not say
+(§5.1): 194 M of them fell in the 120 s **network phase**. In `ZONE_NORMAL` region 8 had no buddy at any order the
+request could take, so every `steer_pick()` of every order of the fallback loop built the clean candidate list (regions
+4–7, all with ≥ 32 free blocks: `fresh_reserve_ok 193 963 968` in that phase against 1 for the built-in), the program
+refused, the zone failed the request and `get_page_from_freelist()` served it from `ZONE_DMA`'s regions 1 and 3. The
+built-in opened region 7 once at the start of the slab storm and from then on every pick had a tainted candidate
+(`hook_clean calls 1` over the whole run). The refusals cost 12.2 s of `zone->lock` time in those 120 s and iperf
+141.9 Gbit/s against 163.8 for the built-in in the same batch (−13 %; §4.2). The program is admissible and the kernel kept
+it so; whether a policy is *good* — here, whether refusing forever is better than opening one region — is outside the
+contract, which is the point of making it a program.
+
+### 3.3 What the comparison establishes
+
+* The hook kernel with no program is the `steer-wm` kernel's policy: same regions, same counters, on an allocator
+  whose steering paths were rewritten around kernel-built candidate lists (and whose gate is the slightly stronger
+  "no tainted buddy at any order ≥ lo", §1.4 item 2 — no effect here: `claim_deferred` ≤ 16, `walk_miss 0`).
+* A program over the surface reproduces the fixed policy to the call: 12.0 M decisions, `differs 0`.
+* A program with a different policy cannot leave the admissible set: every obligation of §1.4 held under a policy that
+  refused 197 M times and redirected 6.7 M movable picks, with the kernel's counters as the witness.
+* Not established: that the two kernels take the same decision at every *movable* pick (the control has no `differs`
+  counter; the movable traces are not recorded), and anything about a program that is slow enough to matter under
+  `zone->lock` — §4 bounds what these two cost.
 
 ## 4. Cost
 
-*(filled in from the batches below, §4.1–§4.2)*
+### 4.1 Per-call latency under `zone->lock`
+
+From the kernel's log2 histograms (`hook_<kind>_ns_hist`, `local_clock()` around the call; bucket midpoints, so each
+figure is ±50 %), over the whole run including the storm:
+
+| callback | calls | built-in: mean / p50 / p99 / max ns | fixed program: mean / p50 / p99 / max ns | alt program: mean / p50 / p99 / max ns |
+|---|---|---|---|---|
+| `pick_tainted` | 270 | 116 / 96 / 384 / 1 024 | 3 212 / 3 072 / 12 288 / 32 768 | 2 707 / 3 072 / 6 144 / 16 384 |
+| `pick_clean` | 1 (alt: 197 M) | 96 / 96 / 96 / 128 | 3 456 / 3 072 / 3 072 / 4 096 | 62 / 96 / 192 / 262 144 |
+| `pick_movable` | 12.0–14.6 M | 56 / 48 / 384 / 131 072 | 622 / 192 / 6 144 / 262 144 | 536 / 192 / 6 144 / 131 072 |
+| `pick_compact` | 21 k | 186 / 192 / 768 / 16 384 | 3 936 / 3 072 / 12 288 / 32 768 | 3 081 / 3 072 / 6 144 / 65 536 |
+
+Reading it: the **floor of a program call is ~60 ns** — the alt's `pick_clean` returns `REFUSE` before touching the
+context, and its 197 M calls average 62 ns (the `struct_ops` trampoline, the timing and the kernel's comparison with the
+built-in included). The **movable fast path is ~190 ns** (p50): floor plus the 1 128-byte `bpf_probe_read_kernel()`
+snapshot of the context that the verifier forces on the program (§2) plus the head-is-a-candidate test; the built-in
+does the same decision in 48 ns. The mean (622 ns) is pulled up by a tail that the built-in has too: the fixed run has
+43 of 12 M calls above 32 µs and the built-in 43 of 14.6 M above 16 µs — vCPU preemption on a host running 5–8 guests,
+not program work. The rare callbacks (`pick_tainted`, `pick_compact`, a few per second at most) cost ~3 µs as a program
+against 100–200 ns built in: they iterate the candidates with the `bpf_for` iterator (a helper call per step) and run
+cold, and the smoke test saw the same ratio (495 vs 85 ns movable, §2). 1.2 M of the built-in's 14.6 M movable calls
+measured 0 ns: the built-in's figures sit at the guest clock's resolution.
+
+Summed over the 3 h 20 min run, the fixed program held `zone->lock` for 7.4 s in `pick_movable` and 0.08 s in
+`pick_compact` against the built-in's 0.8 s and 0.004 s: 6.7 s more on 8 vCPUs × 12 000 s, **0.007 % of the machine**,
+and no measurable effect on the churn (§4.2). The alt's refusal storm is the one case where the hook's cost was
+visible: 12.2 s of lock time in 120 s, 1.3 % of the machine during the network phase, on top of the fallback loop and
+the zone failure it caused on every allocation.
+
+### 4.2 Throughput against the control (same batch only)
+
+| batch (guests on host) | run | policy | churn: compiles / cache passes / tree cycles / anon rounds | iperf Gbit/s (storm) | fio churn read MiB/s | kswapd / kcompactd CPU s, churn | movable strict refusals |
+|---|---|---|---|---|---|---|---|
+| 1 (8) | `steerbpf…fixed/run1` | fixed program | 133 178 / 27 668 / 3 124 / 238 | 170.7 | 469 | 0 / 187 | 233.6 M |
+| 1 (8) | `steer10…/run21` | fixed C | 132 135 / 27 582 / 3 112 / 238 | 171.0 | 462 | 1 / 195 | 222.6 M |
+| 2 (5) | `steerbpf…/run1` | built-in | 165 787 / 35 723 / 3 558 / 239 | 163.8 | — (fio killed at the churn's end before writing its JSON) | 0 / 175 | 279.6 M |
+| 2 (5) | `steerbpf…alt/run1` | alt program | 165 978 / 35 688 / 3 554 / 239 | 141.9 | 460 | 0 / 166 | 264.6 M |
+
+The program against the C policy in the same batch: +0.8 % compiles, +0.3 % cache passes, +0.4 % tree cycles, the same
+anon rounds, −0.2 % iperf, −4 % kcompactd CPU — all inside the run-to-run spread of the `steer10` runs (126–191 k
+compiles across runs 1–5 and 21, which ran under different host loads). The two batches are not comparable with each
+other (165 k against 133 k compiles is the host carrying 5 instead of 8 guests). The alt program against the built-in:
+the churn is identical (+0.1 %), the storm's iperf is −13 % for the reason in §3.2. The alt's other cost is the walk:
+honouring a movable choice that is not the list head means `steer_walk_region()` — `mov_redirect_clean` 5.94 M against
+2 952, `mov_walk_steps` 284 M against 40 k, `mov_deferred` 1.72 M against 96 k — and still no effect on the churn's
+throughput (the index guarantees the walk a hit in the chosen region: `mov_walk_miss 0`) and 5 % less kcompactd CPU (166 vs 175 s).
 
 ## 5. What the surface does not cover, and what the Lean `Policy` would have to become
 
@@ -303,6 +429,14 @@ unpinned) guest — §4 has the batch numbers.
   (the zonelist iteration above `__rmqueue()`: the hook can refuse a zone, not redirect to another).
 * **"Defer" is not a program verb.** A program cannot say "take this request at a lower order"; it can only refuse at
   the order it was asked about, and the kernel's gate decides whether the clean side is reachable afterwards.
+* **A refusal is admissible, not free.** The contract says what a program may choose, not what refusing costs: the
+  kernel answers `REFUSE` by failing the pick at this order, the fallback loop asks again at the next, the zone fails the
+  request and the zonelist moves on. The alt program's 197 M refusals in the network phase (§3.2: 194 M calls in 120 s,
+  −13 % iperf) are that path taken once per order per allocation. Liveness (every request is eventually served) comes
+  from the zonelist and the built-in's eventual fresh claim, neither of which a program controls; a policy that refuses
+  in every zone would push the request into reclaim and compaction, and the surface does not prevent it. A deployment
+  would want the kernel to count refusals per request and stop consulting the program after a bound (the `R4` escape of
+  patch 11 is the same idea for the kernel's own refusal).
 * **Cost ceiling.** Nothing limits a program's running time but the verifier's instruction budget; the kernel measures
   (§4), it does not pre-empt. A deployment would want a budget (a per-call instruction or time cap with fallback to the
   built-in) before this runs on a production allocator.

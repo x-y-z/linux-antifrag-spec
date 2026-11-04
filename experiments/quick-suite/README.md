@@ -167,6 +167,13 @@ installed, or on a host that has them; `make loader` in the guest). `build/` is 
 * `run-arm5.sh` does not strip the `strict` / `nowm` tokens when deriving the kernel from the arm name (pass `KERNEL=`);
   `run-arm-wm.sh` strips `wm<N>` and `strict`. Until 2026-10-31 `suite_pilot.sh` did not parse `strict` / `nowm` — a "strict" run
   whose `env.txt` lacks `vm.steer_reserve_strict = 1` ran the escape form (one such run is re-filed as `results/steer9pilotcaprsv32/run1`).
+* BPF objects (`bpf/`): compile them in a guest (the host has clang but no libbpf headers) against a `build/vmlinux.h` dumped from
+  the *same* kernel build's BTF — a `vmlinux.h` from another build loads but the CO-RE relocations may silently read other fields.
+  The verifier rejects variable-offset reads through the `struct_ops` context pointer (copy it with `bpf_probe_read_kernel()`) and
+  runs out of its 1 M-instruction budget on unrolled loops over 64 candidates (use `bpf_for` and masked indices). Program-side
+  counters read by `steer_load -s` and the kernel's `prog` counts are sampled at different instants and differ by a few calls.
+* A `steer_policy` program that refuses is consulted once per order of the fallback loop on every allocation that reaches it
+  (findings/21 §3.2: 194 M calls in a 120 s network phase): read `hook_clean calls` before blaming the workload.
 * The suite snapshots the storm's survivors, not its peak; probe peaks with `storm_probe.sh` (findings/07 §2.1.1).
 * `fsfreeze` in pass 3 of `probe_1g.sh` stalls the suite's background jobs for a few milliseconds; it is a diagnostic.
 * Starting a guest churn twice through a hung ssh runs two loops on one tree (residue study).
