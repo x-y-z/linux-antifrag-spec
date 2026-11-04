@@ -43,11 +43,11 @@ kernel: `arm=baseagecap mem=8G kernel=default(kdev.env)`
 | p5-before | 240 | 260 | 3580 | 0 | 16 |
 | p5-after-compact | 240 | 260 | 3692 | 0 | 16 |
 
-| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
-|---|---|---|---|---|---|---|---|
-| p0-boot | 1.000 | 92.0 | 114.7 | 513 | 0 | 448/448 | 3/3 |
-| p5-before | 1.000 | 52.8 | 81.4 | 513 | 0 | 448/448 | 1/3 |
-| p5-after-compact | 1.000 | 50.8 | 75.6 | 513 | 0 | 448/448 | 1/3 |
+| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |
+|---|---|---|---|---|---|---|---|---|---|
+| p0-boot | **6 / 8** | 4 | 1.000 | 92.0 | 114.7 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | **2 / 8** | 0 | 1.000 | 52.8 | 81.4 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | **2 / 8** | 0 | 1.000 | 50.8 | 75.6 | 513 | 0 | 448/448 | 1/3 |
 
 | extfrag event (median count per run) | count |
 |---|---|
@@ -91,10 +91,10 @@ kernel: `arm=baseagecap mem=8G kernel=default(kdev.env)`
 | PSI memory full accrued during p4 (µs) | 27053 |
 | fragcg memory.events max / oom_kill | 3174 / 17 |
 
-| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
-|---|---|---|---|---|---|---|---|---|---|
-| run1 | 0.080 | 0.181 | 0.180 | 0.177 | 0.173 | 7 | 1.000 | 1 | 1 |
-| run2 | 0.079 | 0.189 | 0.185 | 0.178 | 0.176 | 7 | 1.000 | 1 | 1 |
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.080 | 0.181 | 0.180 | 0.177 | 0.173 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
+| run2 | 0.079 | 0.189 | 0.185 | 0.178 | 0.176 | 7 | 1.000 | 1 / 8 | 1 / 8 | 1 | 1 |
 
 | page_owner @ end of run: page type in block type | pages (median) |
 |---|---|
@@ -182,11 +182,11 @@ kernel: `arm=steeragecap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/bo
 | p5-before | 7 / 8 | 601 / 4 | 0 / 0 / 0 | 74 / 378 / 57 | 37 0 54 63 1 119 107 292 |
 | p5-after-compact | 7 / 8 | 601 / 4 | 0 / 0 / 0 | 74 / 377 / 58 | 37 0 54 63 1 119 107 292 |
 
-| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
-|---|---|---|---|---|---|---|---|
-| p0-boot | 1.000 | 120.5 | 157.3 | 513 | 0 | 448/448 | 3/3 |
-| p5-before | 1.000 | 51.6 | 79.6 | 513 | 0 | 448/448 | 1/3 |
-| p5-after-compact | 1.000 | 50.8 | 77.3 | 513 | 0 | 448/448 | 1/3 |
+| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |
+|---|---|---|---|---|---|---|---|---|---|
+| p0-boot | **6 / 8** | 4 | 1.000 | 120.5 | 157.3 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | **2 / 8** | 0 | 1.000 | 51.6 | 79.6 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | **2 / 8** | 0 | 1.000 | 50.8 | 77.3 | 513 | 0 | 448/448 | 1/3 |
 
 | extfrag event (median count per run) | count |
 |---|---|
@@ -230,10 +230,10 @@ kernel: `arm=steeragecap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm64/bo
 | PSI memory full accrued during p4 (µs) | 28522 |
 | fragcg memory.events max / oom_kill | 3240 / 15 |
 
-| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
-|---|---|---|---|---|---|---|---|---|---|
-| run1 | 0.080 | 0.183 | 0.196 | 0.175 | 0.171 | 7 | 1.000 | 1 | 1 |
-| run2 | 0.080 | 0.178 | 0.235 | 0.236 | 0.204 | 7 | 1.000 | 1 | 1 |
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.080 | 0.183 | 0.196 | 0.175 | 0.171 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
+| run2 | 0.080 | 0.178 | 0.235 | 0.236 | 0.204 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
 
 | page_owner @ end of run: page type in block type | pages (median) |
 |---|---|
@@ -320,11 +320,11 @@ kernel: `arm=steerpackagecap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm6
 | p5-before | 7 / 8 | 1028 / 4 | 0 / 0 / 0 | 72 / 378 / 54 | 37 0 55 1 63 122 107 274 |
 | p5-after-compact | 7 / 8 | 1028 / 4 | 0 / 0 / 0 | 72 / 378 / 55 | 37 0 55 1 63 122 107 274 |
 
-| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
-|---|---|---|---|---|---|---|---|
-| p0-boot | 1.000 | 144.9 | 197.2 | 513 | 0 | 448/448 | 3/3 |
-| p5-before | 1.000 | 49.1 | 67.8 | 513 | 0 | 448/448 | 1/3 |
-| p5-after-compact | 1.000 | 49.4 | 70.7 | 513 | 0 | 448/448 | 1/3 |
+| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |
+|---|---|---|---|---|---|---|---|---|---|
+| p0-boot | **6 / 8** | 4 | 1.000 | 144.9 | 197.2 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | **2 / 8** | 0 | 1.000 | 49.1 | 67.8 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | **2 / 8** | 0 | 1.000 | 49.4 | 70.7 | 513 | 0 | 448/448 | 1/3 |
 
 | extfrag event (median count per run) | count |
 |---|---|
@@ -368,10 +368,10 @@ kernel: `arm=steerpackagecap mem=8G kernel=/raid/ziy/build/linux-steer/arch/arm6
 | PSI memory full accrued during p4 (µs) | 22828 |
 | fragcg memory.events max / oom_kill | 2282 / 6 |
 
-| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
-|---|---|---|---|---|---|---|---|---|---|
-| run1 | 0.078 | 0.185 | 0.198 | 0.176 | 0.172 | 7 | 1.000 | 1 | 1 |
-| run2 | 0.079 | 0.186 | 0.178 | 0.181 | 0.177 | 7 | 1.000 | 1 | 1 |
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.078 | 0.185 | 0.198 | 0.176 | 0.172 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
+| run2 | 0.079 | 0.186 | 0.178 | 0.181 | 0.177 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
 
 | page_owner @ end of run: page type in block type | pages (median) |
 |---|---|
@@ -471,11 +471,11 @@ kernel: `arm=steer4agecap mem=8G kernel=/raid/ziy/build/linux-steer4/arch/arm64/
 | p5-before | 10 | 5 | 595 | 0 / 80.0 | DMA:ok Normal:ok |
 | p5-after-compact | 10 | 5 | 595 | 0 / 80.0 | DMA:ok Normal:ok |
 
-| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
-|---|---|---|---|---|---|---|---|
-| p0-boot | 1.000 | 103.9 | 139.1 | 513 | 0 | 448/448 | 3/3 |
-| p5-before | 1.000 | 79.0 | 126.5 | 513 | 0 | 448/448 | 2/3 |
-| p5-after-compact | 1.000 | 70.1 | 116.0 | 513 | 0 | 448/448 | 2/3 |
+| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |
+|---|---|---|---|---|---|---|---|---|---|
+| p0-boot | **6 / 8** | 4 | 1.000 | 103.9 | 139.1 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | **3 / 8** | 1 | 1.000 | 79.0 | 126.5 | 513 | 0 | 448/448 | 2/3 |
+| p5-after-compact | **3 / 8** | 1 | 1.000 | 70.1 | 116.0 | 513 | 0 | 448/448 | 2/3 |
 
 | extfrag event (median count per run) | count |
 |---|---|
@@ -519,10 +519,10 @@ kernel: `arm=steer4agecap mem=8G kernel=/raid/ziy/build/linux-steer4/arch/arm64/
 | PSI memory full accrued during p4 (µs) | 24881 |
 | fragcg memory.events max / oom_kill | 2148 / 6 |
 
-| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
-|---|---|---|---|---|---|---|---|---|---|
-| run1 | 0.079 | 0.197 | 0.234 | 0.240 | 0.203 | 7 | 1.000 | 1 | 1 |
-| run2 | 0.078 | 0.189 | 0.183 | 0.176 | 0.169 | 6 | 1.000 | 2 | 2 |
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.079 | 0.197 | 0.234 | 0.240 | 0.203 | 7 | 1.000 | 2 / 8 | 2 / 8 | 1 | 1 |
+| run2 | 0.078 | 0.189 | 0.183 | 0.176 | 0.169 | 6 | 1.000 | 4 / 8 | 4 / 8 | 2 | 2 |
 
 | page_owner @ end of run: page type in block type | pages (median) |
 |---|---|
@@ -621,11 +621,11 @@ kernel: `arm=steer4packagecap mem=8G kernel=/raid/ziy/build/linux-steer4/arch/ar
 | p5-before | 12 | 4 | 851 | 0 / 56.7 | DMA:ok Normal:ok |
 | p5-after-compact | 12 | 4 | 851 | 0 / 56.7 | DMA:ok Normal:ok |
 
-| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |
-|---|---|---|---|---|---|---|---|
-| p0-boot | 1.000 | 139.9 | 193.9 | 513 | 0 | 448/448 | 3/3 |
-| p5-before | 1.000 | 91.6 | 134.6 | 513 | 0 | 448/448 | 1/3 |
-| p5-after-compact | 1.000 | 74.5 | 116.8 | 513 | 0 | 448/448 | 1/3 |
+| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |
+|---|---|---|---|---|---|---|---|---|---|
+| p0-boot | **6 / 8** | 4 | 1.000 | 139.9 | 193.9 | 513 | 0 | 448/448 | 3/3 |
+| p5-before | **4 / 8** | 2 | 1.000 | 91.6 | 134.6 | 513 | 0 | 448/448 | 1/3 |
+| p5-after-compact | **4 / 8** | 2 | 1.000 | 74.5 | 116.8 | 513 | 0 | 448/448 | 1/3 |
 
 | extfrag event (median count per run) | count |
 |---|---|
@@ -669,10 +669,10 @@ kernel: `arm=steer4packagecap mem=8G kernel=/raid/ziy/build/linux-steer4/arch/ar
 | PSI memory full accrued during p4 (µs) | 34491 |
 | fragcg memory.events max / oom_kill | 3231 / 15 |
 
-| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |
-|---|---|---|---|---|---|---|---|---|---|
-| run1 | 0.077 | 0.188 | 0.208 | 0.175 | 0.171 | 7 | 1.000 | 1 | 1 |
-| run2 | 0.079 | 0.176 | 0.169 | 0.170 | 0.175 | 7 | 1.000 | 1 | 1 |
+| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| run1 | 0.077 | 0.188 | 0.208 | 0.175 | 0.171 | 7 | 1.000 | 4 / 8 | 4 / 8 | 1 | 1 |
+| run2 | 0.079 | 0.176 | 0.169 | 0.170 | 0.175 | 7 | 1.000 | 4 / 8 | 4 / 8 | 1 | 1 |
 
 | page_owner @ end of run: page type in block type | pages (median) |
 |---|---|

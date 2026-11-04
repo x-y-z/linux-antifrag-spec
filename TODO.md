@@ -51,7 +51,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [ ] **Full suite run on the `probe-debug` kernel** (`lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()`): confirm that
   the as-is pass of `probe_1g.sh` equals the drain pass at the end of a real run (checked so far on the debug guest after short
   loads, seven probes, and in one full pilot run, `probefixpilotcaprsv32strict/run1`, where live readers refilled the batches).
-- [ ] **`host/summarize.py` headline column.** It still reports the old hugetlb "got / asked" (the kpageflags content view, `13` §5.1);
+- [x] **`host/summarize.py` headline column.** *(done 2026-11-04: the probe table's first columns are now clean 1G regions by page_owner (of all, and of the five `ZONE_NORMAL`), computed as `probe1g_table.py` does, with the hugetlb 1G got/asked kept after them as the old content-view metric; the per-run table carries clean p5-before / p5-after; the `summarize.py` sections of `06`, `08` and `12`'s table files were regenerated after checking that every existing number was unchanged — the only difference was the added columns; `steer-3g` in `06` left as it was, a sort tie between two zero rows.)* It still reports the old hugetlb "got / asked" (the kpageflags content view, `13` §5.1);
   the clean-region count by page_owner (`host/probe1g_table.py`) should be the headline there too. Not changed while other
   sessions' VMs were running the suite.
 - [ ] **Class-B pins** (ext4 metadata buffers referenced by jbd2 or the mount): whether `buffer_migrate_folio_norefs()` could migrate
@@ -109,8 +109,10 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   `freeNever`) and prove that the kernel's events simulate `GStep`; or restate the kernel claims as the counter conditions they are.
 - [ ] **Lean, trace-level hygiene** (B9): a pcp consistency invariant (entries are allocated, aligned, disjoint ranges) and `WF`
   preservation, so that `hygiene_invariant` lifts from one step to reachable states.
-- [ ] **Intermediate builds** (C13): patches 1–3 compute `(steer_scan + 1) / 2` (overflows at `INT_MAX`) and `1L << 40` (32-bit `long`);
-  harmless in the measured configuration, to fix if those builds are reused outside it.
+- [x] **Intermediate builds** (C13): patches 1–3 compute `(steer_scan + 1) / 2` (overflows at `INT_MAX`) and `1L << 40` (32-bit `long`);
+  harmless in the measured configuration, to fix if those builds are reused outside it. *(checked 2026-11-04: neither expression exists in the
+  final tree — patch 4 replaced both functions (`git grep` on `steer-wm` at patch 13 finds nothing), so there is nothing to patch at the top of the
+  series; the exported patches 0001–0003 carry the original expressions, noted in the kernels README.)*
 
 ## Model and design (`findings/10` §4, `04` §8, `15` §8)
 

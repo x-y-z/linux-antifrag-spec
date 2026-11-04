@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Aggregate quick-suite results into markdown tables.
-Usage: summarize.py RESULTS_DIR [run-glob]   (default glob: run[0-9]*)"""
+Usage: summarize.py RESULTS_DIR [run-glob]   (default glob: run[0-9]*)
+Headline capability (since 2026-11-04, findings/13 §5.2): clean 1 GiB regions = regions with no allocated non-movable page in
+the page_owner view (snap/<tag>.taint.json, po_nm_pages == 0; older runs without a taint file: 8 - regions_1g of the
+page_owner aggregate, migrated records excluded where the field exists), as host/probe1g_table.py computes it. The hugetlb
+1 GiB got/asked column is the old metric (the kpageflags content view: refused by one batch-held or journal-pinned page)."""
 import json, sys, glob, os, statistics, re, collections
 root = sys.argv[1]
 pat = sys.argv[2] if len(sys.argv) > 2 else 'run[0-9]*'
@@ -32,6 +36,23 @@ def vmstat_val(run, tag, key):
                 return int(parts[1])
     except Exception:
         pass
+    return None
+
+NORMAL_FIRST = 4   # 8 GiB guest: ZONE_DMA = regions 1..3, ZONE_NORMAL = 4..8
+
+def clean_regions(run, tag):
+    """(clean regions, all regions, clean ZONE_NORMAL regions or None) in the page_owner view, as probe1g_table.py."""
+    b = load(os.path.join(run, 'snap', tag + '.blocks1g.json'))
+    nreg = b['blocks'] if b else 8
+    t = load(os.path.join(run, 'snap', tag + '.taint.json'))
+    if t:
+        dirty = {o['region'] for o in t if o['po_nm_pages']}
+        nnorm = max(0, nreg - (NORMAL_FIRST - 1))
+        return nreg - len(dirty), nreg, (nnorm - len([x for x in dirty if x >= NORMAL_FIRST])) if nreg > NORMAL_FIRST - 1 else None
+    po = load(os.path.join(run, 'snap', tag + '.po.json'))
+    if po and 'nonmovable_alloc' in po:
+        nm = po.get('nonmovable_alloc_excl_migrated') or po['nonmovable_alloc']
+        return nreg - nm['regions_1g'], nreg, None
     return None
 
 arms = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
@@ -139,19 +160,23 @@ for arm in arms:
                     fmt(med([d['picks'] for d in ds]), 0), fmt(med([d.get('walk_miss', 0) for d in ds]), 0),
                     fmt(med([d.get('walk_steps', 0) / max(1, d['picks'] - d.get('claim_deferred', 0)) for d in ds]), 1), ds[0].get('index_check', '—')))
     out.append('')
-    out.append('| probe | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked |')
-    out.append('|---|---|---|---|---|---|---|---|')
+    out.append('| probe | **clean 1G regions (page_owner) / all** | clean ZONE_NORMAL regions / 5 | THP success (madvise probe) | fault p50 µs | fault p99 µs | thp_fault_alloc Δ | thp_fault_fallback Δ | hugetlb 2M got/asked | hugetlb 1G got/asked (old metric, content view) |')
+    out.append('|---|---|---|---|---|---|---|---|---|---|')
     for tag in PROBES:
         th = [load(os.path.join(r, 'probe', tag + '.thp.json')) for r in runs]
         hg = [load(os.path.join(r, 'probe', tag + '.hugetlb.json')) for r in runs]
+        cl = [c for c in (clean_regions(r, tag) for r in runs) if c]
         th = [x for x in th if x]; hg = [x for x in hg if x]
-        if not th: continue
+        if not th and not cl: continue
         g1 = []
         for d in hg:
             try: g1.append(int(d['hugetlb_1g_got_of_4']))
             except Exception: pass
-        out.append('| %s | %s | %s | %s | %s | %s | %s | %s |' % (
-            tag, fmt(med([d.get('thp_success') for d in th])),
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
+            tag,
+            ('**%s / %s**' % (fmt(med([c[0] for c in cl]), 0), cl[0][1])) if cl else '—',
+            fmt(med([c[2] for c in cl if c[2] is not None]), 0) if any(c[2] is not None for c in cl) else '—',
+            fmt(med([d.get('thp_success') for d in th])),
             fmt(med([d['fault_ns_p50'] / 1000 for d in th]), 1), fmt(med([d['fault_ns_p99'] / 1000 for d in th]), 1),
             fmt(med([d['thp_fault_alloc_d'] for d in hg]), 0), fmt(med([d['thp_fault_fallback_d'] for d in hg]), 0),
             '%s/%s' % (fmt(med([d['hugetlb_2m_got_of_512'] for d in hg]), 0), fmt(med([d.get('hugetlb_2m_asked', 512) for d in hg]), 0)),
@@ -211,17 +236,20 @@ for arm in arms:
     out.append(f'| fragcg memory.events max / oom_kill | {fmt(med([fragcg(r, "max") for r in runs]), 0)} / {fmt(med([fragcg(r, "oom_kill") for r in runs]), 0)} |')
     # per-run spread of the key endpoints
     out.append('')
-    out.append('| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | 1G hugetlb p5-before | 1G hugetlb p5-after |')
-    out.append('|---|---|---|---|---|---|---|---|---|---|')
+    out.append('| run | U_2M p0 | U_2M p1 | U_2M p4 | U_2M p5-before | U_2M p5-after | 1G UNM p5-before | THP success p5-before | clean 1G regions p5-before | clean p5-after | 1G hugetlb p5-before (old) | 1G hugetlb p5-after (old) |')
+    out.append('|---|---|---|---|---|---|---|---|---|---|---|---|')
     for r in runs:
         def u(tag):
             d = load(os.path.join(r, 'snap', tag + '.blocks2m.json')); return fmt(d.get('U')) if d else '—'
         b1 = load(os.path.join(r, 'snap', 'p5-before.blocks1g.json'))
         th = load(os.path.join(r, 'probe', 'p5-before.thp.json'))
         hb = load(os.path.join(r, 'probe', 'p5-before.hugetlb.json')); ha = load(os.path.join(r, 'probe', 'p5-after-compact.hugetlb.json'))
-        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
+        def cl(tag):
+            c = clean_regions(r, tag); return ('%d / %d' % (c[0], c[1])) if c else '—'
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
             os.path.basename(r), u('p0-boot'), u('p1-slab'), u('p4-cache'), u('p5-before'), u('p5-after-compact'),
             b1['HAS_UNMOVABLE'] if b1 else '—', fmt(th.get('thp_success')) if th else '—',
+            cl('p5-before'), cl('p5-after-compact'),
             hb['hugetlb_1g_got_of_4'] if hb else '—', ha['hugetlb_1g_got_of_4'] if ha else '—'))
     # page_owner attribution (median pages per run), when the full dump was aggregated
     po = [load(os.path.join(r, 'page_owner_agg.json')) for r in runs]; po = [x for x in po if x]
