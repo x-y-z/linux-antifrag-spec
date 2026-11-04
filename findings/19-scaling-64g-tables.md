@@ -132,6 +132,9 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 
 | run | kernel / rule | regions of N: label / page_owner / content at boot → after churn → end | clean by page_owner at end: all / Normal (which Normal) | regions opened beyond boot, label view: churn → run (which) | claim_fresh (forced): churn → end | mov_breach ; soft fallbacks ; strict refusals (k), end | breach proxy (Movable-gfp pages in non-movable blocks): boot / churn / end | his LRU adds into non-movable blocks, run | churn work: compiles / cache passes / tree cycles / anon rounds |
 |---|---|---|---|---|---|---|---|---|---|
+| `steer10pilotcaprsv32wmstrict-64g/run1` | steer10: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 7 / 5 / 63 → 7 / 5 / 23 | 59 / 57 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,64) | 1 → 1 (60) | 3 (3) → 3 (3) | 0 ; 0 ; 16667.3 | 0 / 0 / 0 | — | 22745 / 325 / 83 / 31 |
+| `steer4pilotcap-64g/run1` | steer4: control (patches 1–4) | N = 64: 6 / 4 / 7 → 17 / 26 / 52 → 42 / 43 / 45 | 21 / 19 (6,8,9,12,17,19,28,34,36,37,38,41,44,48,49,52,56,58,64) | 33 → 46 (4,5,7,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,29,30,31,32,33,35,37,38,39,40,42,43,44,45,46,47,48,50,51,53,54,55,57,58,59,60) | 63 (46) → 88 (46) | — | 0 / 0 / 0 | — | 23519 / 370 / 83 / 31 |
+| `gigapilotcap-64g/run1` | giga: gigablocks (Rik, default on) | N = 64: 3 / 4 / 7 → 31 / 32 / 63 → 31 / 32 / 35 | 32 / 30 (7,8,12,14,22,27,30,37,38,41,43,45,46,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 36 → 36 (9,10,11,13,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,38,39,40,41,42,43,44,45,46,47,48) | — | — | 0 / 0 / 11 | 4550066 | 23050 / 365 / 78 / 31 |
 
 8 GiB:
 
@@ -153,6 +156,9 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 
 | run | kernel | his claims: free block / used block (churn → run) | from mixed search ; target tried / served | scan budgets hit: full sweep / 4-walk (partial_scan) / 256-block (scan_limit), churn → run | nothing free / smaller only ; mix avoided / fallback | seeded blocks ; refills ; released ; convert → nm / → mov | evacuation: requests ; scanned / cleared ; migrated (churn → run) | gate: open / wmark / share / epoch / probe | ours, end: claim_tainted ; claim_fresh (forced) ; deferred ; walk_miss ; fresh_reserve_miss ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; no-progress ; index_check | free_nonmovable DMA / Normal, end |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer10pilotcaprsv32wmstrict-64g/run1` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 720 ; 3 (3) ; 0 ; 0 ; 0 ; 0 ; 16667.3 ; 0 ; 0 / 0 ; 0 ; DMA:ok Normal:ok | — |
+| `steer4pilotcap-64g/run1` | steer4 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 1232 ; 88 (46) ; 23 ; 59 ; — ; — ; — ; — ; — / — ; — ; DMA:ok Normal:ok | — |
+| `gigapilotcap-64g/run1` | giga | 381 → 473 / 50 → 51 | 120 → 168 ; 299 / 124 | 0 → 0 / 305 → 305 / 0 → 0 | 208 / 86 ; 8 / 9 | 0 ; 0 ; 0 ; 539 / 320 | 0 → 0 ; 0 → 0 / 0 → 0 ; 0 → 0 | 0 / 179 / 3 / 2 / 0 | — ; — (—) ; — ; — ; — ; — ; — ; — ; — / — ; — ; — | 0 / 230808 |
 
 8 GiB:
 
@@ -174,6 +180,9 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 
 | run | kernel / rule | vCPUs ; churn s | THP faults in churn: fallback / allocated (k), share of attempts | pgsteal direct / kswapd, churn (M) | pgscan direct, churn (M) | allocstall run: normal / movable / dma | compact_stall / success / fail, churn (k) | kcompactd wakes, churn | kswapd / kcompactd CPU s, churn ; kcompactd share of the guest | kswapd / kcompactd CPU s, run | pgmigrate_success churn / run (M) | oom_kill run | THP probe p99 µs, end |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer10pilotcaprsv32wmstrict-64g/run1` | steer10: r = 32, wm 32 strict | 16 ; 1511 | 104.6 / 2997, 3.373 % | 278.01 / 0.00 | 278.83 | 44 / 854549 / 0 | 1144.6 / 4.1 / 1140.5 | 0 | 0.0 / 50.2 ; 0.208 % of 16 vCPUs (3.32 % of one) | 0.0 / 50.2 | 6.00 / 6.00 | 1 | 63 |
+| `steer4pilotcap-64g/run1` | steer4: control (patches 1–4) | 16 ; 1509 | 16.7 / 3238, 0.512 % | 26.84 / 388.31 | 27.05 | 5 / 56465 / 0 | 216.9 / 108.6 / 108.4 | 1132 | 50.8 / 13.1 ; 0.054 % of 16 vCPUs (0.87 % of one) | 50.8 / 13.1 | 10.58 / 10.58 | 1 | 67 |
+| `gigapilotcap-64g/run1` | giga: gigablocks (Rik, default on) | 16 ; 1519 | 28.1 / 3270, 0.852 % | 41.44 / 337.98 | 41.68 | 17 / 86050 / 0 | 289.5 / 128.7 / 160.8 | 6343 | 49.7 / 18.4 ; 0.076 % of 16 vCPUs (1.21 % of one) | 49.7 / 18.4 | 14.70 / 14.70 | 1 | 61 |
 
 8 GiB:
 
@@ -195,6 +204,12 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 
 | run | kernel | tag | hugetlb 1 GiB got / asked (probe.sh) | three-pass probe got / asked: as is / after drain / after flush + drain | stop classes of the failed candidates, last pass | clean regions by page_owner: all / Normal (which Normal) | content-free regions | his contig_frozen_range skipped / taken / failed / deferred, run |
 |---|---|---|---|---|---|---|---|---|
+| `steer10pilotcaprsv32wmstrict-64g/run1` | steer10 | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 59 / 57 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,64) | 41 | — / — / — / — |
+| `steer10pilotcaprsv32wmstrict-64g/run1` | steer10 | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 59 / 57 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,64) | 50 | — / — / — / — |
+| `steer4pilotcap-64g/run1` | steer4 | p5-before | 14 / 31 | 14 / 31 / 14 / 31 / 19 / 31 | 427 x compound page not on LRU (not hugetlb); 23 x test_pages_isolated: not a free buddy after isolation + migration; 5 x PageReserved; 4 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,7,10,11,13,14,15,16,18,20,21,22,23,24,25,26,27,29,30,31,32,33,35,39,40,42,43,45,46,47,50,51,53,54,55,57,59,60,61,62,63,64 DMA: 1,3] | 21 / 19 (6,8,9,12,17,19,28,34,36,37,38,41,44,48,49,52,56,58,64) | 19 | — / — / — / — |
+| `steer4pilotcap-64g/run1` | steer4 | p5-after-compact | 19 / 31 | 19 / 31 / 19 / 31 / 19 / 31 | 427 x compound page not on LRU (not hugetlb); 23 x test_pages_isolated: not a free buddy after isolation + migration; 5 x PageReserved; 4 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,7,10,11,13,14,15,16,18,20,21,22,23,24,25,26,27,29,30,31,32,33,35,39,40,42,43,45,46,47,50,51,53,54,55,57,59,60,61,62,63,64 DMA: 1,3] | 21 / 19 (6,8,9,12,17,19,28,34,36,37,38,41,44,48,49,52,56,58,64) | 19 | — / — / — / — |
+| `gigapilotcap-64g/run1` | giga | p5-before | 11 / 31 | 11 / 31 / 11 / 31 / 29 / 31 | 707 x compound page not on LRU (not hugetlb); 60 x file/kernel page, refcount>0, not on LRU, no movable_ops; 7 x PageReserved [Normal: 4,5,6,9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,31,32,33,34,35,36,39,40,42,44,47,63,64 DMA: 1,3] | 32 / 30 (7,8,12,14,22,27,30,37,38,41,43,45,46,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 29 | 2113 / 186 / 264 / 2493 |
+| `gigapilotcap-64g/run1` | giga | p5-after-compact | 29 / 31 | 29 / 31 / 29 / 31 / 29 / 31 | 707 x compound page not on LRU (not hugetlb); 60 x file/kernel page, refcount>0, not on LRU, no movable_ops; 7 x PageReserved [Normal: 4,5,6,9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,31,32,33,34,35,36,39,40,42,44,47,63,64 DMA: 1,3] | 32 / 30 (7,8,12,14,22,27,30,37,38,41,43,45,46,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 29 | 5465 / 302 / 264 / 4233 |
 
 8 GiB:
 
@@ -231,6 +246,10 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 | `steer10agecaprsv32wmstrict-64g/run1` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29843 | 33 ; 201 | 3 (62,63,64) | 28258 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run1` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run1` | p5-before | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29682 | 33 ; 73 | 3 (62,63,64) | 28805 / 0 |
+| `steer10pilotcaprsv32wmstrict-64g/run1` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
+| `steer10pilotcaprsv32wmstrict-64g/run1` | pA-aged | 32 | Normal | 61 | 5 (60,61,62,63,64) | 160 blocks, 0.54 % of 29846 | 65 ; 336 | 3 (62,63,64) | 26429 / 0 |
+| `steer10pilotcaprsv32wmstrict-64g/run1` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
+| `steer10pilotcaprsv32wmstrict-64g/run1` | p5-before | 32 | Normal | 61 | 5 (60,61,62,63,64) | 160 blocks, 0.54 % of 29629 | 65 ; 298 | 3 (62,63,64) | 27618 / 0 |
 
 8 GiB:
 
@@ -626,6 +645,353 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 | 63 | Normal | 0 | 0 | 0 / 0  | 250 / 63284 | 312 | 32951 | 6817 |
 | 64 | Normal | 0 | 0 | 0 / 0  | 512 / 262009 | 0 | 7 | 0 |
 
+#### `steer10pilotcaprsv32wmstrict-64g/run1` (steer10) at p0-boot — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 61 / 4948 | 357 c | 72971 | 15382 |
+| 61 | Normal | 152 | — | 48616 / 152 {'Reclaimable': 18, 'Unmovable': 134} | 152 / 48966 | 360 t | 0 | 49036 |
+| 62 | Normal | 512 | — | 159879 / 512 {'Unmovable': 512} | 512 / 159915 | 0 T | 3253 | 158444 |
+| 63 | Normal | 511 | — | 123339 / 388 {'Unmovable': 388} | 511 / 185370 | 0 T | 2595 | 122264 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 146 | 0 |
+
+#### `steer10pilotcaprsv32wmstrict-64g/run1` (steer10) at pA-aged — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 9 / 16 | 499 c | 28 | 104 |
+| 5 | Normal | 0 | — | 0 / 0  | 8 / 19 | 497 c | 36 | 128 |
+| 6 | Normal | 0 | — | 0 / 0  | 12 / 34 | 495 c | 41 | 163 |
+| 7 | Normal | 0 | — | 0 / 0  | 10 / 25 | 499 c | 43 | 117 |
+| 8 | Normal | 0 | — | 0 / 0  | 6 / 31 | 502 c | 48 | 150 |
+| 9 | Normal | 0 | — | 0 / 0  | 10 / 30 | 490 c | 129 | 189 |
+| 10 | Normal | 0 | — | 0 / 0  | 8 / 21 | 498 c | 36 | 98 |
+| 11 | Normal | 0 | — | 0 / 0  | 7 / 16 | 498 c | 65 | 125 |
+| 12 | Normal | 0 | — | 0 / 0  | 6 / 9 | 501 c | 49 | 79 |
+| 13 | Normal | 0 | — | 0 / 0  | 12 / 32 | 500 c | 47 | 81 |
+| 14 | Normal | 0 | — | 0 / 0  | 17 / 45 | 488 c | 106 | 168 |
+| 15 | Normal | 0 | — | 0 / 0  | 11 / 35 | 493 c | 90 | 162 |
+| 16 | Normal | 0 | — | 0 / 0  | 15 / 30 | 494 c | 54 | 100 |
+| 17 | Normal | 0 | — | 0 / 0  | 15 / 31 | 493 c | 59 | 93 |
+| 18 | Normal | 0 | — | 0 / 0  | 19 / 42 | 492 c | 93 | 129 |
+| 19 | Normal | 0 | — | 0 / 0  | 15 / 35 | 493 c | 65 | 157 |
+| 20 | Normal | 0 | — | 0 / 0  | 18 / 59 | 487 c | 139 | 243 |
+| 21 | Normal | 0 | — | 0 / 0  | 10 / 23 | 491 c | 62 | 132 |
+| 22 | Normal | 0 | — | 0 / 0  | 16 / 38 | 489 c | 123 | 159 |
+| 23 | Normal | 0 | — | 0 / 0  | 19 / 68 | 485 c | 120 | 160 |
+| 24 | Normal | 0 | — | 0 / 0  | 22 / 86 | 476 c | 205 | 231 |
+| 25 | Normal | 0 | — | 0 / 0  | 37 / 91 | 461 c | 248 | 386 |
+| 26 | Normal | 0 | — | 0 / 0  | 19 / 82 | 479 c | 149 | 253 |
+| 27 | Normal | 0 | — | 0 / 0  | 19 / 31 | 482 c | 129 | 229 |
+| 28 | Normal | 0 | — | 0 / 0  | 25 / 64 | 476 c | 178 | 374 |
+| 29 | Normal | 0 | — | 0 / 0  | 30 / 80 | 472 c | 170 | 306 |
+| 30 | Normal | 0 | — | 0 / 0  | 18 / 52 | 484 c | 111 | 167 |
+| 31 | Normal | 0 | — | 0 / 0  | 24 / 39 | 473 c | 164 | 278 |
+| 32 | Normal | 0 | — | 0 / 0  | 26 / 80 | 468 c | 204 | 344 |
+| 33 | Normal | 0 | — | 0 / 0  | 25 / 83 | 475 c | 158 | 232 |
+| 34 | Normal | 0 | — | 0 / 0  | 32 / 93 | 469 c | 213 | 293 |
+| 35 | Normal | 0 | — | 0 / 0  | 29 / 61 | 469 c | 172 | 248 |
+| 36 | Normal | 0 | — | 0 / 0  | 31 / 52 | 467 c | 211 | 267 |
+| 37 | Normal | 0 | — | 0 / 0  | 30 / 77 | 468 c | 168 | 290 |
+| 38 | Normal | 0 | — | 0 / 0  | 35 / 73 | 461 c | 260 | 344 |
+| 39 | Normal | 0 | — | 0 / 0  | 31 / 61 | 463 c | 142 | 252 |
+| 40 | Normal | 0 | — | 0 / 0  | 37 / 80 | 466 c | 204 | 354 |
+| 41 | Normal | 0 | — | 0 / 0  | 37 / 108 | 465 c | 209 | 333 |
+| 42 | Normal | 0 | — | 0 / 0  | 32 / 82 | 468 c | 191 | 341 |
+| 43 | Normal | 0 | — | 0 / 0  | 32 / 94 | 461 c | 248 | 382 |
+| 44 | Normal | 0 | — | 0 / 0  | 32 / 71 | 457 c | 236 | 360 |
+| 45 | Normal | 0 | — | 0 / 0  | 31 / 94 | 463 c | 172 | 268 |
+| 46 | Normal | 0 | — | 0 / 0  | 33 / 93 | 465 c | 205 | 339 |
+| 47 | Normal | 0 | — | 0 / 0  | 39 / 78 | 452 c | 234 | 436 |
+| 48 | Normal | 0 | — | 0 / 0  | 42 / 85 | 449 c | 233 | 392 |
+| 49 | Normal | 0 | — | 0 / 0  | 28 / 86 | 474 c | 129 | 255 |
+| 50 | Normal | 0 | — | 0 / 0  | 41 / 122 | 452 c | 252 | 436 |
+| 51 | Normal | 0 | — | 0 / 0  | 53 / 165 | 440 c | 300 | 512 |
+| 52 | Normal | 0 | — | 0 / 0  | 50 / 156 | 434 c | 340 | 494 |
+| 53 | Normal | 0 | — | 0 / 0  | 52 / 141 | 431 c | 290 | 462 |
+| 54 | Normal | 0 | — | 0 / 0  | 53 / 136 | 428 c | 289 | 439 |
+| 55 | Normal | 0 | — | 0 / 0  | 50 / 110 | 437 c | 268 | 418 |
+| 56 | Normal | 0 | — | 0 / 0  | 55 / 116 | 424 c | 321 | 555 |
+| 57 | Normal | 0 | — | 0 / 0  | 71 / 186 | 416 c | 426 | 542 |
+| 58 | Normal | 0 | — | 0 / 0  | 93 / 990 | 384 c | 9808 | 2259 |
+| 59 | Normal | 0 | — | 0 / 0  | 190 / 818 | 265 c | 4456 | 2803 |
+| 60 | Normal | 32 | — | 54 / 4 {'Reclaimable': 4} | 272 / 678 | 169 t | 1856 | 3226 |
+| 61 | Normal | 512 | — | 51477 / 346 {'Reclaimable': 212, 'Unmovable': 134} | 346 / 50968 | 166 t | 555 | 50975 |
+| 62 | Normal | 512 | — | 162631 / 512 {'Unmovable': 512} | 512 / 159995 | 0 T | 2931 | 159996 |
+| 63 | Normal | 511 | — | 127945 / 388 {'Unmovable': 388} | 511 / 187867 | 1 T | 2894 | 125318 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 0 | 2 |
+
+#### `steer10pilotcaprsv32wmstrict-64g/run1` (steer10) at p5-before — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 38 | Normal | 0 | — | 0 / 0  | 14 / 35 | 477 c | 589 | 67 |
+| 44 | Normal | 0 | — | 0 / 0  | 17 / 44 | 476 c | 530 | 98 |
+| 46 | Normal | 0 | — | 0 / 0  | 15 / 50 | 465 c | 908 | 256 |
+| 47 | Normal | 0 | — | 0 / 0  | 19 / 53 | 452 c | 1119 | 249 |
+| 48 | Normal | 0 | — | 0 / 0  | 25 / 90 | 449 c | 1338 | 302 |
+| 49 | Normal | 0 | — | 0 / 0  | 9 / 41 | 474 c | 785 | 119 |
+| 50 | Normal | 0 | — | 0 / 0  | 24 / 65 | 452 c | 1523 | 321 |
+| 51 | Normal | 0 | — | 0 / 0  | 32 / 112 | 440 c | 1565 | 319 |
+| 52 | Normal | 0 | — | 0 / 0  | 27 / 149 | 434 c | 2134 | 346 |
+| 53 | Normal | 0 | — | 0 / 0  | 19 / 130 | 431 c | 1961 | 423 |
+| 54 | Normal | 0 | — | 0 / 0  | 28 / 91 | 428 c | 1779 | 301 |
+| 55 | Normal | 0 | — | 0 / 0  | 20 / 45 | 438 c | 1217 | 343 |
+| 56 | Normal | 0 | — | 0 / 0  | 34 / 140 | 424 c | 2206 | 422 |
+| 57 | Normal | 0 | — | 0 / 0  | 25 / 74 | 416 c | 1938 | 438 |
+| 58 | Normal | 0 | — | 0 / 0  | 62 / 315 | 384 c | 15016 | 764 |
+| 59 | Normal | 0 | — | 0 / 0  | 109 / 426 | 265 c | 12331 | 1325 |
+| 60 | Normal | 32 | — | 1394 / 6 {'Reclaimable': 6} | 166 / 2402 | 167 t | 12081 | 3329 |
+| 61 | Normal | 512 | — | 109099 / 382 {'Reclaimable': 248, 'Unmovable': 134} | 382 / 105467 | 130 t | 3685 | 105654 |
+| 62 | Normal | 512 | — | 179401 / 512 {'Unmovable': 512} | 512 / 163083 | 0 T | 16503 | 163969 |
+| 63 | Normal | 511 | — | 146671 / 388 {'Unmovable': 388} | 511 / 191525 | 1 T | 17913 | 130194 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 18 | 0 |
+
+#### `steer4pilotcap-64g/run1` (steer4) at p0-boot — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 62 / 6104 | 345 | 73022 | 12445 |
+| 61 | Normal | 156 | — | 49493 / 153 {'Reclaimable': 19, 'Unmovable': 134} | 153 / 51869 | 410 | 57 | 51869 |
+| 62 | Normal | 512 | — | 158630 / 512 {'Unmovable': 512} | 512 / 160559 | 192 | 2926 | 160497 |
+| 63 | Normal | 511 | — | 123804 / 388 {'Unmovable': 388} | 511 / 185681 | 143 | 2863 | 123153 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261996 | 0 | 148 | 0 |
+
+#### `steer4pilotcap-64g/run1` (steer4) at pA-aged — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 94 | — | 2050 / 6 {'Reclaimable': 2, 'CMA': 4} | 38 / 18434 | 475 | 0 | 2050 |
+| 4 | Normal | 0 | — | 0 / 0  | 2 / 2 | 511 | 42 | 26 |
+| 6 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 85 | 41 |
+| 7 | Normal | 0 | — | 0 / 0  | 3 / 5 | 511 | 51 | 19 |
+| 9 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 31 | 21 |
+| 10 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 46 | 32 |
+| 11 | Normal | 0 | — | 0 / 0  | 2 / 4 | 511 | 31 | 35 |
+| 12 | Normal | 0 | — | 0 / 0  | 2 / 4 | 511 | 22 | 28 |
+| 13 | Normal | 0 | — | 8 / 2 {'Movable': 2} | 4 / 12 | 511 | 26 | 30 |
+| 14 | Normal | 0 | — | 0 / 0  | 1 / 2 | 511 | 8 | 8 |
+| 15 | Normal | 1 | — | 28 / 3 {'Movable': 2, 'Reclaimable': 1} | 4 / 29 | 511 | 16 | 57 |
+| 16 | Normal | 6 | — | 218 / 6 {'Reclaimable': 5, 'Unmovable': 1} | 7 / 178 | 511 | 61 | 192 |
+| 17 | Normal | 0 | — | 0 / 0  | 2 / 4 | 511 | 21 | 15 |
+| 18 | Normal | 0 | — | 0 / 0  | 1 / 2 | 511 | 10 | 18 |
+| 19 | Normal | 0 | — | 0 / 0  | 2 / 11 | 511 | 133 | 19 |
+| 20 | Normal | 1 | — | 16 / 2 {'Reclaimable': 1, 'Movable': 1} | 3 / 18 | 511 | 20 | 29 |
+| 21 | Normal | 1 | — | 10 / 1 {'Reclaimable': 1} | 2 / 12 | 511 | 10 | 34 |
+| 22 | Normal | 0 | — | 11 / 2 {'Movable': 2} | 2 / 13 | 511 | 10 | 28 |
+| 23 | Normal | 0 | — | 0 / 0  | 2 / 4 | 511 | 16 | 16 |
+| 24 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 35 | 27 |
+| 25 | Normal | 15 | — | 294 / 16 {'Reclaimable': 14, 'Unmovable': 1, 'Movable': 1} | 16 / 249 | 511 | 61 | 276 |
+| 26 | Normal | 1 | — | 7 / 1 {'Reclaimable': 1} | 1 / 7 | 511 | 24 | 35 |
+| 28 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 28 | 36 |
+| 30 | Normal | 0 | — | 0 / 0  | 3 / 17 | 511 | 115 | 47 |
+| 31 | Normal | 0 | — | 2 / 1 {'Movable': 1} | 1 / 2 | 511 | 13 | 17 |
+| 32 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 2 / 2 | 511 | 16 | 8 |
+| 34 | Normal | 0 | — | 0 / 0  | 3 / 10 | 511 | 31 | 29 |
+| 37 | Normal | 0 | — | 0 / 0  | 2 / 2 | 511 | 6 | 14 |
+| 38 | Normal | 0 | — | 0 / 0  | 1 / 4 | 511 | 9 | 19 |
+| 39 | Normal | 0 | — | 0 / 0  | 3 / 7 | 511 | 37 | 25 |
+| 40 | Normal | 1 | — | 16 / 1 {'Reclaimable': 1} | 1 / 16 | 511 | 26 | 46 |
+| 43 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 2 / 2 | 511 | 15 | 9 |
+| 44 | Normal | 0 | — | 0 / 0  | 1 / 3 | 511 | 78 | 42 |
+| 45 | Normal | 0 | — | 10 / 4 {'Movable': 4} | 6 / 16 | 511 | 40 | 60 |
+| 46 | Normal | 0 | — | 0 / 0  | 2 / 2 | 511 | 21 | 21 |
+| 47 | Normal | 0 | — | 3 / 1 {'Movable': 1} | 4 / 6 | 511 | 14 | 30 |
+| 48 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 13 | 19 |
+| 50 | Normal | 0 | — | 0 / 0  | 2 / 2 | 511 | 13 | 31 |
+| 51 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 4 / 4 | 511 | 31 | 49 |
+| 53 | Normal | 0 | — | 2 / 1 {'Movable': 1} | 4 / 15 | 511 | 25 | 25 |
+| 54 | Normal | 1 | — | 35 / 2 {'Movable': 1, 'Unmovable': 1} | 6 / 31 | 511 | 41 | 50 |
+| 55 | Normal | 2 | — | 58 / 2 {'Reclaimable': 2} | 3 / 59 | 511 | 26 | 84 |
+| 56 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 | 19 | 21 |
+| 57 | Normal | 0 | — | 8 / 2 {'Movable': 2} | 4 / 12 | 511 | 31 | 35 |
+| 58 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 2 / 3 | 511 | 44 | 54 |
+| 59 | Normal | 2 | — | 87 / 7 {'Reclaimable': 1, 'Movable': 5, 'Unmovable': 1} | 10 / 54 | 511 | 115 | 132 |
+| 60 | Normal | 155 | — | 5842 / 223 {'Reclaimable': 72, 'Unmovable': 79, 'Movable': 72} | 226 / 3708 | 498 | 3338 | 3552 |
+| 61 | Normal | 115 | — | 49496 / 356 {'Movable': 241, 'Reclaimable': 16, 'Unmovable': 99} | 367 / 48624 | 410 | 2542 | 49656 |
+| 62 | Normal | 256 | — | 157921 / 512 {'Unmovable': 256, 'Movable': 256} | 512 / 159460 | 163 | 14792 | 163551 |
+| 63 | Normal | 418 | — | 129276 / 388 {'Unmovable': 295, 'Movable': 93} | 512 / 188704 | 125 | 8832 | 126340 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 262000 | 0 | 32 | 28 |
+
+#### `steer4pilotcap-64g/run1` (steer4) at p5-before — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 94 | — | 2050 / 6 {'Reclaimable': 2, 'CMA': 4} | 38 / 18434 | 475 | 0 | 2050 |
+| 4 | Normal | 2 | — | 268 / 2 {'Reclaimable': 2} | 6 / 273 | 510 | 676 | 288 |
+| 5 | Normal | 2 | — | 280 / 2 {'Reclaimable': 2} | 4 / 284 | 511 | 24 | 296 |
+| 7 | Normal | 2 | — | 325 / 2 {'Reclaimable': 2} | 2 / 325 | 511 | 136 | 341 |
+| 10 | Normal | 2 | — | 264 / 2 {'Reclaimable': 2} | 4 / 268 | 510 | 320 | 312 |
+| 11 | Normal | 4 | — | 591 / 4 {'Reclaimable': 4} | 7 / 595 | 510 | 135 | 624 |
+| 13 | Normal | 2 | — | 341 / 4 {'Movable': 2, 'Reclaimable': 2} | 6 / 348 | 510 | 574 | 410 |
+| 14 | Normal | 2 | — | 298 / 2 {'Reclaimable': 2} | 3 / 300 | 511 | 75 | 303 |
+| 15 | Normal | 3 | — | 494 / 5 {'Movable': 2, 'Reclaimable': 3} | 4 / 493 | 510 | 92 | 493 |
+| 16 | Normal | 8 | — | 1344 / 8 {'Reclaimable': 7, 'Unmovable': 1} | 8 / 1134 | 509 | 297 | 1155 |
+| 18 | Normal | 4 | — | 485 / 4 {'Reclaimable': 4} | 5 / 486 | 510 | 71 | 502 |
+| 20 | Normal | 5 | — | 798 / 6 {'Reclaimable': 5, 'Movable': 1} | 7 / 800 | 510 | 61 | 832 |
+| 21 | Normal | 1 | — | 118 / 1 {'Reclaimable': 1} | 3 / 125 | 511 | 45 | 153 |
+| 22 | Normal | 2 | — | 288 / 4 {'Movable': 2, 'Reclaimable': 2} | 5 / 299 | 511 | 113 | 357 |
+| 23 | Normal | 2 | — | 420 / 2 {'Reclaimable': 2} | 2 / 420 | 510 | 92 | 424 |
+| 24 | Normal | 2 | — | 291 / 2 {'Reclaimable': 2} | 4 / 294 | 511 | 158 | 309 |
+| 25 | Normal | 15 | — | 2578 / 16 {'Reclaimable': 14, 'Unmovable': 1, 'Movable': 1} | 18 / 2384 | 506 | 348 | 2406 |
+| 26 | Normal | 3 | — | 514 / 3 {'Reclaimable': 3} | 5 / 518 | 508 | 1283 | 559 |
+| 27 | Normal | 2 | — | 361 / 2 {'Reclaimable': 2} | 4 / 369 | 511 | 50 | 391 |
+| 29 | Normal | 4 | — | 696 / 4 {'Reclaimable': 4} | 5 / 698 | 510 | 87 | 713 |
+| 30 | Normal | 2 | — | 278 / 2 {'Reclaimable': 2} | 5 / 282 | 510 | 484 | 338 |
+| 31 | Normal | 2 | — | 306 / 3 {'Reclaimable': 2, 'Movable': 1} | 4 / 308 | 511 | 156 | 316 |
+| 32 | Normal | 4 | — | 571 / 5 {'Reclaimable': 4, 'Movable': 1} | 7 / 574 | 510 | 72 | 578 |
+| 33 | Normal | 2 | — | 267 / 2 {'Reclaimable': 2} | 4 / 269 | 511 | 67 | 280 |
+| 35 | Normal | 2 | — | 378 / 2 {'Reclaimable': 2} | 2 / 378 | 511 | 77 | 413 |
+| 39 | Normal | 2 | — | 260 / 2 {'Reclaimable': 2} | 5 / 263 | 511 | 121 | 299 |
+| 40 | Normal | 1 | — | 161 / 1 {'Reclaimable': 1} | 3 / 163 | 511 | 135 | 210 |
+| 42 | Normal | 2 | — | 393 / 2 {'Reclaimable': 2} | 6 / 399 | 510 | 580 | 421 |
+| 43 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 1 / 3 | 511 | 4 | 12 |
+| 45 | Normal | 2 | — | 276 / 6 {'Reclaimable': 2, 'Movable': 4} | 8 / 284 | 510 | 198 | 333 |
+| 46 | Normal | 2 | — | 268 / 2 {'Reclaimable': 2} | 2 / 268 | 511 | 98 | 306 |
+| 47 | Normal | 0 | — | 3 / 1 {'Movable': 1} | 1 / 9 | 511 | 12 | 36 |
+| 50 | Normal | 2 | — | 334 / 2 {'Reclaimable': 2} | 4 / 337 | 511 | 92 | 354 |
+| 51 | Normal | 0 | — | 1 / 1 {'Movable': 1} | 1 / 3 | 511 | 4 | 12 |
+| 53 | Normal | 4 | — | 602 / 5 {'Reclaimable': 4, 'Movable': 1} | 7 / 607 | 510 | 122 | 622 |
+| 54 | Normal | 5 | — | 665 / 6 {'Reclaimable': 4, 'Movable': 1, 'Unmovable': 1} | 8 / 569 | 510 | 218 | 575 |
+| 55 | Normal | 4 | — | 520 / 4 {'Reclaimable': 4} | 7 / 523 | 508 | 1151 | 569 |
+| 57 | Normal | 2 | — | 308 / 4 {'Movable': 2, 'Reclaimable': 2} | 8 / 313 | 510 | 377 | 363 |
+| 59 | Normal | 4 | — | 746 / 8 {'Reclaimable': 3, 'Unmovable': 1, 'Movable': 4} | 13 / 581 | 509 | 578 | 698 |
+| 60 | Normal | 207 | — | 34813 / 271 {'Reclaimable': 124, 'Unmovable': 78, 'Movable': 69} | 279 / 22918 | 436 | 15563 | 23251 |
+| 61 | Normal | 115 | — | 56285 / 345 {'Movable': 230, 'Reclaimable': 16, 'Unmovable': 99} | 363 / 51220 | 379 | 14400 | 53309 |
+| 62 | Normal | 256 | — | 157690 / 512 {'Unmovable': 256, 'Movable': 256} | 512 / 158708 | 112 | 40501 | 164269 |
+| 63 | Normal | 418 | — | 145988 / 388 {'Unmovable': 295, 'Movable': 93} | 512 / 189946 | 73 | 32833 | 129169 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 262001 | 0 | 87 | 5 |
+
+#### `gigapilotcap-64g/run1` (giga) at p0-boot — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 163996 / 512 {'Unmovable': 512} | 512 / 160883 | 189 | 4370 | 160885 |
+| 5 | Normal | 512 | 0 | 157909 / 512 {'Unmovable': 512} | 512 / 158897 | 200 | 518 | 158896 |
+| 6 | Normal | 34 | 0 | 9962 / 30 {'Unmovable': 10, 'Reclaimable': 20} | 89 / 20079 | 308 | 73170 | 31235 |
+| 63 | Normal | 0 | 0 | 0 / 0  | 123 / 62528 | 388 | 960 | 0 |
+| 64 | Normal | 0 | 0 | 0 / 0  | 512 / 262009 | 0 | 135 | 0 |
+
+#### `gigapilotcap-64g/run1` (giga) at pA-aged — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 167987 / 512 {'Unmovable': 511, 'Reclaimable': 1} | 512 / 162994 | 182 | 5342 | 163187 |
+| 5 | Normal | 512 | 0 | 165553 / 512 {'Unmovable': 512} | 512 / 161408 | 187 | 4415 | 161568 |
+| 6 | Normal | 78 | 0 | 8267 / 77 {'Unmovable': 10, 'Reclaimable': 67} | 85 / 8289 | 495 | 28 | 8376 |
+| 7 | Normal | 0 | 0 | 0 / 0  | 4 / 26 | 511 | 24 | 120 |
+| 8 | Normal | 0 | 0 | 0 / 0  | 2 / 4 | 511 | 7 | 25 |
+| 9 | Normal | 3 | 0 | 63 / 3 {'Reclaimable': 3} | 14 / 106 | 511 | 62 | 201 |
+| 10 | Normal | 11 | 0 | 272 / 11 {'Reclaimable': 11} | 15 / 285 | 511 | 22 | 306 |
+| 11 | Normal | 4 | 0 | 82 / 4 {'Reclaimable': 4} | 14 / 127 | 511 | 64 | 214 |
+| 12 | Normal | 0 | 0 | 0 / 0  | 9 / 31 | 511 | 46 | 78 |
+| 13 | Normal | 4 | 0 | 94 / 4 {'Reclaimable': 4} | 13 / 150 | 511 | 96 | 278 |
+| 14 | Normal | 0 | 0 | 0 / 0  | 8 / 42 | 511 | 45 | 75 |
+| 15 | Normal | 2 | 0 | 29 / 2 {'Reclaimable': 2} | 9 / 50 | 511 | 37 | 64 |
+| 16 | Normal | 3 | 0 | 77 / 3 {'Reclaimable': 3} | 7 / 85 | 511 | 18 | 103 |
+| 17 | Normal | 5 | 0 | 100 / 5 {'Reclaimable': 5} | 14 / 128 | 511 | 64 | 196 |
+| 18 | Normal | 2 | 0 | 39 / 2 {'Reclaimable': 2} | 6 / 54 | 511 | 27 | 92 |
+| 19 | Normal | 2 | 0 | 39 / 2 {'Reclaimable': 2} | 9 / 95 | 511 | 42 | 113 |
+| 20 | Normal | 5 | 0 | 111 / 5 {'Reclaimable': 5} | 10 / 132 | 511 | 33 | 142 |
+| 21 | Normal | 4 | 0 | 45 / 4 {'Reclaimable': 4} | 13 / 103 | 511 | 130 | 171 |
+| 22 | Normal | 0 | 0 | 0 / 0  | 12 / 77 | 511 | 141 | 187 |
+| 23 | Normal | 1 | 0 | 13 / 1 {'Reclaimable': 1} | 5 / 58 | 511 | 76 | 165 |
+| 24 | Normal | 1 | 0 | 12 / 1 {'Reclaimable': 1} | 11 / 44 | 511 | 109 | 103 |
+| 25 | Normal | 3 | 0 | 74 / 3 {'Reclaimable': 3} | 7 / 92 | 511 | 44 | 146 |
+| 26 | Normal | 1 | 0 | 14 / 1 {'Reclaimable': 1} | 4 / 25 | 511 | 34 | 60 |
+| 27 | Normal | 0 | 0 | 0 / 0  | 3 / 16 | 511 | 12 | 8 |
+| 28 | Normal | 7 | 0 | 137 / 7 {'Reclaimable': 7} | 10 / 146 | 511 | 23 | 186 |
+| 29 | Normal | 1 | 0 | 17 / 1 {'Reclaimable': 1} | 8 / 47 | 511 | 53 | 124 |
+| 30 | Normal | 0 | 0 | 0 / 0  | 5 / 22 | 511 | 40 | 80 |
+| 31 | Normal | 1 | 0 | 18 / 1 {'Reclaimable': 1} | 9 / 52 | 511 | 57 | 113 |
+| 32 | Normal | 3 | 0 | 80 / 3 {'Reclaimable': 3} | 12 / 131 | 511 | 221 | 235 |
+| 33 | Normal | 3 | 0 | 72 / 3 {'Reclaimable': 3} | 5 / 79 | 511 | 11 | 101 |
+| 34 | Normal | 3 | 0 | 34 / 3 {'Reclaimable': 3} | 8 / 95 | 511 | 66 | 64 |
+| 35 | Normal | 2 | 0 | 21 / 2 {'Reclaimable': 2} | 7 / 55 | 511 | 82 | 99 |
+| 36 | Normal | 4 | 0 | 57 / 4 {'Reclaimable': 4} | 9 / 78 | 511 | 41 | 152 |
+| 37 | Normal | 0 | 0 | 0 / 0  | 9 / 44 | 511 | 61 | 115 |
+| 38 | Normal | 0 | 0 | 0 / 0  | 8 / 35 | 511 | 35 | 73 |
+| 39 | Normal | 1 | 0 | 45 / 1 {'Reclaimable': 1} | 7 / 73 | 511 | 41 | 152 |
+| 40 | Normal | 1 | 0 | 9 / 1 {'Reclaimable': 1} | 5 / 28 | 511 | 29 | 82 |
+| 41 | Normal | 0 | 0 | 0 / 0  | 5 / 35 | 511 | 38 | 106 |
+| 42 | Normal | 1 | 0 | 20 / 1 {'Reclaimable': 1} | 8 / 58 | 511 | 27 | 85 |
+| 43 | Normal | 0 | 0 | 0 / 0  | 8 / 54 | 511 | 59 | 121 |
+| 44 | Normal | 3 | 0 | 72 / 3 {'Reclaimable': 3} | 8 / 88 | 511 | 19 | 165 |
+| 45 | Normal | 0 | 0 | 0 / 0  | 4 / 11 | 511 | 27 | 29 |
+| 46 | Normal | 0 | 0 | 0 / 0  | 6 / 22 | 511 | 29 | 75 |
+| 47 | Normal | 1 | 0 | 33 / 1 {'Reclaimable': 1} | 9 / 59 | 511 | 50 | 119 |
+| 48 | Normal | 0 | 0 | 0 / 0  | 11 / 47 | 511 | 57 | 91 |
+| 49 | Normal | 0 | 0 | 0 / 0  | 8 / 18 | 511 | 48 | 44 |
+| 50 | Normal | 0 | 0 | 0 / 0  | 8 / 40 | 511 | 39 | 117 |
+| 51 | Normal | 0 | 0 | 0 / 0  | 12 / 38 | 511 | 65 | 143 |
+| 52 | Normal | 0 | 0 | 0 / 0  | 7 / 31 | 511 | 40 | 56 |
+| 53 | Normal | 0 | 0 | 0 / 0  | 10 / 56 | 511 | 84 | 148 |
+| 54 | Normal | 0 | 0 | 0 / 0  | 16 / 76 | 511 | 156 | 220 |
+| 55 | Normal | 0 | 0 | 0 / 0  | 27 / 112 | 511 | 177 | 303 |
+| 56 | Normal | 0 | 0 | 0 / 0  | 30 / 170 | 510 | 287 | 461 |
+| 57 | Normal | 0 | 0 | 0 / 0  | 23 / 145 | 511 | 175 | 309 |
+| 58 | Normal | 0 | 0 | 0 / 0  | 38 / 207 | 510 | 312 | 540 |
+| 59 | Normal | 0 | 0 | 0 / 0  | 16 / 71 | 511 | 136 | 188 |
+| 60 | Normal | 0 | 0 | 0 / 0  | 18 / 76 | 511 | 132 | 232 |
+| 61 | Normal | 0 | 0 | 0 / 0  | 32 / 185 | 510 | 263 | 557 |
+| 62 | Normal | 0 | 0 | 0 / 0  | 75 / 464 | 508 | 599 | 1125 |
+| 63 | Normal | 0 | 0 | 0 / 0  | 306 / 67579 | 339 | 16953 | 8968 |
+| 64 | Normal | 0 | 0 | 0 / 0  | 512 / 262022 | 0 | 25 | 14 |
+
+#### `gigapilotcap-64g/run1` (giga) at p5-before — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 182572 / 512 {'Unmovable': 511, 'Reclaimable': 1} | 512 / 164716 | 152 | 18108 | 165836 |
+| 5 | Normal | 512 | 0 | 178641 / 512 {'Unmovable': 512} | 512 / 163068 | 160 | 15833 | 164276 |
+| 6 | Normal | 171 | 0 | 40937 / 170 {'Unmovable': 10, 'Reclaimable': 160} | 177 / 40993 | 430 | 514 | 40978 |
+| 9 | Normal | 3 | 0 | 679 / 3 {'Reclaimable': 3} | 14 / 767 | 509 | 540 | 779 |
+| 10 | Normal | 11 | 0 | 2824 / 11 {'Reclaimable': 11} | 16 / 2859 | 502 | 1919 | 2857 |
+| 11 | Normal | 4 | 0 | 1043 / 4 {'Reclaimable': 4} | 12 / 1088 | 508 | 579 | 1072 |
+| 13 | Normal | 4 | 0 | 990 / 4 {'Reclaimable': 4} | 9 / 1003 | 508 | 791 | 1127 |
+| 15 | Normal | 2 | 0 | 516 / 2 {'Reclaimable': 2} | 6 / 525 | 510 | 249 | 651 |
+| 16 | Normal | 3 | 0 | 750 / 3 {'Reclaimable': 3} | 6 / 753 | 510 | 121 | 789 |
+| 17 | Normal | 5 | 0 | 1252 / 5 {'Reclaimable': 5} | 11 / 1267 | 508 | 496 | 1396 |
+| 18 | Normal | 2 | 0 | 451 / 2 {'Reclaimable': 2} | 4 / 460 | 510 | 219 | 520 |
+| 19 | Normal | 2 | 0 | 502 / 2 {'Reclaimable': 2} | 7 / 552 | 509 | 509 | 601 |
+| 20 | Normal | 5 | 0 | 1183 / 5 {'Reclaimable': 5} | 9 / 1251 | 508 | 282 | 1317 |
+| 21 | Normal | 4 | 0 | 914 / 4 {'Reclaimable': 4} | 9 / 932 | 509 | 482 | 944 |
+| 23 | Normal | 1 | 0 | 229 / 1 {'Reclaimable': 1} | 4 / 284 | 510 | 541 | 264 |
+| 24 | Normal | 1 | 0 | 220 / 1 {'Reclaimable': 1} | 8 / 262 | 510 | 400 | 364 |
+| 25 | Normal | 3 | 0 | 703 / 3 {'Reclaimable': 3} | 6 / 744 | 510 | 185 | 774 |
+| 26 | Normal | 1 | 0 | 240 / 1 {'Reclaimable': 1} | 3 / 246 | 510 | 321 | 303 |
+| 28 | Normal | 7 | 0 | 1577 / 7 {'Reclaimable': 7} | 8 / 1580 | 508 | 277 | 1588 |
+| 29 | Normal | 1 | 0 | 255 / 1 {'Reclaimable': 1} | 9 / 269 | 509 | 518 | 556 |
+| 31 | Normal | 1 | 0 | 251 / 1 {'Reclaimable': 1} | 7 / 263 | 508 | 1378 | 345 |
+| 32 | Normal | 3 | 0 | 757 / 3 {'Reclaimable': 3} | 9 / 776 | 508 | 842 | 907 |
+| 33 | Normal | 3 | 0 | 716 / 3 {'Reclaimable': 3} | 4 / 719 | 510 | 122 | 754 |
+| 34 | Normal | 3 | 0 | 663 / 3 {'Reclaimable': 3} | 6 / 669 | 509 | 594 | 677 |
+| 35 | Normal | 2 | 0 | 429 / 2 {'Reclaimable': 2} | 5 / 445 | 510 | 324 | 457 |
+| 36 | Normal | 4 | 0 | 887 / 4 {'Reclaimable': 4} | 7 / 955 | 509 | 310 | 1121 |
+| 39 | Normal | 1 | 0 | 252 / 1 {'Reclaimable': 1} | 6 / 265 | 508 | 1477 | 471 |
+| 40 | Normal | 1 | 0 | 219 / 1 {'Reclaimable': 1} | 6 / 297 | 510 | 348 | 255 |
+| 42 | Normal | 1 | 0 | 227 / 1 {'Reclaimable': 1} | 4 / 231 | 510 | 309 | 366 |
+| 44 | Normal | 3 | 0 | 638 / 3 {'Reclaimable': 3} | 7 / 651 | 510 | 173 | 721 |
+| 47 | Normal | 1 | 0 | 256 / 1 {'Reclaimable': 1} | 7 / 306 | 510 | 495 | 433 |
+| 63 | Normal | 0 | 0 | 0 / 0  | 273 / 63923 | 292 | 40873 | 9015 |
+| 64 | Normal | 0 | 0 | 0 / 0  | 512 / 262010 | 0 | 92 | 11 |
+
 ## Phase-A sampler series (64 GiB guests)
 
 #### `steer10agecaprsv32wmstrict-64g/run1` (steer10) — 12 samples, N = 64
@@ -678,3 +1044,48 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before (before t
 | 136 | 25389 | 18 / 63 (7,11,12,13,14,15,16,17,19,20,22,23,24,25,26) | — | 0 / 163850 | 1344 / 10 ; 110 ; 0 / 129 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 17109 | 0.3 / 17.1 |
 | 151 | 24107 | 18 / 63 (7,11,12,13,14,15,16,17,19,20,22,23,24,25,26) | — | 0 / 177226 | 1344 / 10 ; 110 ; 0 / 129 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 18988 | 0.3 / 19.2 |
 | 166 | 35796 | 18 / 63 (7,11,12,13,14,15,16,17,19,20,22,23,24,25,26) | — | 0 / 173127 | 1344 / 10 ; 110 ; 0 / 129 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 20824 | 0.3 / 22.1 |
+
+#### `steer10pilotcaprsv32wmstrict-64g/run1` (steer10) — 10 samples, N = 64
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11138 | 7 / 32 (60) | 60:496t 61:0T 62:0T 63:0T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 711 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 0.0 / 12 | 0.0 / 0.0 |
+| 3 | 1612 | 7 / 41 (60) | 60:32T 61:118t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 2.4 / 176 | 0.0 / 21.2 |
+| 6 | 24290 | 7 / 63 (60) | 60:57t 61:126t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 12.1 / 533 | 0.0 / 24.7 |
+| 9 | 16178 | 7 / 61 (60) | 60:57t 61:129t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 26.6 / 905 | 0.0 / 29.7 |
+| 11 | 37485 | 7 / 64 (60) | 60:45t 61:142t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 30.7 / 1167 | 0.0 / 31.5 |
+| 14 | 8375 | 7 / 64 (60) | 60:32T 61:148t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 47.8 / 1576 | 0.0 / 35.5 |
+| 16 | 1777 | 7 / 42 (60) | 60:32T 61:150t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 719 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 54.2 / 1894 | 0.0 / 37.9 |
+| 19 | 16435 | 7 / 63 (60) | 60:32T 61:153t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 71.9 / 2195 | 0.0 / 41.1 |
+| 21 | 18218 | 7 / 64 (60) | 60:32T 61:160t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 84.7 / 2584 | 0.0 / 43.9 |
+| 24 | 48529 | 7 / 64 (60) | 60:44t 61:164t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; 0 ; 0 ; 0 / 0 | 96.2 / 2811 | 0.0 / 45.6 |
+
+#### `steer4pilotcap-64g/run1` (steer4) — 10 samples, N = 64
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11520 | 7 / 50 (60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; — ; — ; — / — | 0.0 / 11 | 0.0 / 0.0 |
+| 3 | 7173 | 7 / 58 (60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; — ; — ; — / — | 2.5 / 205 | 9.6 / 3.4 |
+| 6 | 24086 | 7 / 63 (60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 720 ; 3 (3) ; — ; — ; — / — | 2.7 / 568 | 16.1 / 4.6 |
+| 9 | 2161 | 15 / 62 (27,33,37,43,51,55,57,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 811 ; 14 (10) ; — ; — ; — / — | 5.6 / 954 | 22.1 / 6.1 |
+| 11 | 16839 | 15 / 63 (27,33,37,43,51,55,57,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 838 ; 14 (10) ; — ; — ; — / — | 6.9 / 1224 | 23.8 / 7.6 |
+| 14 | 14626 | 17 / 64 (15,16,31,43,45,48,53,54,58,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 914 ; 32 (23) ; — ; — ; — / — | 8.3 / 1679 | 31.7 / 8.9 |
+| 16 | 5316 | 20 / 63 (15,16,17,19,31,38,43,45,48,53,54,58,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 932 ; 37 (28) ; — ; — ; — / — | 8.9 / 1991 | 34.5 / 9.9 |
+| 19 | 13670 | 17 / 63 (13,14,16,22,25,32,45,47,53,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 1027 ; 50 (38) ; — ; — ; — / — | 11.1 / 2345 | 39.9 / 10.7 |
+| 21 | 3449 | 20 / 63 (4,15,16,20,21,23,25,26,33,44,51,55,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 1104 ; 61 (45) ; — ; — ; — / — | 13.6 / 2764 | 46.3 / 11.8 |
+| 24 | 16204 | 17 / 63 (15,16,20,21,25,26,40,54,55,59,60) | — | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 1184 ; 63 (46) ; — ; — ; — / — | 15.5 / 3019 | 49.0 / 12.5 |
+
+#### `gigapilotcap-64g/run1` (giga) — 10 samples, N = 64
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 27008 | 38 / 49 (9,10,11,13,15,16,17,18,19,20,21,22,23,24,25,26,28,30,31,32,33,34,35,36,38,39,40,41,42,43,44,45,46,47,48) | — | 0 / 146125 | 1431 / 50 ; 123 ; 0 / 307 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 8 | 0.0 / 0.0 |
+| 4 | 1108 | 32 / 63 (9,10,11,13,15,16,17,18,19,20,21,22,23,24,25,26,28,30,31,32,33,34,35,36,39,40,42,44,47) | — | 0 / 211616 | 1431 / 50 ; 123 ; 0 / 307 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 2.4 / 365 | 5.9 / 2.2 |
+| 6 | 26163 | 32 / 63 (9,10,11,13,15,16,17,18,19,20,21,22,23,24,25,26,28,30,31,32,33,34,35,36,39,40,42,44,47) | — | 0 / 191575 | 1431 / 50 ; 123 ; 0 / 307 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 3.0 / 633 | 8.5 / 3.1 |
+| 9 | 16595 | 33 / 63 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,30,31,32,33,34,35,36,38,39,40,42,44,47) | — | 0 / 156962 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 9.6 / 1057 | 15.6 / 7.0 |
+| 11 | 5856 | 33 / 63 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,30,31,32,33,34,35,36,38,39,40,42,44,47) | — | 0 / 206693 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 11.4 / 1363 | 19.1 / 8.1 |
+| 14 | 23284 | 33 / 64 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,30,31,32,33,34,35,36,38,39,40,42,44,47) | — | 0 / 181797 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 15.9 / 1723 | 26.0 / 9.7 |
+| 16 | 2002 | 33 / 62 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,30,31,32,33,34,35,36,38,39,40,42,44,47) | — | 0 / 98845 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 18.9 / 2031 | 30.7 / 11.8 |
+| 19 | 35334 | 31 / 63 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,31,32,33,34,35,36,39,40,42,44,47) | — | 0 / 220446 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 22.1 / 2386 | 37.3 / 13.3 |
+| 22 | 5350 | 31 / 63 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,31,32,33,34,35,36,39,40,42,44,47) | — | 0 / 210033 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 25.9 / 2803 | 43.3 / 16.5 |
+| 24 | 27928 | 31 / 63 (9,10,11,13,15,16,17,18,19,20,21,23,24,25,26,28,29,31,32,33,34,35,36,39,40,42,44,47) | — | 0 / 180969 | 1439 / 50 ; 123 ; 0 / 313 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 26.9 / 3048 | 48.0 / 17.3 |

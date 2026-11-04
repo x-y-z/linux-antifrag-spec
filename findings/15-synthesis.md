@@ -335,7 +335,11 @@ no worse than the control's; every default stays. What remains of them is filed 
     THP fallback 0.026 % (control 0), kcompactd 23 s per 3 h with **no** watermark pass (the 32-block floor is never reached on a
     zone with 16 GiB of headroom; the 189 s of `14` were that pass), and the strict refusal's slow path now attributable: 2.96 M
     directly reclaimed pages, 32 k failed direct compactions, 17 memcg kills against 0 / 0.8 k / 1 for the control — the refusal
-    should redirect, not fail (TODO). The memory-full pilot and the second runs are in `19` §8 and §10.
+    should redirect, not fail (TODO). The memory-full pilot (`19` §8) keeps the containment (boot + 1, 57 of 61 clean against
+    19 and 30) and shows the cost at its worst: THP fallback 3.37 % against the control's 0.51 % (1.9–2.6 vs 1.6–2.0 % on 8 GiB),
+    278 M pages reclaimed directly, 1.14 M failed direct compactions, kswapd never woken — the zone is balanced as far as the
+    slow path can tell; the watermark pass still never runs (min `avail` 86 blocks). Rik's evacuation never runs on the large
+    guest either (gate closed). Second runs queued (`19` §10).
 
 ## 9. Reproduce
 

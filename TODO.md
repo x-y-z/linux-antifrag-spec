@@ -146,8 +146,10 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [x] **Scale** (→ `19`, 2026-11-04: 64 GiB guest, 61 gigablocks per zone — his visit budget of 64 cannot bind below 65 gigablocks; he opens 15 regions in the first 2 s, evacuation never runs): both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
   exercised as they would be on his 256 GiB hosts.
 - [ ] **Strict refusal should redirect, not fail** (19 §5, 2026-11-04): on the 64 GiB guest the production form reclaims 2.96 M pages
-  directly, fails 32 k direct compactions and takes 17 memcg kills in 3 h with 16 GiB free, the control none — the refusal returns NULL
-  from the fast path instead of picking an unprotected buddy from a clean region. Kernel patch + same-batch A/B.
+  directly, fails 32 k direct compactions and takes 17 memcg kills in 3 h with 16 GiB free, the control none; memory-full (19 §8): THP
+  fallback 3.37 % vs 0.51 %, 278 M pages reclaimed directly, 1.14 M failed direct compactions, kswapd never woken (`pageoutrun` 0) — the
+  refusal returns -ENOMEM from the fast path (`steer_mov_pick`, patch 9) instead of picking an unprotected buddy from a clean region, and
+  the slow path sees a balanced zone. Kernel patch + same-batch A/B on the 64 GiB guest. **First item before any default changes.**
 - [ ] **The control's walk cap** (19 §4): `vm.steer_scan` = 4096 is an absolute scan budget over free lists that grow with the zone;
   51 misses → 30 unforced opens in 2 s at 64 GiB (0 at 8 GiB). Pin down why the production form's walk stays short (87 vs 383 steps:
   a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
