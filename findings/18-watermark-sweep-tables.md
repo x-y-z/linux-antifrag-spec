@@ -14,7 +14,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10agecaprsv32wm16strict/run1` | r 32, wm 16 strict | 0 → 1 (1) | 3 / 5 | 0 ; 213.4 | 2.8 k / 4768 k (0.06 %) | 0.9 / 4.3 | 4718 | 0.7 / 181.7 | 19763 ; 45 % ; 12309 / 102700 | 126510 |
 | `steer10agecaprsv32wm64strict/run1` | r 32, wm 64 strict | 0 → 1 (1) | 3 / 5 | 0 ; 221.1 | 1.8 k / 4803 k (0.04 %) | 0.9 / 5.2 | 3852 | 0.9 / 232.7 | 22511 ; 42 % ; 15054 / 130408 | 125722 |
 | `steer10agecaprsv32wmstrict/run1` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 215.3 | 2.5 k / 4841 k (0.05 %) | 1.1 / 4.7 | 4835 | 0.7 / 189.0 | 21348 ; 43 % ; 13664 / 109481 | 131281 |
-| `steer10agecaprsv32wmstrict/run11` | r 32, wm 32 strict | (churn not finished) | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 269.9 | 2.4 k / 5526 k (0.04 %) | 0.9 / 4.3 | 4318 | 0.5 / 178.3 | 21915 ; 44 % ; 15468 / 115741 | 156661 |
+| `steer10agecaprsv32wmstrict/run12` | r 32, wm 32 strict | (churn not finished) | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 218.2 | 2.9 k / 4922 k (0.06 %) | 1.3 / 3.9 | 5571 | 0.5 / 190.9 | 21040 ; 43 % ; 13825 / 109656 | 130538 |
 | `steer10agecaprsv32wmstrict/run21` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 222.6 | 2.3 k / 4897 k (0.05 %) | 1.5 / 5.9 | 5344 | 0.8 / 195.0 | 21530 ; 43 % ; 13765 / 111579 | 132135 |
 | `steer10agecaprsv32wmstrict/run3` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 318.3 | 2.4 k / 5857 k (0.04 %) | 0.9 / 4.3 | 4425 | 0.4 / 156.4 | 22526 ; 43 % ; 16051 / 117325 | 191235 |
@@ -29,7 +30,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10agecaprsv32wm16strict/run1` | r = 32, wm 16 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 213351.1 | 126510 / 25947 / 3040 / 238 | 2.8 / 4765 | 0.9 / 4.3 | 4718 | 23.3 / 18.4 | 72 ; 19763 ; 12309 / 102700 | 0.7 / 181.7 | 124 ; 1/3 |
 | `steer10agecaprsv32wm64strict/run1` | r = 32, wm 64 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 221064.5 | 125722 / 25951 / 3013 / 238 | 1.8 / 4801 | 0.9 / 5.2 | 3852 | 18.4 / 13.8 | 96 ; 22511 ; 15054 / 130408 | 0.9 / 232.7 | 95 ; 1/3 |
 | `steer10agecaprsv32wmstrict/run1` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 215281.4 | 131281 / 26707 / 2966 / 238 | 2.5 / 4838 | 1.1 / 4.7 | 4835 | 22.6 / 17.2 | 99 ; 21348 ; 13664 / 109481 | 0.7 / 189.0 | 73 ; 1/3 |
-| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 269889.1 | 156661 / 33725 / 3440 / 239 | 2.4 / 5524 | 0.9 / 4.3 | 4318 | 21.9 / 17.2 | 75 ; 21915 ; 15468 / 115741 | 0.5 / 178.3 | 76 ; 1/3 |
+| `steer10agecaprsv32wmstrict/run12` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 218239.8 | 130538 / 26320 / 3043 / 238 | 2.9 / 4919 | 1.3 / 3.9 | 5571 | 24.6 / 18.2 | 80 ; 21040 ; 13825 / 109656 | 0.5 / 190.9 | 88 ; 1/3 |
 | `steer10agecaprsv32wmstrict/run21` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 222582.5 | 132135 / 27582 / 3112 / 238 | 2.3 / 4895 | 1.5 / 5.9 | 5344 | 22.9 / 16.2 | 105 ; 21530 ; 13765 / 111579 | 0.8 / 195.0 | 92 ; 1/3 |
 | `steer10agecaprsv32wmstrict/run3` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 318284.1 | 191235 / 42757 / 3751 / 239 | 2.4 / 5854 | 0.9 / 4.3 | 4425 | 22.1 / 17.3 | 59 ; 22526 ; 16051 / 117325 | 0.4 / 156.4 | 74 ; 1/3 |
@@ -44,7 +46,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10agecaprsv32wm16strict/run1` | r = 32, wm 16 strict | 0.7 / 0.7 | 181.7 / 181.7 | 72 ; 242.4 / 1212.4 | 43194 | 4958 ; 19763 ; 8843 ; 11494 | 12309 / 102700 | 10.0 ; 23.6 ; 139.9 | 242.3 / 1212.4 | 23.3 / 18.4 / 4.9 | 4.3 / 1.9 | 4718 | 2.8 / 4765 |
 | `steer10agecaprsv32wm64strict/run1` | r = 32, wm 64 strict | 0.9 / 0.9 | 232.7 / 232.7 | 96 ; 322.7 / 1518.6 | 61153 | 3764 ; 22511 ; 9410 ; 12346 | 15054 / 130408 | 11.3 ; 18.8 ; 137.6 | 322.6 / 1518.6 | 18.4 / 13.8 / 4.6 | 5.2 / 1.8 | 3852 | 1.8 / 4802 |
 | `steer10agecaprsv32wmstrict/run1` | r = 32, wm 32 strict | 0.7 / 0.7 | 189.0 / 189.0 | 99 ; 275.0 / 1397.3 | 51822 | 4446 ; 21348 ; 9236 ; 12139 | 13664 / 109481 | 12.9 ; 22.8 ; 129.1 | 274.8 / 1397.2 | 22.6 / 17.2 / 5.4 | 4.7 / 2.2 | 4835 | 2.5 / 4839 |
-| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | 0.5 / 0.5 | 178.3 / 178.3 | 75 ; 278.8 / 1459.9 | 53624 | 4719 ; 21915 ; 9551 ; 12554 | 15468 / 115741 | 11.3 ; 22.2 ; 123.1 | 278.7 / 1459.9 | 21.9 / 17.2 / 4.7 | 4.3 / 2.1 | 4318 | 2.4 / 5524 |
+| `steer10agecaprsv32wmstrict/run12` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r = 32, wm 32 strict | 0.5 / 0.5 | 190.9 / 190.9 | 80 ; 285.4 / 1339.2 | 50877 | 4329 ; 21040 ; 9123 ; 11949 | 13825 / 109656 | 13.3 ; 24.9 ; 130.9 | 285.3 / 1339.1 | 24.6 / 18.2 / 6.3 | 3.9 / 2.3 | 5571 | 2.9 / 4920 |
 | `steer10agecaprsv32wmstrict/run21` | r = 32, wm 32 strict | 0.8 / 0.8 | 195.0 / 195.0 | 105 ; 280.8 / 1380.1 | 52134 | 4311 ; 21530 ; 9238 ; 12057 | 13765 / 111579 | 15.0 ; 23.4 ; 147.1 | 280.7 / 1380.0 | 22.9 / 16.2 / 6.8 | 5.9 / 2.6 | 5344 | 2.3 / 4895 |
 | `steer10agecaprsv32wmstrict/run3` | r = 32, wm 32 strict | 0.4 / 0.4 | 156.4 / 156.4 | 59 ; 289.6 / 1527.5 | 54272 | 4652 ; 22526 ; 9666 ; 12626 | 16051 / 117325 | 11.5 ; 22.5 ; 127.8 | 289.5 / 1527.5 | 22.1 / 17.3 / 4.8 | 4.3 / 2.0 | 4425 | 2.4 / 5855 |
@@ -59,7 +62,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10agecaprsv32wm16strict/run1` | load 4.12 ; guests 2 ; AnonHuge 1536 / RSS 2173 MB | load 42.33 ; guests 7 ; AnonHuge 7680 / RSS 8383 MB |
 | `steer10agecaprsv32wm64strict/run1` | load 6.43 ; guests 4 ; AnonHuge 1024 / RSS 1467 MB | load 33.44 ; guests 5 ; AnonHuge 7680 / RSS 8379 MB |
 | `steer10agecaprsv32wmstrict/run1` | — | — |
-| `steer10agecaprsv32wmstrict/run11` | load 28.73 ; guests 7 ; AnonHuge 1536 / RSS 1850 MB | — |
+| `steer10agecaprsv32wmstrict/run11` | load 28.73 ; guests 7 ; AnonHuge 1536 / RSS 1850 MB | load 10.78 ; guests 2 ; AnonHuge 7680 / RSS 8390 MB |
+| `steer10agecaprsv32wmstrict/run12` | load 41.78 ; guests 11 ; AnonHuge 1536 / RSS 2104 MB | — |
 | `steer10agecaprsv32wmstrict/run2` | — | — |
 | `steer10agecaprsv32wmstrict/run21` | load 42.97 ; guests 8 ; AnonHuge 1024 / RSS 1402 MB | load 24.92 ; guests 4 ; AnonHuge 7680 / RSS 8386 MB |
 | `steer10agecaprsv32wmstrict/run3` | — | — |
@@ -257,6 +261,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10pilotcaprsv32wm16strict/run1` | r 32, wm 16 strict | 0 → 1 (1) | 3 / 5 | 0 ; 139.9 | 13.7 k / 595 k (2.30 %) | 56.0 / 291.0 | 266103 | 64.6 / 38.5 | 3497 ; 50 % ; 4419 / 8203 | 16116 |
 | `steer10pilotcaprsv32wm64strict/run1` | r 32, wm 64 strict | 0 → 1 (1) | 3 / 5 | 0 ; 172.8 | 14.3 k / 596 k (2.40 %) | 65.6 / 272.0 | 359959 | 60.9 / 44.4 | 3577 ; 50 % ; 4835 / 10519 | 15688 |
 | `steer10pilotcaprsv32wmstrict/run1` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 137.7 | 10.7 k / 573 k (1.86 %) | 50.8 / 259.7 | 240863 | 52.2 / 39.5 | 3469 ; 51 % ; 3521 / 8856 | 14000 |
+| `steer10pilotcaprsv32wmstrict/run11` | r 32, wm 32 strict | (churn not finished) | | | | | | | | |
 | `steer10pilotcaprsv32wmstrict/run2` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 132.5 | 15.9 k / 613 k (2.60 %) | 59.3 / 299.0 | 277975 | 79.2 / 53.3 | 3528 ; 51 % ; 4024 / 8588 | 17348 |
 | `steer10pilotcaprsv32wmstrict/run3` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 165.9 | 13.6 k / 621 k (2.20 %) | 67.8 / 302.9 | 364755 | 67.0 / 39.9 | 3430 ; 52 % ; 4341 / 9385 | 18737 |
 | `steer10pilotcaprsv32wmstrict/run4` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 150.0 | 14.2 k / 609 k (2.33 %) | 61.0 / 293.5 | 322830 | 64.2 / 41.7 | 3671 ; 51 % ; 3836 / 9288 | 16615 |
@@ -270,6 +275,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10pilotcaprsv32wm16strict/run1` | r = 32, wm 16 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 139872.5 | 16116 / 2068 / 423 / 33 | 13.7 / 582 | 56.0 / 291.0 | 266103 | 168.7 / 47.9 | 7907 ; 3497 ; 4419 / 8203 | 64.6 / 38.5 | 79 ; 1/3 |
 | `steer10pilotcaprsv32wm64strict/run1` | r = 32, wm 64 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 172804.1 | 15688 / 1998 / 402 / 33 | 14.3 / 582 | 65.6 / 272.0 | 359959 | 169.4 / 41.6 | 9580 ; 3577 ; 4835 / 10519 | 60.9 / 44.4 | 73 ; 1/3 |
 | `steer10pilotcaprsv32wmstrict/run1` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 137688.2 | 14000 / 1722 / 247 / 33 | 10.7 / 562 | 50.8 / 259.7 | 240863 | 141.9 / 41.1 | 8612 ; 3469 ; 3521 / 8856 | 52.2 / 39.5 | 179 ; 1/3 |
+| `steer10pilotcaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10pilotcaprsv32wmstrict/run2` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 132475.4 | 17348 / 2209 / 447 / 33 | 15.9 / 597 | 59.3 / 299.0 | 277975 | 175.5 / 48.3 | 7491 ; 3528 ; 4024 / 8588 | 79.2 / 53.3 | 96 ; 1/3 |
 | `steer10pilotcaprsv32wmstrict/run3` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 165946.2 | 18737 / 2343 / 483 / 33 | 13.6 / 607 | 67.8 / 302.9 | 364755 | 177.2 / 41.7 | 10569 ; 3430 ; 4341 / 9385 | 67.0 / 39.9 | 141 ; 2/3 |
 | `steer10pilotcaprsv32wmstrict/run4` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 149974.6 | 16615 / 2132 / 418 / 33 | 14.2 / 595 | 61.0 / 293.5 | 322830 | 159.5 / 44.4 | 9143 ; 3671 ; 3836 / 9288 | 64.2 / 41.7 | 106 ; 1/3 |
@@ -283,6 +289,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10pilotcaprsv32wm16strict/run1` | r = 32, wm 16 strict | 64.6 / 64.6 | 38.5 / 38.5 | 7907 ; 54.0 / 355.0 | 16651 | 870 ; 3497 ; 1734 ; 2446 | 4419 / 8203 | 350.3 ; 170.9 ; 2584.5 | 42.7 / 322.1 | 168.7 / 47.9 / 120.8 | 291.0 / 57.0 | 266103 | 13.7 / 582 |
 | `steer10pilotcaprsv32wm64strict/run1` | r = 32, wm 64 strict | 60.9 / 60.9 | 44.4 / 44.4 | 9580 ; 57.9 / 380.5 | 17451 | 662 ; 3577 ; 1803 ; 2646 | 4835 / 10519 | 368.1 ; 161.2 ; 2301.9 | 47.0 / 342.2 | 169.4 / 41.6 / 127.8 | 272.0 / 66.6 | 359959 | 14.3 / 582 |
 | `steer10pilotcaprsv32wmstrict/run1` | r = 32, wm 32 strict | 52.2 / 52.2 | 39.5 / 39.6 | 8612 ; 48.4 / 350.7 | 14413 | 665 ; 3469 ; 1781 ; 2592 | 3521 / 8856 | 333.5 ; 137.7 ; 1652.6 | 40.8 / 323.9 | 141.9 / 41.1 / 100.8 | 259.7 / 51.5 | 240863 | 10.7 / 563 |
+| `steer10pilotcaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10pilotcaprsv32wmstrict/run2` | r = 32, wm 32 strict | 79.2 / 79.2 | 53.3 / 53.5 | 7491 ; 56.6 / 372.9 | 18744 | 711 ; 3528 ; 1789 ; 2617 | 4024 / 8588 | 411.3 ; 177.5 ; 3019.4 | 44.2 / 332.4 | 175.5 / 48.3 / 127.2 | 299.0 / 60.2 | 277975 | 15.9 / 598 |
 | `steer10pilotcaprsv32wmstrict/run3` | r = 32, wm 32 strict | 67.0 / 67.0 | 39.9 / 39.9 | 10569 ; 57.0 / 366.1 | 18228 | 707 ; 3430 ; 1780 ; 2616 | 4341 / 9385 | 403.7 ; 170.9 ; 2574.2 | 45.3 / 324.1 | 177.2 / 41.7 / 135.5 | 302.9 / 68.7 | 364755 | 13.6 / 608 |
 | `steer10pilotcaprsv32wmstrict/run4` | r = 32, wm 32 strict | 64.2 / 64.2 | 41.7 / 41.7 | 9143 ; 56.2 / 387.6 | 17563 | 710 ; 3671 ; 1885 ; 2707 | 3836 / 9288 | 378.0 ; 154.2 ; 2598.0 | 45.6 / 345.9 | 159.5 / 44.4 / 115.1 | 293.5 / 61.8 | 322830 | 14.2 / 595 |
@@ -296,6 +303,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | `steer10pilotcaprsv32wm16strict/run1` | load 25.25 ; guests 6 ; AnonHuge 1536 / RSS 2171 MB | load 36.73 ; guests 6 ; AnonHuge 7680 / RSS 8392 MB |
 | `steer10pilotcaprsv32wm64strict/run1` | load 28.15 ; guests 7 ; AnonHuge 1024 / RSS 1467 MB | load 39.23 ; guests 7 ; AnonHuge 7680 / RSS 8400 MB |
 | `steer10pilotcaprsv32wmstrict/run1` | — | — |
+| `steer10pilotcaprsv32wmstrict/run11` | load 8.72 ; guests 9 ; AnonHuge 1024 / RSS 1467 MB | — |
 | `steer10pilotcaprsv32wmstrict/run2` | — | — |
 | `steer10pilotcaprsv32wmstrict/run3` | load 8.84 ; guests 4 ; AnonHuge 1536 / RSS 1850 MB | load 37.71 ; guests 6 ; AnonHuge 7680 / RSS 8390 MB |
 | `steer10pilotcaprsv32wmstrict/run4` | load 35.00 ; guests 7 ; AnonHuge 1536 / RSS 2041 MB | load 40.85 ; guests 4 ; AnonHuge 7680 / RSS 8386 MB |
@@ -404,7 +412,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | run | point | fresh claims churn → end (forced) | regions tainted, page_owner, end / clean of 8 | breaches ; strict refusals (M) | THP faults churn: fallback / attempts (share) | pgsteal direct / kswapd churn (M) | allocstall run | kswapd / kcompactd CPU s churn | wm passes churn ; no-progress share ; blocks tainted / clean | compiles churn |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `steer10agecaprsv32wmstrict/run1` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 215.3 | 2.5 k / 4841 k (0.05 %) | 1.1 / 4.7 | 4835 | 0.7 / 189.0 | 21348 ; 43 % ; 13664 / 109481 | 131281 |
-| `steer10agecaprsv32wmstrict/run11` | r 32, wm 32 strict | (churn not finished) | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 269.9 | 2.4 k / 5526 k (0.04 %) | 0.9 / 4.3 | 4318 | 0.5 / 178.3 | 21915 ; 44 % ; 15468 / 115741 | 156661 |
+| `steer10agecaprsv32wmstrict/run12` | r 32, wm 32 strict | (churn not finished) | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 218.2 | 2.9 k / 4922 k (0.06 %) | 1.3 / 3.9 | 5571 | 0.5 / 190.9 | 21040 ; 43 % ; 13825 / 109656 | 130538 |
 | `steer10agecaprsv32wmstrict/run21` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 222.6 | 2.3 k / 4897 k (0.05 %) | 1.5 / 5.9 | 5344 | 0.8 / 195.0 | 21530 ; 43 % ; 13765 / 111579 | 132135 |
 | `steer10agecaprsv32wmstrict/run3` | r 32, wm 32 strict | 0 → 1 (1) | 3 / 5 | 0 ; 318.3 | 2.4 k / 5857 k (0.04 %) | 0.9 / 4.3 | 4425 | 0.4 / 156.4 | 22526 ; 43 % ; 16051 / 117325 | 191235 |
@@ -416,7 +425,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | run | rule | fresh claims (forced): churn → end | regions label / page_owner: after churn → end, of 8 | regions with no non-movable content, end | breaches ; soft fallbacks ; strict refusals (k) | churn work: compiles / cache passes / tree cycles / anon rounds | THP faults churn: fallback / allocated (k) | pgsteal direct / kswapd churn (M) | allocstall run | compact_stall / success churn (k) | kcompactd wakes churn ; wm passes ; blocks tainted / clean | kswapd / kcompactd CPU s churn | THP probe p99 µs ; 1 GiB got of 3, end |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `steer10agecaprsv32wmstrict/run1` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 215281.4 | 131281 / 26707 / 2966 / 238 | 2.5 / 4838 | 1.1 / 4.7 | 4835 | 22.6 / 17.2 | 99 ; 21348 ; 13664 / 109481 | 0.7 / 189.0 | 73 ; 1/3 |
-| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 269889.1 | 156661 / 33725 / 3440 / 239 | 2.4 / 5524 | 0.9 / 4.3 | 4318 | 21.9 / 17.2 | 75 ; 21915 ; 15468 / 115741 | 0.5 / 178.3 | 76 ; 1/3 |
+| `steer10agecaprsv32wmstrict/run12` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 218239.8 | 130538 / 26320 / 3043 / 238 | 2.9 / 4919 | 1.3 / 3.9 | 5571 | 24.6 / 18.2 | 80 ; 21040 ; 13825 / 109656 | 0.5 / 190.9 | 88 ; 1/3 |
 | `steer10agecaprsv32wmstrict/run21` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 222582.5 | 132135 / 27582 / 3112 / 238 | 2.3 / 4895 | 1.5 / 5.9 | 5344 | 22.9 / 16.2 | 105 ; 21530 ; 13765 / 111579 | 0.8 / 195.0 | 92 ; 1/3 |
 | `steer10agecaprsv32wmstrict/run3` | r = 32, wm 32 strict | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 ; 318284.1 | 191235 / 42757 / 3751 / 239 | 2.4 / 5854 | 0.9 / 4.3 | 4425 | 22.1 / 17.3 | 59 ; 22526 ; 16051 / 117325 | 0.4 / 156.4 | 74 ; 1/3 |
@@ -428,7 +438,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | run | rule | kswapd CPU s churn / run | kcompactd CPU s churn / run | kcompactd wakes ; daemon migrate / free scanned (M) churn | pgmigrate_success churn (k) | wm: wakeups ; passes ; no-progress ; backoffs | wm blocks tainted / clean | wm: kswapd unbalanced ; suit continue ; finish continue (k) | wm migrate / free scanned (M) | compact_stall / success / fail run (k) | pgsteal kswapd / direct run (M) | allocstall run | THP fallback / alloc run (k) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `steer10agecaprsv32wmstrict/run1` | r = 32, wm 32 strict | 0.7 / 0.7 | 189.0 / 189.0 | 99 ; 275.0 / 1397.3 | 51822 | 4446 ; 21348 ; 9236 ; 12139 | 13664 / 109481 | 12.9 ; 22.8 ; 129.1 | 274.8 / 1397.2 | 22.6 / 17.2 / 5.4 | 4.7 / 2.2 | 4835 | 2.5 / 4839 |
-| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run11` | r = 32, wm 32 strict | 0.5 / 0.5 | 178.3 / 178.3 | 75 ; 278.8 / 1459.9 | 53624 | 4719 ; 21915 ; 9551 ; 12554 | 15468 / 115741 | 11.3 ; 22.2 ; 123.1 | 278.7 / 1459.9 | 21.9 / 17.2 / 4.7 | 4.3 / 2.1 | 4318 | 2.4 / 5524 |
+| `steer10agecaprsv32wmstrict/run12` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
 | `steer10agecaprsv32wmstrict/run2` | r = 32, wm 32 strict | 0.5 / 0.5 | 190.9 / 190.9 | 80 ; 285.4 / 1339.2 | 50877 | 4329 ; 21040 ; 9123 ; 11949 | 13825 / 109656 | 13.3 ; 24.9 ; 130.9 | 285.3 / 1339.1 | 24.6 / 18.2 / 6.3 | 3.9 / 2.3 | 5571 | 2.9 / 4920 |
 | `steer10agecaprsv32wmstrict/run21` | r = 32, wm 32 strict | 0.8 / 0.8 | 195.0 / 195.0 | 105 ; 280.8 / 1380.1 | 52134 | 4311 ; 21530 ; 9238 ; 12057 | 13765 / 111579 | 15.0 ; 23.4 ; 147.1 | 280.7 / 1380.0 | 22.9 / 16.2 / 6.8 | 5.9 / 2.6 | 5344 | 2.3 / 4895 |
 | `steer10agecaprsv32wmstrict/run3` | r = 32, wm 32 strict | 0.4 / 0.4 | 156.4 / 156.4 | 59 ; 289.6 / 1527.5 | 54272 | 4652 ; 22526 ; 9666 ; 12626 | 16051 / 117325 | 11.5 ; 22.5 ; 127.8 | 289.5 / 1527.5 | 22.1 / 17.3 / 4.8 | 4.3 / 2.0 | 4425 | 2.4 / 5855 |
@@ -440,7 +451,8 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | run | host at start: load 1 min ; guests ; guest RAM THP-backed | host at end |
 |---|---|---|
 | `steer10agecaprsv32wmstrict/run1` | — | — |
-| `steer10agecaprsv32wmstrict/run11` | load 28.73 ; guests 7 ; AnonHuge 1536 / RSS 1850 MB | — |
+| `steer10agecaprsv32wmstrict/run11` | load 28.73 ; guests 7 ; AnonHuge 1536 / RSS 1850 MB | load 10.78 ; guests 2 ; AnonHuge 7680 / RSS 8390 MB |
+| `steer10agecaprsv32wmstrict/run12` | load 41.78 ; guests 11 ; AnonHuge 1536 / RSS 2104 MB | — |
 | `steer10agecaprsv32wmstrict/run2` | — | — |
 | `steer10agecaprsv32wmstrict/run21` | load 42.97 ; guests 8 ; AnonHuge 1024 / RSS 1402 MB | load 24.92 ; guests 4 ; AnonHuge 7680 / RSS 8386 MB |
 | `steer10agecaprsv32wmstrict/run3` | — | — |
@@ -517,7 +529,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | 151 | 3001 | `53c[83] 60c[100] 52c[130] 36c[75] 55t[152]` | 224 / 0 | 17922 ; 11725 / 92067 ; 7699 | 0 ; 172446.6 ; 0 | 131 / 0 (0) | 2.3 / 4014 | 0.7 / 160.1 |
 | 166 | 2519 | `12c[23] 30c[30] 66c[67] 48c[50] 48t[130]` | 172 / 0 | 19635 ; 12643 / 101019 ; 8467 | 0 ; 195566.7 ; 0 | 131 / 0 (0) | 2.4 / 4435 | 0.7 / 174.3 |
 
-#### `steer10agecaprsv32wmstrict/run11` — 8 samples
+#### `steer10agecaprsv32wmstrict/run11` — 12 samples
 
 | t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail / low | wm passes ; blocks tainted / clean ; no-progress | soft fallbacks ; strict refusals (k) ; breaches | claims tainted / fresh (forced) | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
 |---|---|---|---|---|---|---|---|---|
@@ -529,6 +541,17 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | 76 | 3737 | `22c[69] 16c[62] 48c[84] 41c[83] 84t[151]` | 179 / 0 | 9002 ; 6614 / 47181 ; 3967 | 0 ; 100269.7 ; 0 | 126 / 0 (0) | 0.9 / 2187 | 0.1 / 80.6 |
 | 91 | 4712 | `78c[167] 88c[173] 89c[179] 78c[165] 105t[197]` | 406 / 0 | 10877 ; 7928 / 58029 ; 4760 | 0 ; 121187.9 ; 0 | 130 / 0 (0) | 1.1 / 2620 | 0.2 / 97.5 |
 | 106 | 2396 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[86]` | 0 / 1 | 12704 ; 9083 / 67134 ; 5572 | 0 ; 143704.9 ; 0 | 130 / 0 (0) | 1.3 / 3085 | 0.3 / 112.0 |
+| 121 | 2535 | `0c[3] 0c[2] 0c[2] 0c[2] 32T[88]` | 0 / 1 | 14588 ; 10344 / 76223 ; 6391 | 0 ; 169333.7 ; 0 | 130 / 0 (0) | 1.5 / 3577 | 0.3 / 125.0 |
+| 137 | 6596 | `27c[265] 6c[253] 5c[257] 18c[254] 40t[162]` | 64 / 0 | 16445 ; 11636 / 86320 ; 7176 | 0 ; 191304.2 ; 0 | 130 / 0 (0) | 1.8 / 4080 | 0.3 / 138.8 |
+| 152 | 1676 | `0c[141] 0c[166] 0c[180] 0c[146] 32T[116]` | 0 / 1 | 18276 ; 12996 / 95991 ; 7983 | 0 ; 220347.6 ; 0 | 130 / 0 (0) | 2.1 / 4583 | 0.4 / 152.1 |
+| 167 | 2080 | `0c[8] 0c[7] 0c[5] 0c[10] 32T[110]` | 0 / 1 | 20241 ; 14268 / 106749 ; 8839 | 0 ; 244824.4 ; 0 | 130 / 0 (0) | 2.2 / 5078 | 0.5 / 166.1 |
+
+#### `steer10agecaprsv32wmstrict/run12` — 2 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail / low | wm passes ; blocks tainted / clean ; no-progress | soft fallbacks ; strict refusals (k) ; breaches | claims tainted / fresh (forced) | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 4616 | `90c[159] 116c[180] 96c[161] 136c[189] 123t[170]` | 529 / 0 | 15 ; 23 / 175 ; 3 | 0 ; 1.2 ; 0 | 112 / 0 (0) | 0.0 / 1 | 0.0 / 0.9 |
+| 15 | 4084 | `2c[204] 1c[125] 39c[166] 8c[198] 32T[159]` | 50 / 0 | 1778 ; 1115 / 9106 ; 765 | 0 ; 14182.3 ; 0 | 130 / 0 (0) | 0.2 / 337 | 0.0 / 19.6 |
 
 #### `steer10agecaprsv32wmstrict/run2` — 12 samples
 
@@ -878,6 +901,21 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | 19 | 3076 | `0c[78] 0c[67] 0c[90] 0c[78] 32T[121]` | 0 / 1 | 2638 ; 2617 / 6828 ; 1347 | 0 ; 99819.6 ; 0 | 136 / 0 (0) | 7.9 / 421 | 38.6 / 31.5 |
 | 21 | 613 | `0c[0] 0c[0] 0c[2] 0c[1] 32T[82]` | 0 / 1 | 2976 ; 3053 / 7596 ; 1521 | 0 ; 123086.8 ; 0 | 136 / 0 (0) | 9.6 / 491 | 46.2 / 34.8 |
 | 24 | 540 | `0c[4] 0c[5] 0c[8] 0c[16] 32T[133]` | 0 / 1 | 3326 ; 3311 / 8659 ; 1709 | 0 ; 131328.2 ; 0 | 136 / 0 (0) | 10.7 / 559 | 51.2 / 38.1 |
+
+#### `steer10pilotcaprsv32wmstrict/run11` — 10 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail / low | wm passes ; blocks tainted / clean ; no-progress | soft fallbacks ; strict refusals (k) ; breaches | claims tainted / fresh (forced) | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 917 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[65]` | 0 / 1 | 50 ; 58 / 167 ; 19 | 0 ; 2134.6 ; 0 | 126 / 0 (0) | 0.0 / 2 | 0.0 / 0.6 |
+| 3 | 472 | `0c[4] 7c[10] 4c[8] 0c[10] 32T[131]` | 11 / 1 | 392 ; 455 / 882 ; 200 | 0 ; 22479.5 ; 0 | 135 / 0 (0) | 2.1 / 77 | 8.1 / 4.9 |
+| 5 | 1746 | `112c[120] 95c[105] 101c[109] 80c[110] 48t[137]` | 404 / 0 | 734 ; 803 / 1980 ; 370 | 0 ; 35932.3 ; 0 | 135 / 0 (0) | 2.7 / 123 | 10.8 / 9.3 |
+| 8 | 592 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[83]` | 0 / 1 | 1135 ; 1074 / 2808 ; 579 | 0 ; 53926.9 ; 0 | 135 / 0 (0) | 3.5 / 184 | 18.2 / 14.1 |
+| 11 | 3592 | `0c[197] 0c[209] 0c[182] 0c[161] 32T[134]` | 0 / 1 | 1519 ; 1341 / 3515 ; 804 | 0 ; 67456.3 ; 0 | 135 / 0 (0) | 4.7 / 255 | 23.7 / 17.4 |
+| 13 | 388 | `1c[4] 1c[4] 3c[4] 1c[3] 32T[107]` | 6 / 1 | 1876 ; 1580 / 4367 ; 1003 | 0 ; 76976.8 ; 0 | 135 / 0 (0) | 5.7 / 320 | 28.6 / 20.9 |
+| 16 | 426 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[135]` | 0 / 1 | 2239 ; 2074 / 5312 ; 1178 | 0 ; 99853.9 ; 0 | 135 / 0 (0) | 6.5 / 381 | 32.8 / 25.4 |
+| 19 | 1831 | `10c[79] 23c[98] 0c[61] 0c[65] 32T[118]` | 33 / 0 | 2576 ; 2324 / 5953 ; 1367 | 0 ; 113725.5 ; 0 | 135 / 0 (0) | 7.2 / 430 | 38.2 / 29.5 |
+| 21 | 1428 | `9c[91] 5c[79] 7c[96] 6c[89] 32T[97]` | 27 / 1 | 2884 ; 2922 / 6780 ; 1527 | 0 ; 140313.5 ; 0 | 135 / 0 (0) | 8.7 / 500 | 46.2 / 34.9 |
+| 24 | 512 | `2c[6] 0c[8] 1c[18] 2c[25] 32T[125]` | 5 / 1 | 3262 ; 3251 / 7963 ; 1729 | 0 ; 150103.5 ; 0 | 135 / 0 (0) | — / — | — |
 
 #### `steer10pilotcaprsv32wmstrict/run2` — 10 samples
 

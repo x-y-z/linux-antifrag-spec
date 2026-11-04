@@ -293,6 +293,22 @@ end-of-run probe, and the churn-time picture is a little better than "no cost": 
 fallback and a worst 128-fault sample 5× shorter than the control's. One pair, under a loaded host (load 40–44); the
 direction is clear, the magnitudes are one batch's.
 
+## 9. Batch D — the alone-vs-concurrent pair (review D10): filed, not run
+
+The plan's last step was one strict production run (`steer10agecaprsv32wmstrict/run6`) with no other guest on the host,
+to be compared with the concurrent runs of the same arm. The orchestrator (`host/wm18_plan.sh`) checked the host every
+10 min from 2026-11-04 14:02 to 20:02 UTC (36 checks, `pgrep -af qemu-system`): the host was never empty — other sessions'
+guests at every check (5 guests at 11 checks, 7 at 22, 8 at 3; never fewer than 5). It gave up after its 6 h budget and did not launch. Earlier
+in the day the host had been empty once (02:44, at the launch of batch A), for minutes.
+
+What exists instead: six concurrent runs of the arm (`run1`–`run5` and the `lat` variant of §8), all with 4–8 other guests
+on the host and the host record of each (`host-start.txt` / `host-end.txt`: load 4–43 at the start, 27–53 at the end;
+guest RAM THP-backed in every run). Across those the containment counts are identical and the churn-time kcompactd CPU
+spans 156–201 s with churn work 126–191 k compiles — the host's state moves the work done and the cost together, which
+is why the same-batch rule exists. The alone run would say how much of the 190 s is the host's contention; it remains the
+one open piece of D10 and should be run the next time `pgrep -af qemu-system | wc -l` reads 1 for long enough
+(`./host/wm18_batch.sh D steer10agecaprsv32wmstrict:6:2671:16200` from `experiments/quick-suite`).
+
 ## 10. What changes, what does not
 
 The `TODO` rule was "third runs before changing any default". The third runs are in (§6) and repeat the first two in every
@@ -319,7 +335,7 @@ What the batches add to `14`'s picture of the production form:
   in 8644 huge-page faults against 52 in 6376, worst 128-fault sample 34 against 168 ms.
 
 Filed, not changed: the `pc6` pair and the `lat` pair are one batch each (direction clear, magnitudes one batch's); the
-alone-vs-concurrent pair is §9's.
+alone-vs-concurrent pair (D10) was not run — the host was never empty in the 6 h the plan waited (§9).
 
 ## 11. Reproduce
 
