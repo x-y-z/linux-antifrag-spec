@@ -65,13 +65,13 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 
 ## From the watermark form (`findings/14` §6, 2026-10-31)
 
-- [ ] **Parameter sweep of the watermark.** 32 blocks, 0.5–4 s zone back-off, 2 s region defer, ≤ 8 region passes per wake and the
+- [x] **Parameter sweep of the watermark.** *(done 2026-11-04, findings/18 §3–§5: `vm.steer_wm_blocks` 8 / 16 / 64 against 32 on both mixes — containment identical, kcompactd CPU monotonic (−16 % … +19 %), requester side within one arm's spread; trigger 4 / 16 and defer 8 s as sysctls on the sweep kernel `steer10s` — the no-progress passes are cheap, the defer saves CPU by cleaning fewer blocks; every default stays)* 32 blocks, 0.5–4 s zone back-off, 2 s region defer, ≤ 8 region passes per wake and the
   "≥ 1 block of fragments" trigger were set once from the smoke A/B; 43–50 % of passes gain no block in a memory-full zone, and
   `wm_blocks = reserve` was a convenience. Sweep `vm.steer_wm_blocks` (smaller: less kcompactd CPU for the same containment if the
   reserve is what matters; larger: THP supply) and the trigger.
-- [ ] **Third runs before changing any default** (two per watermark arm, two patch-9 strict production runs, one per watermark arm on the
+- [x] **Third runs before changing any default** *(done 2026-11-04, findings/18 §6: soft watermark run3 and patch-9 strict run3 on the production mix, soft pilot run3, each with a control in the batch — all repeat runs 1–2; no default changed)* (two per watermark arm, two patch-9 strict production runs, one per watermark arm on the
   pilot). The arm differences are 10–100× or exact; the within-arm spread is small; a third run is still the normal step.
-- [ ] **kswapd interaction in memory-full mixes.** `pgdat_balanced()` keeps the node unbalanced below the watermark: a quarter of the
+- [x] **kswapd interaction in memory-full mixes.** *(done 2026-11-04, findings/18 §7: pilot with 6/8 of RAM of page cache in four files (`pc6`, `suite_wm18.sh`), strict vs control in one batch — kswapd CPU 0.64× the control's from schedstat; the bill is the requesters' direct reclaim 8.2× and stalls 5.6×, THP fallback 4.6 % vs 3.8 %; one pair)* `pgdat_balanced()` keeps the node unbalanced below the watermark: a quarter of the
   control's kswapd reclaim at 25 % headroom, twice the control's when memory is full. Not isolated; a mix with page cache to
   lose could pay more. Daemon cost from `/proc/<pid>/schedstat` (`suite_wm.sh` records it), not from `pgsteal_*` (inflated by
   large folios).
@@ -104,7 +104,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   (kswapd reclaim ≈ 2×, direct compaction ≈ 2×, stalls 0.24 M vs 32–35 k vs 0.18–1.97 M) from descriptive into results.
 - [ ] **Host record per run** (D10) *(the record is in place since 2026-11-03, `host/host_record.sh` → `host-start.txt` / `host-end.txt`; the guest RAM is THP-backed on the host in every run of the review batch — 14 §8.3; still open: the matched alone-vs-concurrent pair)*: QEMU `smaps` AnonHugePages of the guest RAM, host load and the other guests of the batch, into
   `results/<arm>/run<N>/host.txt`; a matched alone-vs-concurrent pair of the strict production arm.
-- [ ] **Churn-time THP latency** (A14): the end-of-run probe cannot support "no requester-visible cost" during the churn; sample
+- [x] **Churn-time THP latency** (A14) *(done 2026-11-04, findings/18 §8: `lat` token in `suite_wm18.sh`, 36 samples of 128 huge-page faults per run, strict + control in one batch — median faults equal, no sampler fallback vs 52, worst 128-fault sample 34 vs 168 ms)*: the end-of-run probe cannot support "no requester-visible cost" during the churn; sample
   `thp_probe.py` (or fault latency from the sampler) every `AGE_SAMPLE` in one strict + one control run of the same batch.
 - [x] **Formal refinement kernel → model** (B2, B3, B5, B6) *(done 2026-11-04, `Refinement.lean`, `findings/20` §1: `ktrace_bound`, `ktrace_strict_exact`; `mov_breach` is not an upper proxy of β — `movBreach_not_proxy`; 15 §3 corrected by addendum)*: state the mapping of 15 §3 (slot = whole pageblock, `live` / `mov` as
   blocks, fragments, relabelling, the start state's content in `peak`, `claim_fresh` vs fresh claims under a lifetime gate other than

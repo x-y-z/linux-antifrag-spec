@@ -251,7 +251,11 @@ A one-line kernel fix (drain first) removes class A on a quiet guest and is a ca
 
 ## 8. What remains open
 
-Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`.
+Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`. *Items 1–3 were worked on 2026-11-04 in `18-watermark-sweep.md`: the
+`wm_blocks` sweep (8 / 16 / 64 against 32, both mixes) and a trigger / defer sweep on a sysctl variant changed no containment
+count and moved only kcompactd's CPU (the no-progress passes are cheap); the third runs repeat the first two; kswapd's cost
+with page cache to lose is below the control's (the bill is the requesters' direct reclaim); churn-time THP latency (A14) is
+no worse than the control's; every default stays. What remains of them is filed there (§10).*
 
 1. **Watermark parameters were set once, not swept** (32 blocks, 0.5–4 s back-off, 2 s region
    defer, ≤ 8 regions per wake); 43–50 % no-progress passes say the "one block of fragments"

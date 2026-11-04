@@ -257,3 +257,82 @@ but through direct reclaim and stalls 5–8× the control's and a THP fallback r
 where the control has nothing left to allocate at 1 GiB. The trade is the same as `14` §5's, with the requester side a notch
 worse: the form should be documented as such, and the one-run pair wants a second run before any number here is quoted
 as a ratio with confidence (the same-batch rule holds; the batch had 7–8 other guests on the host).
+
+## 8. Batch C — churn-time THP latency (review A14): the `lat` pair
+
+Runs: `steer10agecaprsv32wmstrictlat/run1`, `steer4agecaplat/run1` (`suite_wm18.sh`, `lat`: every 300 s of the 3 h churn a
+sampler maps 256 MiB with MADV_HUGEPAGE, faults its 128 huge pages one by one and records each fault's time and the
+mapping's AnonHugePages — `thp_probe.py 0.25`, 36 samples per run; the end-of-run probe is unchanged). Production mix.
+Launched 2026-11-04 10:44 with 6–7 other guests on the host (6–7 at the end; host load 40–44 throughout, the most loaded
+batch of the set); churn work within 0.1 % (146.9 k / 147.0 k compiles). Full rows and the 36-row series of both runs:
+tables file, "Batch C".
+
+| arm | fresh claims churn → end | regions tainted / clean of 8 | samples | probe THP success min / median ; probe fallbacks / faults | fault µs p50 / p90 / p99, median over samples | worst sample p50 / p90 / p99 µs | 128 faults, total ms median / worst | samples with p50 > 300 µs | THP fallback / attempts churn (vmstat) | allocstall run | kswapd / kcompactd CPU s churn | end probe p50 / p99 µs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **strict watermark** | 0 → 1 (forced) | 3 / 5 | 36 | 1.000 / 1.000 ; 0 / 8644 | 107 / 140 / 1143 | 131 / 520 / 6493 (t = 15 min) | 20 / **34** | 0 | 2.4 k / 5225 k (0.05 %) | 6385 | 0.9 / 178.0 | 102 / 159 |
+| **control** | 5 → 5 | 5 / 3 | 36 | 0.767 / 1.000 ; 52 / 6376 | 109 / 153 / 1191 | 766 / 2948 / 11247 (t = 5 min) | 22 / **168** | 6 | 2.7 k / 5066 k (0.05 %) | 8607 | 2.8 / 1.8 | 79 / 124 |
+
+* **During the churn, a THP fault under the strict watermark is never slower than under the control at the median, and
+  its tails are shorter.** Median-over-samples p50 / p90 / p99 are 107 / 140 / 1143 µs against 109 / 153 / 1191 µs — the same
+  fault. The difference is in the bad samples: the control has six of 36 in which the median fault itself is 320–770 µs
+  (3–7× its usual), with p99s of 6–11 ms and 128 faults taking 73–168 ms in all; the strict arm's worst sample is a p99 of
+  6.5 ms with the median fault at 131 µs and the 128 faults done in 34 ms. Over the run, the sampler's 128 faults took a
+  median of 20 ms (strict) against 22 ms (control); the worst sample 34 against 168 ms.
+* **The sampler never fell back under the watermark; the control did twice.** 0 of 8644 sampler faults were served with
+  base pages in the strict run; 52 of 6376 in the control's (samples at 50 and 115 min, THP success 0.77 and 0.87). This is
+  the inventory the watermark keeps: 32 whole free pageblocks per zone outside the reserve are 32 huge pages that a
+  requester can have at once, where the control's zone is at the mercy of what the churn has just freed.
+* **The vmstat THP fallback rate is the same for both (0.05 %)** over 5 M churn faults — the churn's own faults are
+  mostly order-0 and small folios, and its huge-page share rarely has to wait. The sampler is the requester that asks for
+  128 huge pages in a row at a random moment of the churn; that is where the control shows the shortage.
+* **Containment and cost are as in every other batch**: the strict arm ends with the boot taints and 5 clean regions
+  after no fresh claim, the control with 5 claims and 3 clean regions; kcompactd 178 s against 1.8 s.
+
+Reading: A14 is answered. The watermark's "no requester-visible cost" (`14` §5) holds during the churn, not only at the
+end-of-run probe, and the churn-time picture is a little better than "no cost": the strict arm's THP requester sees no
+fallback and a worst 128-fault sample 5× shorter than the control's. One pair, under a loaded host (load 40–44); the
+direction is clear, the magnitudes are one batch's.
+
+## 10. What changes, what does not
+
+The `TODO` rule was "third runs before changing any default". The third runs are in (§6) and repeat the first two in every
+column; the sweeps are in (§3–§5); the defaults stay:
+
+| parameter | patch 10 | swept | result | decision |
+|---|---|---|---|---|
+| `vm.steer_wm_blocks` | 32 | 8, 16, 64 on both mixes (§3, §5) | containment identical at every point; kcompactd CPU monotonic in the setting (−16 % … +16 % production, −12 % … +19 % pilot); requester side within one arm's run-to-run spread; 8 has the worst clean-to-taint ratio and the most wakes on the pilot | **stays 32**; a deployment that wants the daemon cheaper can set 16 at no measured loss |
+| trigger (`vm.steer_wm_trigger` on the sweep kernel) | 1 block of fragments | 4, 16 (§4) | cuts the no-progress share from 53 % to 40 % and the passes by a quarter to a half, kcompactd CPU unchanged (empty passes are cheap), fewer or more-tainting blocks, requester side not better | **stays 1**; the constant is not made a sysctl in the series |
+| region defer (`vm.steer_wm_defer_ms`) | 2000 | 8000 (§4) | −33 % kcompactd CPU by cleaning 35 % fewer blocks; requester side not better | **stays 2000** |
+| `vm.steer_reserve_strict` | 1 (strict) | third runs of the soft form, both mixes (§6) | soft = the control's containment at 4× the control's kcompactd, three runs each | **stays strict** |
+
+What the batches add to `14`'s picture of the production form:
+
+* **The watermark holds nothing; the refusal does.** At every `wm_blocks` from 8 to 64, with every trigger and defer, the
+  containment is the same (0 fresh claims over the churn, boot taints + the storm's forced claim, 5 clean regions, 0
+  breaches). The watermark's job is the requesters' THP supply (§8) and it is a cost knob for kcompactd.
+* **Where the cost is.** kcompactd's time is migration, in proportion to the blocks it cleans (1.7–1.8 ms per block on the
+  production mix, 4–5 ms on the pilot); the 40–53 % empty passes are not a cost. kswapd's time is not the watermark's even
+  with page cache to lose (§7: 0.64× the control's). The requester-side bill of the strict refusal on the memory-full mix is
+  direct reclaim and stalls 5–8× the control's and, with a large cache set, a THP fallback rate above the control's (4.6 %
+  against 3.8 %) — the production form's known trade, a notch worse than `14` §8.2 measured.
+* **Churn-time latency (A14)** is no worse than the control's at the median and better in the tails: no sampler fallback
+  in 8644 huge-page faults against 52 in 6376, worst 128-fault sample 34 against 168 ms.
+
+Filed, not changed: the `pc6` pair and the `lat` pair are one batch each (direction clear, magnitudes one batch's); the
+alone-vs-concurrent pair is §9's.
+
+## 11. Reproduce
+
+* Kernels: `steer10`, `steer9`, `steer4` as in `14` §9; the sweep kernel from the `steer-wm` tree at patch 10 plus
+  `experiments/quick-suite/kernels/steer-wm/sweep/0001-*.patch`, built to `/raid/ziy/build/linux-steer10s` with the
+  `linux-steer-wm` config (`make -C /raid/ziy/src/linux-steer10s O=/raid/ziy/build/linux-steer10s -j64 Image`).
+* One batch: `./host/wm18_batch.sh NAME ARM:REP:PORT:MAXT[:KERNEL[:SUITE]] ...` from `experiments/quick-suite` under
+  `sg kvm` (the script calls `sg kvm -c` itself per guest); it waits for room (other guests + batch ≤ 8), launches the guests 20 s
+  apart, steps a taken port by 100, and writes `results/logs/wm18-NAME.log`. The whole plan of this note is
+  `./host/wm18_plan.sh` (`WAIT_A=0` to skip the wait for batch A). The specs used are in that script; e.g. the pc6 pair:
+  `steer10pilotcaprsv32wmstrictpc6:1:2653:7200:steer10:suite_wm18.sh steer4pilotcappc6:1:2654:7200:steer4:suite_wm18.sh`.
+* Tables: `./host/wm18_tables.sh` writes `findings/18-watermark-sweep-tables.md`; per batch
+  `python3 -I host/wm18_extra.py results ARM.. [--sweep|--lat|--host]` and `python3 -I host/wm_table.py results ARM.. [--cost|--series]`.
+* Guest side: `guest/suite_wm18.sh` = `suite_wm.sh` + the tokens `lat` (sampler period `LAT_SAMPLE`, default 300 s),
+  `pc<N>` (N/8 of RAM of page cache in four files), `trig<N>` / `defer<N>` (the sweep kernel's sysctls, set before phase A and
+  recorded in `env.txt`); `suite_wm.sh` itself is unchanged.
