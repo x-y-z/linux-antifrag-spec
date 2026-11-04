@@ -96,6 +96,42 @@ would save a sixth of kcompactd's CPU (≈ 0.3 % of one CPU over the churn) for 
 range; 64 would buy fallbacks and stalls that are already at the 0.05 % level for a sixth more daemon CPU. The pilot mix
 (§5), where the zone lives below the watermark, is the test that could separate them.
 
+## 4. Batch P3 — the trigger and the defer: `vm.steer_wm_trigger` 4 and 16, `vm.steer_wm_defer_ms` 8000, against patch 10's 1 / 2000
+
+Runs on the sweep kernel `steer10s` (= patch 10 + the two sysctls, defaults = patch 10's constants), pilot mix:
+`steer10spilotcaprsv32wmstricttrig4/run1`, `…trig16/run1`, `…defer8000/run1`, `steer10spilotcaprsv32wmstrict/run1` (the
+default, the batch's control; its figures sit inside the five `steer10` strict pilot runs' spread, so the sysctl patch changed
+nothing by itself). Launched 2026-11-04 11:24–11:25 with 4–7 other guests (4–7 at the end); churn work 17.7–18.4 k compiles,
+within 4 %. The debugfs header of every run shows the intended `wm_trigger` / `wm_defer_ms`. Full rows: tables file, "Batch P3".
+
+| point | fresh claims churn → end | regions tainted / clean of 8 | breaches | THP fallback / attempts churn | pgsteal direct churn (M) | allocstall run | kswapd CPU s | kcompactd CPU s churn | wm passes ; no-progress ; backoffs | blocks tainted / cleaned ; ms of kcompactd per block cleaned | daemon pages migrated (k) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| trigger 1, defer 2 s (patch 10) | 0 → 1 (forced) | 3 / 5 | 0 | 13.0 k / 626 k (2.07 %) | 61.9 | 276 k | 65.6 | **40.1** | 3551 ; **53 %** ; 2691 | 3983 / 8730 ; 4.6 | 17809 |
+| trigger 4 | 0 → 1 (forced) | 3 / 5 | 0 | 15.9 k / 623 k (2.55 %) | 72.2 | 385 k | 64.8 | **39.6** | 2724 ; **40 %** ; 2055 | 5711 / 9807 ; 4.0 | 18621 |
+| trigger 16 | 0 → 1 (forced) | 3 / 5 | 0 | 16.3 k / 621 k (2.62 %) | 68.5 | 351 k | 70.8 | **38.7** | 1542 ; **41 %** ; 1534 | 3416 / 7457 ; 5.2 | 18693 |
+| defer 8 s | 0 → 1 (forced) | 3 / 5 | 0 | 15.6 k / 617 k (2.53 %) | 61.4 | 337 k | 69.9 | **26.9** | 1694 ; **49 %** ; 1661 | 2645 / 5642 ; 4.8 | 14182 |
+
+* **The no-progress passes are not where the cost is.** Raising the trigger from 1 to 4 pageblocks of free fragments cuts
+  the passes by a quarter and the no-progress share from 53 % to 40 %, and leaves kcompactd's CPU where it was (39.6 against
+  40.1 s); trigger 16 cuts the passes by 57 % and the CPU by 3 %. An empty pass is a region walk that finds nothing to
+  migrate and costs next to nothing; the daemon's time is the migration (18–19 M pages moved at every trigger setting, the
+  same `daemon migrate scanned` within 15 %). The 43–53 % figure of `14` §5.4 is therefore a count of cheap passes, not a
+  leak of CPU — the mechanism that `15` §8 item 2 asked about is real (the trigger does cause them) and immaterial.
+* **What the trigger buys back it takes from the inventory.** Trigger 4 cleaned the most blocks of the batch (9.8 k) and
+  also tainted the most (5.7 k): working on a region only once it holds 4 blocks of fragments means working on it when it
+  is further gone, so each pass does more and undoes more. Trigger 16 cleaned 15 % fewer blocks than the default.
+* **The defer is the one lever on CPU, at the price of the work.** Deferring a region for 8 s after an empty pass halves the
+  passes and takes a third off kcompactd's CPU (26.9 against 40.1 s), by migrating 20 % fewer pages and cleaning 35 % fewer
+  blocks; the no-progress share barely moves (49 %), because a region that gained nothing 8 s ago usually gains nothing now.
+* **The requesters did not profit from any of it.** All three variants have a higher THP fallback rate than the default
+  (2.5–2.6 % against 2.1 %) and more stalls (337–385 k against 276 k); the default's figures are the best of the batch in both
+  columns. The five `steer10` strict pilots span 1.86–2.60 % and 241–365 k, so only trigger 4's stall count is outside the
+  arm's own spread, and from one run each. Containment is identical at every point.
+
+Reading for the defaults: patch 10's 1 / 2000 stays. The trigger does nothing for CPU and costs blocks; the defer saves CPU
+by doing less of the job the watermark exists for, and the production mix's 190 s per 3 h (`14` §5) is already 1.8 % of
+one vCPU. The sweep patch is kept as a patch under `kernels/steer-wm/sweep/`, not folded into the series.
+
 ## 5. Batch P1 — the same sweep on the pilot mix (memory-full)
 
 Runs: `steer10pilotcaprsv32wm8strict/run1`, `…wm16strict/run1`, `…wm64strict/run1`, `steer10pilotcaprsv32wmstrict/run5`.
