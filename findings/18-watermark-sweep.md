@@ -164,3 +164,60 @@ The third runs repeat the first two in every column that matters:
 With three runs each, the production-mix picture of `14` stands: strict watermark = containment at ≈ 190 s of kcompactd per
 3 h and no requester-visible cost; soft watermark = the same cost without the containment; patch-9 strict = the containment
 with a 13 % THP fallback rate; control = neither cost nor containment.
+
+### 6.2 Batch P2 — pilot mix: the soft watermark's third run against a control
+
+Runs: `steer10pilotcaprsv32wm/run3`, `steer4pilotcap/run4` (the `pc6` pair of §7 was in the same batch). Launched 2026-11-04
+10:40–10:41 with 5–8 other guests (4–7 at the end); churn work 18.1–18.3 k compiles, within 1 %. Full rows: tables file, "Batch P2".
+
+| run | fresh claims churn → end | regions tainted / clean of 8, end | breaches ; soft fallbacks | THP fallback / attempts churn | pgsteal direct / kswapd churn (M) | allocstall run | compact_stall / success run (k) | kswapd / kcompactd CPU s churn |
+|---|---|---|---|---|---|---|---|---|
+| soft watermark run1 / run2 (`14`) | 122 ; 84 | 6 / 2 ; 7 / 1 | 4334 ; 5345 | 2.89 % ; 2.53 % | | | | |
+| **soft watermark run3** | 123 → 123 | 6 / 2 | 5429 ; 497 k | 19.9 k / 620 k (3.22 %) | 14.0 / 298.9 | 65925 | 79.9 / 27.5 | 88.0 / 71.5 |
+| control run1 / run2 / run3 | 77 ; 64 ; 144 | 7 / 1 ; 6 / 2 ; 6 / 2 | — | 2.05 % ; 1.56 % ; 3.28 % | | | | |
+| **control run4** | 74 → 74 | 6 / 2 | — | 13.8 k / 621 k (2.23 %) | 20.0 / 328.8 | 70618 | 130.6 / 47.7 | 77.2 / 17.4 |
+
+The third run is the first two again: on the memory-full mix the soft watermark opens as many regions as the control (123
+against the control's 64–144 over four runs), breaches its reserve 5.4 k times, ends with the control's two clean regions,
+and pays for it — kcompactd 71.5 s against the control's 17.4 s in the same batch (4.1×; `14` §8.2 had 3.9×), kswapd 1.14×,
+and this time a higher THP fallback rate than the control (3.2 % against 2.2 %; `14` §8.2 had 0.76× the control's). Its
+stalls and direct compactions are below the control's (0.93×, 0.61×), as before. Three runs each: the soft form is the
+control's containment at four times the control's kcompactd, on both mixes.
+
+## 7. Batch P2 — kswapd with page cache to lose: the `pc6` pair
+
+Runs: `steer10pilotcaprsv32wmstrictpc6/run1`, `steer4pilotcappc6/run1` (`suite_wm18.sh`, `pc6`: phase A's page-cache set is
+four files of 6/8 of RAM in all — 6 GiB in a guest with 8 GiB — read in turn, instead of one 3/8-of-RAM file; anon up to 70 %
+of RAM as before, so the cache set cannot stay resident and kswapd has page cache to take on every round). Launched
+2026-11-04 10:41 in the batch of §6.2 (7–8 other guests at the start); churn work within 3 % (18.2 k / 18.7 k compiles,
+944 / 962 cache passes — half the 3/8-set's pass count, twice the data). Full rows: tables file, "Batch P2".
+
+| arm | fresh claims churn → end | regions tainted / clean of 8, end | breaches ; strict refusals | THP fallback / attempts churn | pgsteal direct / kswapd churn (M) | allocstall run | compact_stall / success run (k) | kswapd CPU s churn | kcompactd CPU s churn ; wakes | wm: kswapd "unbalanced" checks (k) ; passes ; no-progress | 1 GiB got of 3, end |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **strict watermark, pc6** | 0 → 1 (forced) | 3 / 5 | 0 ; 165 M | 28.5 k / 619 k (4.60 %) | 121.0 / 786.8 | 644994 | 247.1 / 86.9 | **130.4** | 59.3 ; 24.6 k | 679 ; 4531 ; 48 % | 1 |
+| **control, pc6** | 169 → 169 | 8 / 0 | — | 23.6 k / 616 k (3.83 %) | 14.7 / 855.2 | 116059 | 190.6 / 83.3 | **204.0** | 32.1 ; 58.0 k | — | 0 |
+| ratio strict / control | | | | 1.20× | 8.2× / 0.92× | 5.6× | 1.30× / 1.04× | **0.64×** | 1.85× | | |
+| (3/8 set, `14` §8.2, same-batch) | | | | 0.7× | 6.6× / 1.05× | 4.9× | 1.5× / 1.07× | 0.74× | 2.1× | | |
+
+* **kswapd's cost does not grow under the watermark when there is page cache to lose — it falls.** The node is "unbalanced"
+  by the watermark 679 k times (378 k on the 3/8 set), but kswapd's CPU is 130 s against the control's 204 s (0.64×), with 8 %
+  fewer pages reclaimed by it. The control's kswapd runs more because the mix is harder for it: with 6 GiB of cache cycling
+  under 70 % anon, the control also reaches 58 k kcompactd wakes (the strict arm 24.6 k). The open question of `14` §6 /
+  `15` §8 item 3 — whether `pgdat_balanced()` returning false for the watermark makes kswapd scan page cache it would
+  otherwise leave — is answered in the negative on this mix: the watermark's reclaim bill is not on kswapd.
+* **The bill is on the requesters, and it grows with the cache set.** Direct reclaim 121 M pages against 15 M (8.2×; 6.6×
+  on the 3/8 set), allocation stalls 645 k against 116 k (5.6×; 4.9×), direct-compaction stalls 1.3× with the same success
+  count. The strict refusal (165 M refusals) turns the allocations that the control serves from the reserve blocks into
+  allocations that reclaim and compact for themselves; the more the mix thrashes, the more of them there are.
+* **THP fallback crosses over.** On the 3/8 set the strict form had fewer fallbacks than the control (0.7×, `14` §8.2); with
+  6/8 it has more (4.6 % against 3.8 %, 1.2×). The requester-side advantage of the watermark on the pilot was the margin
+  that the refusals cost it; with more reclaim pressure the margin is gone.
+* **Containment is complete where the control loses everything.** The control opens 169 fresh regions over the 25 min and
+  ends with all 8 regions holding non-movable content and no 1 GiB region allocatable (0 of 3); the strict watermark ends with
+  the boot taints, 5 clean regions, 1 of 3.
+
+Reading: the memory-full mix with a large cache set is where the production form's cost is at its worst — not through kswapd,
+but through direct reclaim and stalls 5–8× the control's and a THP fallback rate above the control's. It is also the mix
+where the control has nothing left to allocate at 1 GiB. The trade is the same as `14` §5's, with the requester side a notch
+worse: the form should be documented as such, and the one-run pair wants a second run before any number here is quoted
+as a ratio with confidence (the same-batch rule holds; the batch had 7–8 other guests on the host).
