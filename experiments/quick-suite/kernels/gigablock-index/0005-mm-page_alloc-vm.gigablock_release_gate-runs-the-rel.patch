@@ -1,0 +1,120 @@
+From 3c6d1c0b05cf5f0755a94b388428669d3a47f5eb Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:50:59 +0000
+Subject: [PATCH 5/5] mm/page_alloc: vm.gigablock_release_gate runs the release
+ pass from the poll
+
+nonmovable_release_excess() is reachable only from
+gigablock_refill_target(), i.e. on every 64th crossing claim with
+smaller non-movable buddies free, and only when claim_ahead_limit() is
+zero. A non-movable pool above the high watermark makes no claims as
+long as it serves demand, so the one state the release exists for, "an
+idle kernel-side pool" (its own comment), never reaches it: in the
+findings/16 runs it released 0 and 2 blocks while free_nonmovable sat at
+two to three times high and the evacuation gate stayed closed on the
+watermark.
+
+With vm.gigablock_release_gate=1 the kcompactd poll
+(gigablock_evacuation_useful) runs one release pass under zone->lock
+whenever the verdict is the watermark gate. The pass is his unchanged:
+at most 32 whole free non-movable blocks of one non-target mixed
+gigablock, round-robin. Counted as gigablock_release_gate. Default 0.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/vm_event_item.h |  1 +
+ mm/page_alloc.c               | 32 ++++++++++++++++++++++++++++++++
+ mm/vmstat.c                   |  1 +
+ 3 files changed, 34 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index cb55c193efd8..4ab8a443e986 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -96,6 +96,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_INDEX_STALE,	/* index hits absent from the whole list */
+ 		GIGABLOCK_INDEX_WALK_STEPS,	/* free-list entries walked for the index */
+ 		GIGABLOCK_MOVABLE_REFUSED,	/* movable requests kept off non-movable lists */
++		GIGABLOCK_RELEASE_GATE,	/* release passes run from the kcompactd poll */
+ #ifdef CONFIG_CONTIG_ALLOC
+ 		/* Aligned ranges tried by the whole-zone frozen-range search. */
+ 		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index e9ca7b4131d0..ec9727d42d8c 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3162,6 +3162,14 @@ int gigablock_claim_ahead __read_mostly = 1;
+  */
+ int gigablock_movable_strict __read_mostly;
+ 
++/*
++ * vm.gigablock_release_gate (default 0): let the kcompactd poll run the
++ * release pass whenever the high watermark closes the evacuation gate. The
++ * claim-time path reaches nonmovable_release_excess() only through a refill
++ * interval, which a pool above high never produces, so an idle pool stays.
++ */
++int gigablock_release_gate __read_mostly;
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -3728,6 +3736,19 @@ static bool gigablock_evacuation_wanted(struct zone *zone)
+ 	return verdict == GIGABLOCK_EVAC_GATE_OPEN;
+ }
+ 
++static void nonmovable_release_excess(struct zone *zone);
++
++/* The poll runs without zone->lock; the release pass needs it. */
++static void gigablock_release_on_gate(struct zone *zone)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&zone->lock, flags);
++	count_vm_event(GIGABLOCK_RELEASE_GATE);
++	nonmovable_release_excess(zone);
++	spin_unlock_irqrestore(&zone->lock, flags);
++}
++
+ /* Polling admits a probe only after a claim has requested one. */
+ bool gigablock_evacuation_useful(struct zone *zone)
+ {
+@@ -3737,6 +3758,8 @@ bool gigablock_evacuation_useful(struct zone *zone)
+ 		return false;
+ 
+ 	verdict = gigablock_evacuation_verdict(zone);
++	if (gigablock_release_gate && verdict == GIGABLOCK_EVAC_GATE_WMARK)
++		gigablock_release_on_gate(zone);
+ 	return verdict == GIGABLOCK_EVAC_GATE_OPEN ||
+ 	       (verdict == GIGABLOCK_EVAC_GATE_EPOCH &&
+ 		atomic_read(&zone->gigablock_epoch_probe_pending));
+@@ -9775,6 +9798,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "gigablock_release_gate",
++		.data		= &gigablock_release_gate,
++		.maxlen		= sizeof(gigablock_release_gate),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "gigablock_index",
+ 		.data		= &gigablock_index,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index 9a98fcc0d421..a8c906703004 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1414,6 +1414,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_INDEX_STALE)]	= "gigablock_claim_index_stale",
+ 	[I(GIGABLOCK_INDEX_WALK_STEPS)]		= "gigablock_index_walk_steps",
+ 	[I(GIGABLOCK_MOVABLE_REFUSED)]		= "gigablock_movable_refused",
++	[I(GIGABLOCK_RELEASE_GATE)]		= "gigablock_release_gate",
+ #ifdef CONFIG_CONTIG_ALLOC
+ 	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
+ 	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
+-- 
+2.43.0
+

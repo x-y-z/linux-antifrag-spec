@@ -1,0 +1,65 @@
+From fab34e1fa71a232ba12f9d4be127fae15206cc4e Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:50:59 +0000
+Subject: [PATCH 3/5] mm/page_alloc: vm.gigablock_claim_ahead switches seeding
+ and refill off
+
+A sysctl around gigablock_claim_ahead_blocks(), which both the first-mix
+seed and the periodic refill of the target go through. With it off a
+claim takes one block at a time, so a mixed gigablock holds only the
+blocks non-movable demand asked for and the kernel-side pool is the
+blocks' free remainder. The release path, which the refill interval
+reaches before the refill itself, is unaffected. Default 1 (on).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 74da1e0c2d67..3eb0bb5a4d37 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3145,6 +3145,13 @@ static void census_claim_reason(int start_type, int block_type,
+  */
+ int gigablock_index __read_mostly = 1;
+ 
++/*
++ * vm.gigablock_claim_ahead (default 1): seed a newly mixed gigablock and
++ * refill the target with whole free movable blocks. 0 leaves claims to take
++ * one block at a time, so the mixed gigablock holds only what was asked for.
++ */
++int gigablock_claim_ahead __read_mostly = 1;
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -3884,6 +3891,9 @@ static void gigablock_claim_ahead_blocks(struct zone *zone, unsigned long pfn,
+ 	unsigned long budget;
+ 	unsigned int taken;
+ 
++	if (!gigablock_claim_ahead)
++		return;
++
+ 	if (idx >= zone->nr_gigablocks || !gigablock_memmap_ready())
+ 		return;
+ 
+@@ -9732,6 +9742,15 @@ static int percpu_pagelist_high_fraction_sysctl_handler(const struct ctl_table *
+ }
+ 
+ static const struct ctl_table page_alloc_sysctl_table[] = {
++	{
++		.procname	= "gigablock_claim_ahead",
++		.data		= &gigablock_claim_ahead,
++		.maxlen		= sizeof(gigablock_claim_ahead),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "gigablock_index",
+ 		.data		= &gigablock_index,
+-- 
+2.43.0
+

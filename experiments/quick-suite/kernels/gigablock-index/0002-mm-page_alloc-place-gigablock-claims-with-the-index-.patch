@@ -1,0 +1,228 @@
+From cfacdfc1eab08850ce0616242fb26ea4b322b1a6 Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:50:58 +0000
+Subject: [PATCH 2/5] mm/page_alloc: place gigablock claims with the index
+ instead of the scan
+
+gigablock_find_block() looks for a movable block with a buddy of the
+claim's order by stepping a per-gigablock cursor through the pageblocks,
+under three budgets per claim: 4 block content scans, 256 block checks
+and 64 gigablocks. When the budgets run out before a candidate is found
+the gigablock is given up as if it had none, the size-ordered fallback
+takes the largest movable buddy anywhere, and when that lies in an
+unmixed gigablock the last-resort claim opens it. In the 8 GiB guest
+runs of findings/16 every one of the 73 to 259 partial scans per run was
+such a miss, and the mixed gigablock count grew to the zone's total
+within seconds while it still held thousands of free movable buddies.
+
+Use the index instead. gigablock_find_block_indexed() reads the
+gigablock's movable counts from the request's order up: if all are zero
+the gigablock is ruled out exactly, with no scan at all; otherwise the
+largest order with a buddy is taken, as the size-ordered fallback would
+take it, the buddy is found by walking that free list from both ends
+(capped at 4096 entries, like the steer series' walk), and one content
+scan of its block fills the claim_scan as the cursor scan did, so the
+claim itself (gigablock_claim_block) is unchanged. A capped walk falls
+back to the cursor scan; a list walked to its end without a hit is
+counted as stale (an untracked edge block, or a bug).
+
+vm.gigablock_index (default 1; 0 restores the scan). Counters:
+gigablock_claim_index_hit, _index_empty, _index_walk_miss,
+_index_stale and gigablock_index_walk_steps.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/vm_event_item.h |   5 ++
+ mm/page_alloc.c               | 122 ++++++++++++++++++++++++++++++++++
+ mm/vmstat.c                   |   5 ++
+ 3 files changed, 132 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index eebb4003166e..099a610e9d2c 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -90,6 +90,11 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_MOVABLE_ADDED_MARKED,	/* pages, LRU add in a marked block */
+ 		GIGABLOCK_MOVABLE_ADDED_UNMARKED,	/* pages, LRU add in an unmarked block */
+ 		HIGHATOMIC_FREE_TO_MOVABLE,	/* pages, highatomic to movable pcp */
++		GIGABLOCK_CLAIM_INDEX_HIT,	/* claims placed by the free-buddy index */
++		GIGABLOCK_CLAIM_INDEX_EMPTY,	/* gigablocks the index ruled out unscanned */
++		GIGABLOCK_CLAIM_INDEX_WALK_MISS,	/* index hits the capped list walk missed */
++		GIGABLOCK_CLAIM_INDEX_STALE,	/* index hits absent from the whole list */
++		GIGABLOCK_INDEX_WALK_STEPS,	/* free-list entries walked for the index */
+ #ifdef CONFIG_CONTIG_ALLOC
+ 		/* Aligned ranges tried by the whole-zone frozen-range search. */
+ 		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index e1740dee72f0..74da1e0c2d67 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3136,6 +3136,15 @@ static void census_claim_reason(int start_type, int block_type,
+ #define GIGABLOCK_CLAIM_BLOCK_SCAN_LIMIT	256
+ #define GIGABLOCK_CLAIM_GIGABLOCK_LIMIT	64
+ 
++/*
++ * vm.gigablock_index (default 1): place a claim with the exact free-buddy
++ * index (zone->gigablock_free) instead of the budgeted pageblock scan. A
++ * gigablock without a movable buddy at a usable order is then ruled out for
++ * certain and at no scan cost, so the size-ordered fallback opens an unmixed
++ * gigablock only when no mixed one can serve the order. 0 restores the scan.
++ */
++int gigablock_index __read_mostly = 1;
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -3494,6 +3503,96 @@ static void gigablock_find_block(struct zone *zone, unsigned long idx,
+ 	}
+ }
+ 
++#define GIGABLOCK_INDEX_WALK_LIMIT	4096
++
++enum gigablock_index_result {
++	GIGABLOCK_INDEX_EMPTY,		/* no movable buddy at a usable order */
++	GIGABLOCK_INDEX_FOUND,
++	GIGABLOCK_INDEX_WALK_MISS,	/* a buddy exists; the capped walk missed it */
++};
++
++/*
++ * Find a movable buddy of @order headed in a tracked block of gigablock
++ * @idx: walk that free list from both ends, at most
++ * GIGABLOCK_INDEX_WALK_LIMIT entries. A freshly booted list is in pfn order,
++ * so a high gigablock sits near the tail. Called with zone->lock held.
++ */
++static struct page *gigablock_index_walk(struct zone *zone, unsigned long idx,
++					 unsigned int order, bool *exhausted)
++{
++	struct list_head *list = &zone->free_area[order].free_list[MIGRATE_MOVABLE];
++	struct list_head *f = list->next, *b = list->prev;
++	struct page *found = NULL;
++	bool fwd = true;
++	int steps = 0;
++
++	*exhausted = true;
++	while (f != list && b != list) {
++		struct page *page = list_entry(fwd ? f : b, struct page, buddy_list);
++		unsigned long pfn = page_to_pfn(page);
++
++		if (steps >= GIGABLOCK_INDEX_WALK_LIMIT) {
++			*exhausted = false;
++			break;
++		}
++		steps++;
++		if (pfn_to_gigablock_idx(zone, pfn) == idx &&
++		    gigablock_tracks_block(zone, pfn)) {
++			found = page;
++			break;
++		}
++		if (f == b)
++			break;
++		if (fwd)
++			f = f->next;
++		else
++			b = b->prev;
++		fwd = !fwd;
++	}
++	count_vm_events(GIGABLOCK_INDEX_WALK_STEPS, steps);
++
++	return found;
++}
++
++/*
++ * Exact placement: the index says whether gigablock @idx has a movable buddy
++ * at any order from @order up. The largest is taken first, as the
++ * size-ordered fallback would take it, and one content scan of its block
++ * fills @scan as the cursor scan does. Called with zone->lock held.
++ */
++static enum gigablock_index_result
++gigablock_find_block_indexed(struct zone *zone, unsigned long idx, int order,
++			     struct claim_scan *scan)
++{
++	bool promised = false;
++	int o;
++
++	for (o = MAX_PAGE_ORDER; o >= order; o--) {
++		struct page *page;
++		bool exhausted;
++
++		if (!*gigablock_free_slot(zone, idx, MIGRATE_MOVABLE, o))
++			continue;
++
++		promised = true;
++		page = gigablock_index_walk(zone, idx, o, &exhausted);
++		if (!page) {
++			if (exhausted) {
++				/* Untracked edge blocks are counted; else a bug. */
++				count_vm_event(GIGABLOCK_CLAIM_INDEX_STALE);
++				continue;
++			}
++			return GIGABLOCK_INDEX_WALK_MISS;
++		}
++
++		if (gigablock_block_serves(zone, pageblock_start_pfn(page_to_pfn(page)),
++					   order, scan))
++			return GIGABLOCK_INDEX_FOUND;
++	}
++
++	return promised ? GIGABLOCK_INDEX_WALK_MISS : GIGABLOCK_INDEX_EMPTY;
++}
++
+ /* Called with zone->lock held. */
+ static struct page *gigablock_claim_run(struct zone *zone, struct page *block,
+ 				     unsigned int free_order, int order,
+@@ -4011,6 +4110,20 @@ static bool gigablock_try(struct zone *zone, unsigned long idx, int order,
+ 
+ 	scan->regions--;
+ 
++	if (gigablock_index && zone->gigablock_free) {
++		switch (gigablock_find_block_indexed(zone, idx, order, scan)) {
++		case GIGABLOCK_INDEX_EMPTY:
++			count_vm_event(GIGABLOCK_CLAIM_INDEX_EMPTY);
++			return false;
++		case GIGABLOCK_INDEX_FOUND:
++			count_vm_event(GIGABLOCK_CLAIM_INDEX_HIT);
++			return true;
++		case GIGABLOCK_INDEX_WALK_MISS:
++			count_vm_event(GIGABLOCK_CLAIM_INDEX_WALK_MISS);
++			break;	/* the cursor scan takes over */
++		}
++	}
++
+ 	gigablock_find_block(zone, idx, order, scan);
+ 	if (scan->free_pages)
+ 		return true;
+@@ -9619,6 +9732,15 @@ static int percpu_pagelist_high_fraction_sysctl_handler(const struct ctl_table *
+ }
+ 
+ static const struct ctl_table page_alloc_sysctl_table[] = {
++	{
++		.procname	= "gigablock_index",
++		.data		= &gigablock_index,
++		.maxlen		= sizeof(gigablock_index),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "min_free_kbytes",
+ 		.data		= &min_free_kbytes,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index af0537d5bf88..ab2512e85e87 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1408,6 +1408,11 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_MOVABLE_ADDED_MARKED)]		= "gigablock_movable_added_marked",
+ 	[I(GIGABLOCK_MOVABLE_ADDED_UNMARKED)]		= "gigablock_movable_added_unmarked",
+ 	[I(HIGHATOMIC_FREE_TO_MOVABLE)]		= "highatomic_free_to_movable",
++	[I(GIGABLOCK_CLAIM_INDEX_HIT)]		= "gigablock_claim_index_hit",
++	[I(GIGABLOCK_CLAIM_INDEX_EMPTY)]	= "gigablock_claim_index_empty",
++	[I(GIGABLOCK_CLAIM_INDEX_WALK_MISS)]	= "gigablock_claim_index_walk_miss",
++	[I(GIGABLOCK_CLAIM_INDEX_STALE)]	= "gigablock_claim_index_stale",
++	[I(GIGABLOCK_INDEX_WALK_STEPS)]		= "gigablock_index_walk_steps",
+ #ifdef CONFIG_CONTIG_ALLOC
+ 	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
+ 	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
+-- 
+2.43.0
+

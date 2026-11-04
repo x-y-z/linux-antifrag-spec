@@ -1,0 +1,181 @@
+### n=5 t=4579 up=4581.88
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       57    21190 |        5      1 {'Unmovable': 1} (0)
+     2       17     1543 |        0      0 {} (0)
+     3       56    21009 |      512      1 {'CMA': 1} (0)
+     4      321    78744 |    67647    208 {'Unmovable': 177, 'Reclaimable': 31} (0)
+     5      192      782 |        0      0 {} (0)
+     6      202     1200 |        0      0 {} (0)
+     7      208     1185 |      126      2 {'Unmovable': 2} (0)
+     8      353    45220 |      705      9 {'Unmovable': 7, 'Reclaimable': 2} (0)
+regions with content taint: 8 ; with page_owner non-movable pages: 5 ; of 8
+## buddyinfo
+Node 0, zone      DMA    802    507    310    231    155     93     68     52     21     16    691 
+Node 0, zone   Normal    447    277    485    600    354    122    469    295     72      1      0 
+## steer
+## meminfo
+MemFree:         3377700 kB
+Cached:          2118024 kB
+AnonPages:       2220552 kB
+Slab:              53424 kB
+SReclaimable:      11844 kB
+AnonHugePages:         0 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144  243565 (475)     3863      844    13872
+     2  262144  258278 (504)     1110     2756        0
+     3  262144  240677 (470)     3406     1677    16384
+     4  262144   44158 ( 86)   145908    72078        0
+     5  262144   13530 ( 26)   247720      894        0
+     6  262144   12159 ( 23)   249185      800        0
+     7  262144    9656 ( 18)   251598      890        0
+     8  262144    9484 ( 18)   208063     2049    42548
+## vmstat
+pgsteal_kswapd 7823633
+pgsteal_direct 558142
+pgsteal_khugepaged 0
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 8381775
+pgscan_kswapd 7912487
+pgscan_direct 569297
+pgscan_khugepaged 0
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 8481784
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 0
+allocstall_movable 3102
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 1553487
+compact_migrate_scanned 25373347
+compact_free_scanned 10678538
+compact_isolated 8164751
+compact_stall 24302
+compact_fail 6065
+compact_success 18237
+compact_daemon_wake 249
+compact_daemon_migrate_scanned 2727102
+compact_daemon_free_scanned 939360
+thp_fault_alloc 2155141
+thp_fault_fallback 1132
+thp_fault_fallback_charge 0
+## kcost
+kswapd0 schedstat 1178396160 828213888 1835 utime_stime 0 117
+kcompactd0 schedstat 734675744 1986232800 9678 utime_stime 0 72
+## giga vmstat
+gigablock_claim_free_block 442
+gigablock_claim_used_block 30
+gigablock_claim_from_mixed 108
+gigablock_claim_full_scan 0
+gigablock_claim_partial_scan 0
+gigablock_target_tried 109
+gigablock_target_served 108
+gigablock_claim_ahead_blocks 37
+gigablock_claim_ahead_wmark 30
+gigablock_claim_ahead_clamped 3
+gigablock_mix_fallback 0
+gigablock_mix_avoided 14
+gigablock_release_block 0
+gigablock_release_empty 0
+gigablock_release_no_candidate 0
+gigablock_claim_smaller_only 196
+gigablock_claim_nothing_free 65
+gigablock_claim_scan_limit 0
+gigablock_evac_scanned 910
+gigablock_evac_cleared 67
+gigablock_evac_migrated 2578
+gigablock_evac_epoch_arrival 3
+gigablock_evac_cycle_empty 9
+gigablock_evac_gate_open 14
+gigablock_evac_gate_epoch 1
+gigablock_evac_gate_probe 0
+gigablock_evac_gate_wmark 17
+gigablock_evac_gate_share 0
+gigablock_refill 0
+gigablock_target_moved 0
+gigablock_no_movable_blocks 0
+gigablock_evac_request 14
+gigablock_steal_skipped 0
+gigablock_movable_claim_free 298
+gigablock_movable_claim_used 0
+gigablock_convert_to_nonmovable 543
+gigablock_convert_to_movable 323
+gigablock_keep_nonmovable 0
+gigablock_movable_added_marked 2775415
+gigablock_movable_added_unmarked 113
+highatomic_free_to_movable 0
+gigablock_claim_index_hit 108
+gigablock_claim_index_empty 1
+gigablock_claim_index_walk_miss 0
+gigablock_claim_index_stale 0
+gigablock_index_walk_steps 7947
+gigablock_movable_refused 0
+gigablock_release_gate 0
+contig_frozen_range_skipped 12
+contig_frozen_range_deferred 12
+contig_frozen_range_taken 12
+contig_frozen_range_failed 0
+## giga zoneinfo
+Node 0, zone      DMA   free_nonmovable:     507
+Node 0, zone   Normal   free_nonmovable:     33456
+## giga gigablocks
+Node 0, zone      DMA gigablock     0 nonmovable_blocks     1 nonmovable_seen     1 of   512
+Node 0, zone      DMA gigablock     1 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone      DMA gigablock     2 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     0 nonmovable_blocks   208 nonmovable_seen   202 of   512
+Node 0, zone   Normal gigablock     1 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     2 nonmovable_blocks     0 nonmovable_seen     0 of   512
+Node 0, zone   Normal gigablock     3 nonmovable_blocks     2 nonmovable_seen     2 of   512
+Node 0, zone   Normal gigablock     4 nonmovable_blocks     9 nonmovable_seen     9 of   512
+## giga index
+Node 0, zone      DMA gigablock     0 type Unmovable         1      1      2      2      2      2      2      2      0      0      0
+Node 0, zone      DMA gigablock     0 type Movable           1      0      0      1      1      0      6     14     13      0    174
+Node 0, zone      DMA gigablock     0 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     0 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     0 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     0 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     1 type Unmovable         0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     1 type Movable           0      0      0      0      0      0      5      7      5      0    202
+Node 0, zone      DMA gigablock     1 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     1 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     1 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     1 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     2 type Unmovable         0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     2 type Movable           0      0      0      0      0      0      1      6      4      0    186
+Node 0, zone      DMA gigablock     2 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     2 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone      DMA gigablock     2 type CMA               0      0      0      0      0      0      0      0      0      1      7
+Node 0, zone      DMA gigablock     2 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     0 type Unmovable       682    744    145    417    244     82     29     27      8      0      0
+Node 0, zone   Normal gigablock     0 type Movable        1833   1434    785    303    198     97     17      1      0      0      0
+Node 0, zone   Normal gigablock     0 type Reclaimable       0     16    104      3      6     43     23     17      8      0      0
+Node 0, zone   Normal gigablock     0 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     0 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     0 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     1 type Unmovable         0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     1 type Movable        3361   2407   1405    488    293    174     23      2      0      0      0
+Node 0, zone   Normal gigablock     1 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     1 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     1 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     1 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     2 type Unmovable         0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     2 type Movable        3081   2152   1284    403    288    177     13      1      0      0      0
+Node 0, zone   Normal gigablock     2 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     2 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     2 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     2 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     3 type Unmovable         6      3      2      4      4      6      3      3      0      0      0
+Node 0, zone   Normal gigablock     3 type Movable        3326   2491   1368    455    308    178     16      2      0      0      0
+Node 0, zone   Normal gigablock     3 type Reclaimable       0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     3 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     3 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     3 type Isolate           0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     4 type Unmovable        39     56      9     26     21     12      5      6      1      0      0
+Node 0, zone   Normal gigablock     4 type Movable        4433   2791   1495    505    336    180     12      0      0      0      0
+Node 0, zone   Normal gigablock     4 type Reclaimable       0      1      5      0      1      3      1      2      1      0      0
+Node 0, zone   Normal gigablock     4 type HighAtomic        0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     4 type CMA               0      0      0      0      0      0      0      0      0      0      0
+Node 0, zone   Normal gigablock     4 type Isolate           0      0      0      0      0      0      0      0      0      0      0

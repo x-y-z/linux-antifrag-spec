@@ -1,0 +1,341 @@
+{
+ "tag": "p5-after-compact",
+ "mode": "asis",
+ "asked": 3,
+ "got": 3,
+ "order": 18,
+ "vmemmap": 18446741873595777024,
+ "memfree_kb": 7442336,
+ "seconds": 0.014,
+ "attempts": [
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 11893.523564,
+   "cands_tried": [
+    1048576
+   ],
+   "result_page": 18446741873662885888,
+   "result_pfn": 1048576,
+   "t1": 11893.528177
+  },
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 11893.528179,
+   "cands_tried": [
+    1310720
+   ],
+   "result_page": 18446741873679663104,
+   "result_pfn": 1310720,
+   "t1": 11893.532432
+  },
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 11893.532434,
+   "cands_tried": [
+    1572864,
+    524288
+   ],
+   "result_page": 18446741873629331456,
+   "result_pfn": 524288,
+   "t1": 11893.537714
+  }
+ ],
+ "candidates": [
+  {
+   "zone": "Normal",
+   "start_pfn": 1048576,
+   "end_pfn": 1310720,
+   "region": 4,
+   "tries": [
+    {
+     "attempt": 1,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1048576,
+      "end_pfn": 1310720,
+      "fin_pfn": 1310720,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1310720,
+   "end_pfn": 1572864,
+   "region": 5,
+   "tries": [
+    {
+     "attempt": 2,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1310720,
+      "end_pfn": 1572864,
+      "fin_pfn": 1572864,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1572864,
+   "end_pfn": 1835008,
+   "region": 6,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "test_pages_isolated",
+     "ret": -16,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      2,
+      2,
+      2,
+      2,
+      2
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1572864,
+      "end_pfn": 1835008,
+      "fin_pfn": 1718277,
+      "ret": "fail"
+     },
+     "stopped_by": {
+      "pfn": 1718277,
+      "how": "test_pages_isolated: not a free buddy after isolation + migration",
+      "now": {
+       "kpageflags": [
+        "REFERENCED",
+        "DIRTY",
+        "LRU",
+        "PRIVATE"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": {
+       "order": 0,
+       "mask": "0x148c48(GFP_NOFS|__GFP_MOVABLE|__GFP_NOFAIL|__GFP_COMP|__GFP_HARDWALL),",
+       "gfp_type": "Movable",
+       "block_type": "Movable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_pages_mpol+0x7c/0x1d0",
+        "alloc_frozen_pages_noprof+0x54/0xd8",
+        "folio_alloc_noprof+0x1c/0xb8"
+       ],
+       "migrated": false
+      },
+      "why": "test_pages_isolated: not a free buddy after isolation + migration"
+     }
+    }
+   ],
+   "allocated": false
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1835008,
+   "end_pfn": 2097152,
+   "region": 7,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "pfn_range_valid_contig",
+     "ret": null,
+     "stopped_by": {
+      "t": 11893.533446,
+      "pfn": 1840128,
+      "page": 18446741873713545216,
+      "flags": 864688929431880256,
+      "refcount": 0,
+      "mapping": 18446741873731223312,
+      "how": "page_is_unmovable",
+      "now": {
+       "kpageflags": [
+        "SLAB",
+        "COMPOUND_HEAD"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": {
+       "order": 2,
+       "mask": "0xd2810(GFP_NOWAIT|__GFP_RECLAIMABLE|__GFP_NORETRY|__GFP_COMP|__GFP_NOMEMALLOC),",
+       "gfp_type": "Reclaimable",
+       "block_type": "Reclaimable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_slab_page+0x30/0x110",
+        "new_slab+0xc0/0x398",
+        "refill_objects+0x200/0x2f8"
+       ],
+       "migrated": false
+      },
+      "flag_names": [
+       "head",
+       "workingset"
+      ],
+      "why": "compound page not on LRU (not hugetlb)"
+     }
+    }
+   ],
+   "allocated": false
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 2097152,
+   "end_pfn": 2359296,
+   "region": 8,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "pfn_range_valid_contig",
+     "ret": null,
+     "stopped_by": {
+      "t": 11893.533451,
+      "pfn": 2097164,
+      "page": 18446741873729995520,
+      "flags": 864688929431879744,
+      "refcount": 0,
+      "mapping": 16045481047390945570,
+      "how": "page_is_unmovable",
+      "now": {
+       "kpageflags": [
+        "SLAB",
+        "COMPOUND_HEAD"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": {
+       "order": 2,
+       "mask": "0xd2040(__GFP_IO|__GFP_NOWARN|__GFP_NORETRY|__GFP_COMP|__GFP_NOMEMALLOC),",
+       "gfp_type": "Unmovable",
+       "block_type": "Unmovable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_slab_page+0x30/0x110",
+        "new_slab+0xc0/0x398",
+        "refill_objects+0x200/0x2f8"
+       ],
+       "migrated": false
+      },
+      "flag_names": [
+       "head"
+      ],
+      "why": "compound page not on LRU (not hugetlb)"
+     }
+    }
+   ],
+   "allocated": false
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 262144,
+   "end_pfn": 524288,
+   "region": 1,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "pfn_range_valid_contig",
+     "ret": null,
+     "stopped_by": {
+      "t": 11893.533452,
+      "pfn": 262656,
+      "page": 18446741873612587008,
+      "flags": 288228177128464384,
+      "refcount": 1,
+      "mapping": 0,
+      "how": "page_is_unmovable",
+      "now": {
+       "kpageflags": [
+        "RESERVED"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": null,
+      "flag_names": [
+       "reserved"
+      ],
+      "why": "PageReserved"
+     }
+    }
+   ],
+   "allocated": false
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 524288,
+   "end_pfn": 786432,
+   "region": 2,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 524288,
+      "end_pfn": 786432,
+      "fin_pfn": 786432,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 786432,
+   "end_pfn": 1048576,
+   "region": 3,
+   "tries": [],
+   "allocated": false
+  }
+ ],
+ "summary": {
+  "candidates": 8,
+  "allocated": 3,
+  "refused_valid_contig": 3,
+  "failed_isolate": 0,
+  "failed_migrate": 0,
+  "failed_test_isolated": 1,
+  "not_reached": 1,
+  "stop_classes": {
+   "test_pages_isolated: not a free buddy after isolation + migration": 1,
+   "compound page not on LRU (not hugetlb)": 2,
+   "PageReserved": 1
+  }
+ }
+}

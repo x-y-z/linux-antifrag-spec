@@ -1,0 +1,213 @@
+From b5c2f977c57eb2908ef9162466e9a83695390bdf Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:50:58 +0000
+Subject: [PATCH 1/5] mm/page_alloc: exact free-buddy index per gigablock
+
+Keep, for every tracked zone, how many free buddies of each migratetype
+and order are headed in each gigablock (zone->gigablock_free,
+[gigablock][migratetype][order]). The three free-list helpers maintain
+it under zone->lock, the same sites that keep NR_FREE_PAGES_BLOCKS, so
+it is exact from the first page freed into the buddy lists: the array is
+allocated in gigablock_init(), before memblock_free_all(). A buddy never
+straddles a gigablock (MAX_PAGE_ORDER is below the gigablock order).
+
+debugfs extfrag/gigablock_index prints it, one line per gigablock and
+type with NR_PAGE_ORDERS counts, so a snapshot can be checked against
+/proc/pagetypeinfo. Nothing uses the index yet.
+
+This is patch 4 of the steer series (kernels/steer-oct2026) carried to
+the GigaBlocks prototype: the per-1 GiB-region index there becomes a
+per-gigablock one.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  6 ++++++
+ mm/internal.h          |  9 +++++++++
+ mm/mm_init.c           |  9 +++++++++
+ mm/page_alloc.c        | 22 +++++++++++++++++++++
+ mm/vmstat.c            | 44 ++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 90 insertions(+)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 8a0b38906a92..130977a12dab 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1133,6 +1133,12 @@ struct zone {
+ 	/* Per-gigablock pageblock counts; NULL if the zone is not tracked. */
+ 	struct gigablock	*gigablocks;
+ 	unsigned long		nr_gigablocks;
++	/*
++	 * Free-buddy index, [gigablock][migratetype][order]: how many free
++	 * buddies of that type and order are headed in each gigablock. The
++	 * free-list helpers keep it exact under zone->lock; NULL if untracked.
++	 */
++	unsigned int		*gigablock_free;
+ 	/* Boot-time bounds remain stable if memory hotplug changes the zone. */
+ 	unsigned long		gigablock_zone_start_pfn;
+ 	unsigned long		gigablock_zone_end_pfn;
+diff --git a/mm/internal.h b/mm/internal.h
+index 4794c6ed0c48..f831f1785e38 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1780,6 +1780,15 @@ static inline unsigned long gigablock_start_pfn(struct zone *zone,
+ 			  GIGABLOCK_NR_PAGES) + idx * GIGABLOCK_NR_PAGES;
+ }
+ 
++/* Index slot: free buddies of @mt and @order headed in gigablock @idx. */
++static inline unsigned int *gigablock_free_slot(struct zone *zone,
++						unsigned long idx, int mt,
++						unsigned int order)
++{
++	return &zone->gigablock_free[(idx * MIGRATE_TYPES + mt) *
++				     NR_PAGE_ORDERS + order];
++}
++
+ /*
+  * The counts cover only pageblocks wholly inside the boot-time zone span. A
+  * partial block at either end is never counted and stays out of placement,
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index ae175dd440be..de1d5d237ef4 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1664,6 +1664,15 @@ void __init gigablock_init(struct zone *zone)
+ 		return;
+ 	}
+ 	zone->nr_gigablocks = nr;
++	/* Allocated before the first page reaches the buddy lists. */
++	zone->gigablock_free = memblock_alloc_node(nr * MIGRATE_TYPES *
++						   NR_PAGE_ORDERS *
++						   sizeof(unsigned int),
++						   SMP_CACHE_BYTES,
++						   zone_to_nid(zone));
++	if (!zone->gigablock_free)
++		pr_warn("%s: no free-buddy index for zone %s\n", __func__,
++			zone->name);
+ 	zone->gigablock_zone_start_pfn = zone->zone_start_pfn;
+ 	zone->gigablock_zone_end_pfn = zone_end_pfn(zone);
+ 	zone->gigablock_target = ULONG_MAX;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c08bfeeb89be..e1740dee72f0 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -581,6 +581,24 @@ static unsigned long gigablock_first_block(struct zone *zone, unsigned long idx)
+ 				       zone->gigablock_zone_start_pfn));
+ }
+ 
++/*
++ * Keep the free-buddy index exact: every list add, move and removal passes
++ * here. A buddy never straddles a gigablock (MAX_PAGE_ORDER is below the
++ * gigablock order). Called with zone->lock held.
++ */
++static inline void gigablock_free_adjust(struct zone *zone, struct page *page,
++					 unsigned int order, int mt, int sign)
++{
++	unsigned long idx;
++
++	if (!zone->gigablock_free)
++		return;
++
++	idx = pfn_to_gigablock_idx(zone, page_to_pfn(page));
++	if (idx < zone->nr_gigablocks)
++		*gigablock_free_slot(zone, idx, mt, order) += sign;
++}
++
+ #ifdef CONFIG_COMPACTION
+ static struct page *gigablock_pageblock_page(struct zone *zone,
+ 					     unsigned long pfn)
+@@ -1430,6 +1448,7 @@ static inline void __add_to_free_list(struct page *page, struct zone *zone,
+ 	else
+ 		list_add(&page->buddy_list, &area->free_list[migratetype]);
+ 	area->nr_free++;
++	gigablock_free_adjust(zone, page, order, migratetype, 1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype)) {
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, nr_pages);
+@@ -1455,6 +1474,8 @@ static inline void move_to_free_list(struct page *page, struct zone *zone,
+ 		     get_pageblock_migratetype(page), old_mt, nr_pages);
+ 
+ 	list_move_tail(&page->buddy_list, &area->free_list[new_mt]);
++	gigablock_free_adjust(zone, page, order, old_mt, -1);
++	gigablock_free_adjust(zone, page, order, new_mt, 1);
+ 
+ 	account_freepages(zone, -nr_pages, old_mt);
+ 	account_freepages(zone, nr_pages, new_mt);
+@@ -1484,6 +1505,7 @@ static inline void __del_page_from_free_list(struct page *page, struct zone *zon
+ 	__ClearPageBuddy(page);
+ 	set_page_private(page, 0);
+ 	zone->free_area[order].nr_free--;
++	gigablock_free_adjust(zone, page, order, migratetype, -1);
+ 
+ 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
+ 		__mod_zone_page_state(zone, NR_FREE_PAGES_BLOCKS, -nr_pages);
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index bb99038c3a59..af0537d5bf88 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -2496,6 +2496,29 @@ static void gigablock_show_print(struct seq_file *m,
+ 	}
+ }
+ 
++/* The free-buddy index of each tracked zone: one line per gigablock and type. */
++static void gigablock_index_show_print(struct seq_file *m,
++				       pg_data_t *pgdat, struct zone *zone)
++{
++	unsigned long i;
++	int mt, o;
++
++	if (!zone->gigablocks || !zone->gigablock_free)
++		return;
++
++	for (i = 0; i < zone->nr_gigablocks; i++) {
++		for (mt = 0; mt < MIGRATE_TYPES; mt++) {
++			seq_printf(m, "Node %d, zone %8s gigablock %5lu type %-12s",
++				   pgdat->node_id, zone->name, i,
++				   migratetype_names[mt]);
++			for (o = 0; o < NR_PAGE_ORDERS; o++)
++				seq_printf(m, " %6u",
++					   *gigablock_free_slot(zone, i, mt, o));
++			seq_putc(m, '\n');
++		}
++	}
++}
++
+ /*
+  * One record per (node, zone, gigablock). Walking the index space costs
+  * nothing; only show() scans a gigablock's pages, so a sequential read
+@@ -2651,6 +2674,24 @@ static const struct seq_operations gigablock_sops = {
+ 
+ DEFINE_SEQ_ATTRIBUTE(gigablock);
+ 
++static int gigablock_index_show(struct seq_file *m, void *arg)
++{
++	pg_data_t *pgdat = (pg_data_t *)arg;
++
++	walk_zones_in_node(m, pgdat, true, true, gigablock_index_show_print);
++
++	return 0;
++}
++
++static const struct seq_operations gigablock_index_sops = {
++	.start	= frag_start,
++	.next	= frag_next,
++	.stop	= frag_stop,
++	.show	= gigablock_index_show,
++};
++
++DEFINE_SEQ_ATTRIBUTE(gigablock_index);
++
+ /*
+  * A write asks each zone for up to this many cleared pageblocks, bypassing the
+  * evacuation gate. The pass may clear fewer; results are logged per block.
+@@ -2706,6 +2747,9 @@ static int __init extfrag_debug_init(void)
+ 	debugfs_create_file("gigablocks", 0444, extfrag_debug_root, NULL,
+ 			    &gigablock_fops);
+ 
++	debugfs_create_file("gigablock_index", 0444, extfrag_debug_root, NULL,
++			    &gigablock_index_fops);
++
+ 	if (IS_ENABLED(CONFIG_CONTIG_ALLOC))
+ 		debugfs_create_file("gigablock_contig", 0444,
+ 				    extfrag_debug_root, NULL,
+-- 
+2.43.0
+

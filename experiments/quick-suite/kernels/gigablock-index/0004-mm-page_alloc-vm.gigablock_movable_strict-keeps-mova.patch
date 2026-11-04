@@ -1,0 +1,108 @@
+From 5446121105f2db378d987f06256822db2fc1312b Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:50:59 +0000
+Subject: [PATCH 4/5] mm/page_alloc: vm.gigablock_movable_strict keeps movable
+ requests off non-movable lists
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The strict refusal of the steer series (kernels/steer-wm patch 9) on the
+GigaBlocks prototype: with vm.gigablock_movable_strict=1 a movable
+request whose own lists (and CMA) cannot serve it gets NULL from
+__rmqueue() instead of claiming or stealing from the non-movable lists.
+It then fails in this zone and goes to the next zone, kswapd, direct
+reclaim or compaction. Counted as gigablock_movable_refused.
+
+What this buys: the breach term of the taint bound (findings/15 §3) is
+zero by construction. Non-movable blocks gain movable pages only when a
+claim takes a partly used block, which the mark and evacuation already
+handle, instead of through the 23 to 28 million movable steals per
+pilot run of findings/16. The pool that seeding and refill build in the
+target gigablock is then a reserve for non-movable demand alone, which
+is what the steer series' per-region reserve provides; no kcompactd
+watermark is added. Default 0.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/vm_event_item.h |  1 +
+ mm/page_alloc.c               | 24 ++++++++++++++++++++++++
+ mm/vmstat.c                   |  1 +
+ 3 files changed, 26 insertions(+)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 099a610e9d2c..cb55c193efd8 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -95,6 +95,7 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_CLAIM_INDEX_WALK_MISS,	/* index hits the capped list walk missed */
+ 		GIGABLOCK_CLAIM_INDEX_STALE,	/* index hits absent from the whole list */
+ 		GIGABLOCK_INDEX_WALK_STEPS,	/* free-list entries walked for the index */
++		GIGABLOCK_MOVABLE_REFUSED,	/* movable requests kept off non-movable lists */
+ #ifdef CONFIG_CONTIG_ALLOC
+ 		/* Aligned ranges tried by the whole-zone frozen-range search. */
+ 		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3eb0bb5a4d37..e9ca7b4131d0 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3152,6 +3152,16 @@ int gigablock_index __read_mostly = 1;
+  */
+ int gigablock_claim_ahead __read_mostly = 1;
+ 
++/*
++ * vm.gigablock_movable_strict (default 0): a movable request never falls
++ * back to the non-movable free lists, by claim or by steal. Its shortfall
++ * fails in this zone and goes to the next zone, kswapd, direct reclaim or
++ * compaction instead. Non-movable blocks then gain movable pages only
++ * through claims of partly used blocks, which evacuation still clears; the
++ * seeded and refilled pool serves non-movable demand alone.
++ */
++int gigablock_movable_strict __read_mostly;
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -5173,6 +5183,11 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		}
+ 		fallthrough;
+ 	case RMQUEUE_CLAIM:
++		if (gigablock_movable_strict && is_migrate_movable(migratetype) &&
++		    zone_gigablocks_enabled(zone)) {
++			count_vm_event(GIGABLOCK_MOVABLE_REFUSED);
++			return NULL;
++		}
+ 		page = __rmqueue_claim(zone, order, migratetype, alloc_flags,
+ 				       false, &clean);
+ 		if (page) {
+@@ -9751,6 +9766,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "gigablock_movable_strict",
++		.data		= &gigablock_movable_strict,
++		.maxlen		= sizeof(gigablock_movable_strict),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "gigablock_index",
+ 		.data		= &gigablock_index,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index ab2512e85e87..9a98fcc0d421 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1413,6 +1413,7 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_CLAIM_INDEX_WALK_MISS)]	= "gigablock_claim_index_walk_miss",
+ 	[I(GIGABLOCK_CLAIM_INDEX_STALE)]	= "gigablock_claim_index_stale",
+ 	[I(GIGABLOCK_INDEX_WALK_STEPS)]		= "gigablock_index_walk_steps",
++	[I(GIGABLOCK_MOVABLE_REFUSED)]		= "gigablock_movable_refused",
+ #ifdef CONFIG_CONTIG_ALLOC
+ 	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
+ 	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
+-- 
+2.43.0
+

@@ -1,0 +1,333 @@
+{
+ "tag": "p0-boot",
+ "mode": "asis",
+ "asked": 3,
+ "got": 3,
+ "order": 18,
+ "vmemmap": 18446741873595777024,
+ "memfree_kb": 7514688,
+ "seconds": 0.171,
+ "attempts": [
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 11.992525,
+   "cands_tried": [
+    1310720
+   ],
+   "result_page": 18446741873679663104,
+   "result_pfn": 1310720,
+   "t1": 12.000495
+  },
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 12.000505,
+   "cands_tried": [
+    1048576,
+    1572864
+   ],
+   "result_page": 18446741873696440320,
+   "result_pfn": 1572864,
+   "t1": 12.079243
+  },
+  {
+   "nr": 262144,
+   "gfp": 3419330,
+   "t0": 12.079256,
+   "cands_tried": [
+    1048576,
+    1835008
+   ],
+   "result_page": 18446741873713217536,
+   "result_pfn": 1835008,
+   "t1": 12.163673
+  }
+ ],
+ "candidates": [
+  {
+   "zone": "Normal",
+   "start_pfn": 1048576,
+   "end_pfn": 1310720,
+   "region": 4,
+   "tries": [
+    {
+     "attempt": 1,
+     "stage": "pfn_range_valid_contig",
+     "ret": null,
+     "stopped_by": {
+      "t": 11.992578,
+      "pfn": 1053788,
+      "page": 18446741873663219456,
+      "flags": 864688998151372804,
+      "refcount": 3,
+      "mapping": 18446462606870602504,
+      "how": "page_is_unmovable",
+      "now": {
+       "kpageflags": [
+        "REFERENCED",
+        "UPTODATE",
+        "LRU",
+        "MMAP",
+        "ANON",
+        "SWAPBACKED",
+        "MAPPEDTODISK"
+       ],
+       "mapcount": 1
+      },
+      "page_owner": {
+       "order": 0,
+       "mask": "0x140dca(GFP_HIGHUSER_MOVABLE|__GFP_ZERO|__GFP_COMP),",
+       "gfp_type": "Movable",
+       "block_type": "Movable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_pages_mpol+0x7c/0x1d0",
+        "folio_alloc_mpol_noprof+0x1c/0xb8",
+        "vma_alloc_folio_noprof+0x88/0xe8"
+       ],
+       "migrated": false
+      },
+      "flag_names": [
+       "referenced",
+       "private"
+      ],
+      "why": "file/kernel page, refcount 3, not on LRU, no movable_ops"
+     }
+    },
+    {
+     "attempt": 2,
+     "stage": "test_pages_isolated",
+     "ret": -16,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0,
+      0
+     ],
+     "migrate_pages_rets": [
+      0,
+      2,
+      2,
+      2,
+      2,
+      2
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1048576,
+      "end_pfn": 1310720,
+      "fin_pfn": 1053737,
+      "ret": "fail"
+     },
+     "stopped_by": {
+      "pfn": 1053737,
+      "how": "test_pages_isolated: not a free buddy after isolation + migration",
+      "now": {
+       "kpageflags": [
+        "REFERENCED",
+        "DIRTY",
+        "LRU",
+        "PRIVATE"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": {
+       "order": 0,
+       "mask": "0x148c48(GFP_NOFS|__GFP_MOVABLE|__GFP_NOFAIL|__GFP_COMP|__GFP_HARDWALL),",
+       "gfp_type": "Movable",
+       "block_type": "Movable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_pages_mpol+0x7c/0x1d0",
+        "alloc_frozen_pages_noprof+0x54/0xd8",
+        "folio_alloc_noprof+0x1c/0xb8"
+       ],
+       "migrated": false
+      },
+      "why": "test_pages_isolated: not a free buddy after isolation + migration"
+     }
+    },
+    {
+     "attempt": 3,
+     "stage": "test_pages_isolated",
+     "ret": -16,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      2,
+      2,
+      2,
+      2,
+      2
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1048576,
+      "end_pfn": 1310720,
+      "fin_pfn": 1053737,
+      "ret": "fail"
+     },
+     "stopped_by": {
+      "pfn": 1053737,
+      "how": "test_pages_isolated: not a free buddy after isolation + migration",
+      "now": {
+       "kpageflags": [
+        "REFERENCED",
+        "DIRTY",
+        "LRU",
+        "PRIVATE"
+       ],
+       "mapcount": 0
+      },
+      "page_owner": {
+       "order": 0,
+       "mask": "0x148c48(GFP_NOFS|__GFP_MOVABLE|__GFP_NOFAIL|__GFP_COMP|__GFP_HARDWALL),",
+       "gfp_type": "Movable",
+       "block_type": "Movable",
+       "frames": [
+        "get_page_from_freelist+0x163c/0x1ad0",
+        "__alloc_frozen_pages_noprof+0x15c/0x17f0",
+        "alloc_pages_mpol+0x7c/0x1d0",
+        "alloc_frozen_pages_noprof+0x54/0xd8",
+        "folio_alloc_noprof+0x1c/0xb8"
+       ],
+       "migrated": false
+      },
+      "why": "test_pages_isolated: not a free buddy after isolation + migration"
+     }
+    }
+   ],
+   "allocated": false
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1310720,
+   "end_pfn": 1572864,
+   "region": 5,
+   "tries": [
+    {
+     "attempt": 1,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1310720,
+      "end_pfn": 1572864,
+      "fin_pfn": 1572864,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1572864,
+   "end_pfn": 1835008,
+   "region": 6,
+   "tries": [
+    {
+     "attempt": 2,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0,
+      0
+     ],
+     "migrate_pages_rets": [
+      0,
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1572864,
+      "end_pfn": 1835008,
+      "fin_pfn": 1835008,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 1835008,
+   "end_pfn": 2097152,
+   "region": 7,
+   "tries": [
+    {
+     "attempt": 3,
+     "stage": "allocated",
+     "ret": 0,
+     "isolate_ret": 0,
+     "isolate_migratepages_rets": [
+      0
+     ],
+     "migrate_pages_rets": [
+      0
+     ],
+     "test_pages_isolated": {
+      "start_pfn": 1835008,
+      "end_pfn": 2097152,
+      "fin_pfn": 2097152,
+      "ret": "success"
+     }
+    }
+   ],
+   "allocated": true
+  },
+  {
+   "zone": "Normal",
+   "start_pfn": 2097152,
+   "end_pfn": 2359296,
+   "region": 8,
+   "tries": [],
+   "allocated": false
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 262144,
+   "end_pfn": 524288,
+   "region": 1,
+   "tries": [],
+   "allocated": false
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 524288,
+   "end_pfn": 786432,
+   "region": 2,
+   "tries": [],
+   "allocated": false
+  },
+  {
+   "zone": "DMA",
+   "start_pfn": 786432,
+   "end_pfn": 1048576,
+   "region": 3,
+   "tries": [],
+   "allocated": false
+  }
+ ],
+ "summary": {
+  "candidates": 8,
+  "allocated": 3,
+  "refused_valid_contig": 0,
+  "failed_isolate": 0,
+  "failed_migrate": 0,
+  "failed_test_isolated": 1,
+  "not_reached": 4,
+  "stop_classes": {
+   "file/kernel page, refcount 3, not on LRU, no movable_ops": 1,
+   "test_pages_isolated: not a free buddy after isolation + migration": 2
+  }
+ }
+}

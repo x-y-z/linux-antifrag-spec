@@ -353,6 +353,26 @@ no worse than the control's; every default stays. What remains of them is filed 
     pcp hazards of `20` §3.2 move to the smallest level at 32× the event rate. Open: liveness per level, the finer "clean and
     within its own reserve" variant, anything measured (TODO).
 
+18. **The exact index inside Rik's claim path, and his gate with our strict refusal** (`17`, 2026-11-04; five patches on his
+    tree, kernel `gigaidx`, four host batches of four guests on both mixes, his tree and the production form as controls in
+    each): the misses term is gone (partial scans 106 → 0, 359 of 360 claims placed in the target gigablock, the first-seconds
+    openings 4 → 1) and the index is exact against `/proc/pagetypeinfo` in back-to-back reads; the region count stays above
+    boot + 1 on his tree for a term `16` did not name — order-9 non-movable requests (the huge zero folio, dropped by the
+    shrinker and reallocated ~160× per 3 h) bypass his placement path (`order >= pageblock_order`), and his breaches (740–990
+    whole blocks per run back to movable) leave no whole block on the kernel-side lists for them, so each reallocation can open
+    a region; the production form serves the same request from the tainted region's reserve (0 order-9 claims). Strict
+    refusal without a watermark on his tree gives our region count (3 by label, 5 clean regions, 3 in `ZONE_NORMAL`) at 96× the
+    direct reclaim and 9.7 % THP fallback, memory-full 36 % with the refused requests opening all three `ZONE_DMA` regions: the
+    gate alone cannot supply the demand the refusal denies, the watermark of `14` is what makes strict refusal affordable.
+    Memory-full, the index opens regions through 48 exact-empty verdicts in the storm's first seconds — his ⌈peak/r⌉ term, with
+    r set by the target's free blocks since his tree holds no reserve — and still ends 4 / 3 clean against his 7 / 0. Seeding
+    off and the release path made reachable from the poll (it was unreachable by oversight: its only caller runs on claims,
+    which a pool above high does not make) change nothing on the production mix (240 blocks returned in 23 k passes; the same
+    order-9 openings in the same seconds in every index run, the end state is his evacuation worker's timing). `16` §5.2's
+    breach proxy corrected: his `movable_added_marked` is an LRU-add counter, page_owner's Movable-gfp pages in non-movable
+    blocks is the measure. Open: route order ≥ pageblock_order requests through the index in his tree (one condition), the
+    DMA spill of strict refusal, repeats of the single index runs (TODO).
+
 ## 9. Reproduce
 
 ```bash

@@ -135,14 +135,36 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   `gigapilotcap`, `host/giga_batch.sh`, findings/16): both zones tracked on the 8 GiB guest; 4–5 / 7–8 of 8 regions tainted on the
   production / pilot mix against our boot + 1; his partial-scan misses open regions within seconds of load, his movable fallback is
   the breach term; evacuation clears blocks, never regions; kcompactd 1 s vs our 156 s per 3 h, kswapd reclaim 4× ours.
-- [ ] **Prototype the exact index inside his claim path** (`gigablock_find_block` → a lookup in a per-gigablock, per-type, per-order
+- [x] **Prototype the exact index inside his claim path** (`gigablock_find_block` → a lookup in a per-gigablock, per-type, per-order
   free-buddy count) and rerun `gigaagecap` / `gigapilotcap`: expected `gigablock_claim_partial_scan` → 0 and the fresh opens of the
   first seconds gone, with his seeding still spreading the pool unless it is dropped too (16 §5.1). The patch is the material for the
-  linux-mm reply.
-- [ ] **His release path never ran** (`gigablock_release_block` 0 / 2 in four runs with 2–3× the high watermark on the non-movable lists):
-  check whether `nonmovable_release_excess()` is reachable outside the refill interval and whether that is intended.
-- [ ] **A watermark-less strict reserve on his tree**: his evacuation gate plus our strict refusal (no kcompactd watermark) would show
-  whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test.
+  linux-mm reply. *(done 2026-11-04, `17` §2–4, `kernels/gigablock-index/` patches 1–3, kernel `gigaidx`: partial scans 106 → 0,
+  359 of 360 claims placed in the target gigablock, first-seconds openings 4 → 1, index exact against `/proc/pagetypeinfo`; the count
+  stays above boot + 1 because order-9 huge-zero-folio requests bypass his placement path and his breaches strip the kernel-side
+  whole blocks; memory-full 48 exact empties at the storm start open regions, still 4 / 3 clean against his 7 / 0; seeding off
+  (`noseed`) changes nothing)*
+- [x] **His release path never ran** (`gigablock_release_block` 0 / 2 in four runs with 2–3× the high watermark on the non-movable lists):
+  check whether `nonmovable_release_excess()` is reachable outside the refill interval and whether that is intended. *(answered 2026-11-04, `17` §2.4 and §3.2: its only caller is `gigablock_refill_target()`, every 64th crossing claim with
+  smaller-only buddies, and only when `claim_ahead_limit()` is 0 — an idle pool above high makes no claims, so the state its comment
+  describes cannot reach it: an oversight. Run from the kcompactd poll instead (`relgate`, patch 5) it returned 240 blocks in
+  23 556 passes and moved neither the region count nor the gate)*
+- [ ] **Order ≥ pageblock_order through the index in his tree** (17 §3.1–3.2): `__rmqueue_gigablock` refuses `order >= pageblock_order`
+  before any lookup, so the huge zero folio's reallocations (~160 per 3 h, the only order-9 non-movable request of the mixes) go to the
+  size-ordered search and open regions at the same workload points in every index run; the index knows the target's order-9/10
+  movable buddies, one condition routes them there. Expected: the order-9 openings gone; the breaches remain.
+- [ ] **Strict refusal spills into `ZONE_DMA` on his tree** (17 §4.1): refused movable requests fall to the next zone and open all three
+  DMA regions memory-full; the refusal should redirect inside the zone before the zonelist moves on — the item "strict refusal should
+  redirect, not fail" below, seen from his tree.
+- [ ] **Repeat the index arms** (one run each, 17 §6): the end state of the three production index runs differs by what his evacuation
+  worker had cleared, not by seeding or the release; two more runs per arm would say whether `ZONE_NORMAL` at boot + 1 at the end is
+  the rule.
+- [ ] **Upstream note on the release path** (17 §2.4): the reply to Rik's series should carry the reachability analysis, the one-line
+  attachment to the poll and the measurement that it buys nothing on these mixes.
+- [x] **A watermark-less strict reserve on his tree**: his evacuation gate plus our strict refusal (no kcompactd watermark) would show
+  whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test. *(done 2026-11-04, `17` §3.1 / §4.1, patch 4, arms `gigastrict…`: his region count becomes ours (3 by label,
+  5 clean regions, 3 in `ZONE_NORMAL`) at 96× the direct reclaim and 9.7 % THP fallback on the production mix, 36 % memory-full where
+  the refused requests spill into `ZONE_DMA` and open all three DMA regions; the gate cannot supply the demand the refusal denies — the
+  watermark of `14` is what makes strict refusal affordable)*
 - [x] **Scale** (→ `19`, 2026-11-04: 64 GiB guest, 61 gigablocks per zone — his visit budget of 64 cannot bind below 65 gigablocks; he opens 15 regions in the first 2 s, evacuation never runs): both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
   exercised as they would be on his 256 GiB hosts.
 - [ ] **Strict refusal should redirect, not fail** (19 §5, 2026-11-04): on the 64 GiB guest the production form reclaims 2.96 M pages

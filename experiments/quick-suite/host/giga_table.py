@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables for the GigaBlocks comparison (findings/16): runs made with guest/suite_giga.sh (gigaagecap / gigapilotcap on Rik van
 Riel's kernel, steer10 arms in the same batch), and older suite_wm.sh runs where the columns exist.
-Usage: giga_table.py RESULTS_DIR ARM... [--main|--counters|--cost|--probe|--regions|--series] [--md]
+Usage: giga_table.py RESULTS_DIR ARM... [--main|--counters|--cost|--probe|--regions|--series|--index] [--md]
   --main      one row per run: regions tainted after the churn and at the end (label view / page_owner view), clean regions by
               page_owner (all / ZONE_NORMAL), regions opened during churn and run (label view beyond boot; our claim_fresh), the
               breach proxy (page_owner pages allocated Movable that sit in Unmovable/Reclaimable-labelled blocks) after churn / end
@@ -86,8 +86,18 @@ def kernel(run):
     k = rtext(os.path.join(run, 'kernel.txt')) or ''
     m = re.search(r'linux-([a-z0-9-]+)/arch', k); return m.group(1) if m else 'base'
 
+def giga_cfg(run):
+    """the gigaidx kernel's sysctls as the suite recorded them in env.txt (findings/17): {name: value}."""
+    return {m.group(1): int(m.group(2)) for m in re.finditer(r'^vm\.gigablock_(\w+) = (\d+)', rtext(os.path.join(run, 'env.txt')) or '', re.M)}
+
 def rule(run, s0, sA):
     st = (sA or s0 or {}).get('steer') or {}
+    if kernel(run) == 'gigaidx':
+        c = giga_cfg(run); parts = ['index' if c.get('index', 1) else 'his scan']
+        if not c.get('claim_ahead', 1): parts.append('no seeding')
+        if c.get('movable_strict'): parts.append('strict movable')
+        if c.get('release_gate'): parts.append('release on gate')
+        return 'gigablocks + ' + ', '.join(parts)
     if kernel(run).startswith('giga'): return 'gigablocks (Rik, default on)'
     if not st.get('reserve'): return 'control (patches 1–4)' if st else 'v7.3'
     r = f"r = {st['reserve']}"; strict = st.get('strict') or st.get('reserve_strict'); wm = st.get('wm_blocks', 0)
@@ -197,8 +207,8 @@ def main_row(arm, run):
     print(f"| {name} | {kernel(run)}: {rule(run, s0, sA)} | {regs(s0)} → {regs(sA)} → {regs(sE)} | {cl} | {op} | {cf} | {br} | {adds} | {work} |")
 
 def counters_header():
-    print('| run | kernel | claims: free block / used block (churn → run) | found by mixed search ; target tried / served | scan misses: full sweep / partial (walk budget) / step budget | nothing free / smaller only ; mix avoided / mix fallback ; steals skipped | seed+refill blocks ; refills ; released blocks ; convert → nonmovable / → movable ; kept nonmovable | evacuation: requests ; blocks scanned / cleared ; pages migrated | gate: open / wmark / share / epoch / probe ; empty cycles ; arrivals | ours: claim_tainted ; claim_fresh (forced) ; deferred ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; wm migrated-scanned (M) | free_nonmovable DMA / Normal at end |')
-    print('|---|' + '---|' * 10)
+    print('| run | kernel | claims: free block / used block (churn → run) | found by mixed search ; target tried / served | scan misses: full sweep / partial (walk budget) / step budget | index (17): hits / exact empties / walk misses / stale ; entries walked (k) ; strict refusals (M) ; release-gate passes (churn → run) | nothing free / smaller only ; mix avoided / mix fallback ; steals skipped | seed+refill blocks ; refills ; released blocks ; convert → nonmovable / → movable ; kept nonmovable | evacuation: requests ; blocks scanned / cleared ; pages migrated | gate: open / wmark / share / epoch / probe ; empty cycles ; arrivals | ours: claim_tainted ; claim_fresh (forced) ; deferred ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; wm migrated-scanned (M) | free_nonmovable DMA / Normal at end |')
+    print('|---|' + '---|' * 11)
 
 def counters_row(arm, run):
     sn = load_run(run); s0, sA = sn.get('p0-boot'), sn.get('pA-aged'); sE = sn.get('p5-before') or sA
@@ -209,6 +219,7 @@ def counters_row(arm, run):
     c1 = f"{two('gigablock_claim_free_block')} / {two('gigablock_claim_used_block')}"
     c2 = f"{two('gigablock_claim_from_mixed')} ; {one('gigablock_target_tried')} / {one('gigablock_target_served')}"
     c3 = f"{two('gigablock_claim_full_scan')} / {two('gigablock_claim_partial_scan')} / {two('gigablock_claim_scan_limit')}"
+    c3b = f"{two('gigablock_claim_index_hit')} / {two('gigablock_claim_index_empty')} / {two('gigablock_claim_index_walk_miss')} / {two('gigablock_claim_index_stale')} ; {two('gigablock_index_walk_steps', 1, 1000)} ; {two('gigablock_movable_refused', 2, 1e6)} ; {two('gigablock_release_gate')}" if 'gigablock_claim_index_hit' in sE['giga']['vm'] else '—'
     c4 = f"{one('gigablock_claim_nothing_free')} / {one('gigablock_claim_smaller_only')} ; {one('gigablock_mix_avoided')} / {one('gigablock_mix_fallback')} ; {one('gigablock_steal_skipped')}"
     c5 = f"{one('gigablock_claim_ahead_blocks')} ; {one('gigablock_refill')} ; {one('gigablock_release_block')} ; {one('gigablock_convert_to_nonmovable')} / {one('gigablock_convert_to_movable')} ; {one('gigablock_keep_nonmovable')}"
     c6 = f"{two('gigablock_evac_request')} ; {two('gigablock_evac_scanned')} / {two('gigablock_evac_cleared')} ; {two('gigablock_evac_migrated')}"
@@ -217,7 +228,7 @@ def counters_row(arm, run):
     def w(k, nd=0, div=1): return fmt(st.get(k), nd, div) if k in st else '—'
     ours = f"{w('claim_tainted')} ; {w('claim_fresh')} ({w('claim_fresh_forced')}) ; {w('claim_deferred')} ; {w('mov_breach')} ; {w('mov_refused_strict',1,1000)} ; {w('wm_runs')} ; {w('wm_blocks_tainted')} / {w('wm_blocks_clean')} ; {w('wm_migrate_scanned',1,1e6)}"
     fn = sE['giga']['free_nonmovable']; fnm = f"{fn.get('DMA','—')} / {fn.get('Normal','—')}" if fn else '—'
-    print(f"| {name} | {kernel(run)} | {c1} | {c2} | {c3} | {c4} | {c5} | {c6} | {c7} | {ours} | {fnm} |")
+    print(f"| {name} | {kernel(run)} | {c1} | {c2} | {c3} | {c3b} | {c4} | {c5} | {c6} | {c7} | {ours} | {fnm} |")
 
 def cost_header():
     print('| run | kernel / rule | THP faults in churn: fallback / allocated (k), share | THP fallback / allocated, whole run (k) | pgsteal direct / kswapd, churn (M) | pgscan direct churn (M) | allocstall run (normal / movable / dma) | compact_stall / success / fail, churn (k) | kcompactd wakes churn | kswapd / kcompactd CPU s, churn | kswapd / kcompactd CPU s, run | pgmigrate_success churn / run (M) | oom_kill | THP probe p99 µs (p5-before) |')
@@ -292,7 +303,7 @@ def series_table(arm, run):
     if not sm: return
     s0 = snap(run, 'p0-boot')
     print(f"\n#### `{arm}/{os.path.basename(run)}` ({kernel(run)}) — {len(sm)} samples\n")
-    print('| t (min) | MemFree MB | tainted regions label / page_owner (label list) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit scans | his evac: requests ; scanned / cleared ; migrated | ours: claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |')
+    print('| t (min) | MemFree MB | tainted regions label / page_owner (label list) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit scans ; index hits / empties / walk misses ; strict refusals (k) | his evac: requests ; scanned / cleared ; migrated | ours: claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |')
     print('|---|---|---|---|---|---|---|---|---|')
     for x in sm:
         nm = x['giga']['nm'] or x['steer']['nm']; lab = {r for r, c in nm.items() if c} if nm else None
@@ -300,17 +311,49 @@ def series_table(arm, run):
         def gv(k): return fmt(g.get(k)) if k in g else '—'
         def sv(k): return fmt(st.get(k)) if k in st else '—'
         fn = x['giga']['free_nonmovable']
-        print('| %d | %s | %s / %s (%s) | %s / %s | %s / %s ; %s ; %s / %s / %s | %s ; %s / %s ; %s | %s (%s) ; %s ; %s ; %s / %s | %s / %s | %s |' % (
+        print('| %d | %s | %s / %s (%s) | %s / %s | %s / %s ; %s ; %s / %s / %s ; %s / %s / %s ; %s | %s ; %s / %s ; %s | %s (%s) ; %s ; %s ; %s / %s | %s / %s | %s |' % (
             x['t'] // 60, x['memfree_mb'] if x['memfree_mb'] is not None else '?', setfmt(lab), len(x['po']), lst(lab),
             fn.get('DMA', '—'), fn.get('Normal', '—'),
             gv('gigablock_claim_free_block'), gv('gigablock_claim_used_block'), gv('gigablock_claim_from_mixed'), gv('gigablock_claim_full_scan'), gv('gigablock_claim_partial_scan'), gv('gigablock_claim_scan_limit'),
+            gv('gigablock_claim_index_hit'), gv('gigablock_claim_index_empty'), gv('gigablock_claim_index_walk_miss'), fmt(g.get('gigablock_movable_refused'), 1, 1000) if 'gigablock_movable_refused' in g else '—',
             gv('gigablock_evac_request'), gv('gigablock_evac_scanned'), gv('gigablock_evac_cleared'), gv('gigablock_evac_migrated'),
             sv('claim_fresh'), sv('claim_fresh_forced'), sv('mov_breach'), sv('wm_runs'), sv('wm_blocks_tainted'), sv('wm_blocks_clean'),
             fmt(x['vm'].get('thp_fault_fallback'), 1, 1000), fmt(x['vm'].get('thp_fault_alloc'), 0, 1000),
             f"{x['kcost']['kswapd0']:.1f} / {x['kcost']['kcompactd0']:.1f}" if x['kcost'] else '—'))
 
+def index_check(run, tag):
+    """(rows compared, mismatching cells, largest |difference|) between the index sums per zone/type/order and /proc/pagetypeinfo of the same snapshot, or None."""
+    g = rtext(os.path.join(run, 'snap', tag + '.giga.txt')); t = rtext(os.path.join(run, 'snap', tag + '.txt'))
+    if not g or not t or '## giga index\n' not in g: return None
+    idx = {}
+    for m in re.finditer(r'zone\s+(\w+) gigablock\s+\d+ type (\w+)\s+([\d ]+)$', section(g, 'giga index'), re.M):
+        a = idx.setdefault((m.group(1), m.group(2)), [0] * 32)
+        for i, n in enumerate(m.group(3).split()): a[i] += int(n)
+    if not idx: return None
+    pti = {(m.group(1), m.group(2)): m.group(3).split() for m in re.finditer(r'zone\s+(\w+), type\s+(\w+)\s+([\d> ]+)$', section(t, 'pagetypeinfo'), re.M)}
+    rows = bad = worst = 0
+    for k, a in idx.items():
+        if k not in pti: continue
+        rows += 1
+        for o, b in enumerate(pti[k]):
+            if b.startswith('>'): continue
+            d = abs(a[o] - int(b))
+            if d: bad += 1; worst = max(worst, d)
+    return rows, bad, worst
+
+def index_table(arm, run):
+    tags = ['p0-boot', 'p0-after-probe', 'pA-aged', 'p1-slab', 'p2-proc', 'p3-net', 'p4-cache', 'p5-before', 'p5-after-compact']
+    cells = []
+    for tag in tags:
+        r = index_check(run, tag)
+        cells.append('—' if r is None else ('= (%d rows)' % r[0] if not r[1] else '%d cells off, max %d' % (r[1], r[2])))
+    if all(c == '—' for c in cells): return
+    if not getattr(index_table, 'hdr', False):
+        print('| run | ' + ' | '.join(tags) + ' |'); print('|---|' + '---|' * len(tags)); index_table.hdr = True
+    print(f"| `{arm}/{os.path.basename(run)}` | " + ' | '.join(cells) + ' |')
+
 HEAD = {'main': main_header, 'counters': counters_header, 'cost': cost_header, 'probe': probe_header}
-ROW = {'main': main_row, 'counters': counters_row, 'cost': cost_row, 'probe': probe_rows, 'regions': regions_table, 'series': series_table}
+ROW = {'main': main_row, 'counters': counters_row, 'cost': cost_row, 'probe': probe_rows, 'regions': regions_table, 'series': series_table, 'index': index_table}
 if MODE in HEAD: HEAD[MODE]()
 for arm in arms:
     for run in sorted(glob.glob(os.path.join(root, arm, 'run*'))):
