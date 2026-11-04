@@ -123,10 +123,11 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
       (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
       p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → o ≤ g.maxOrder →
       (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
+      NotOnPcp z p o →
       Step fl z (.free p o) (freeOne z p o (z.label (g.blockOf p)))
   | pcpPut {z : Zone g} {p o : Nat} :
       (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
-      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o → NotOnPcp z p o →
       Step fl z (.pcpPut p o)
         { z with pcp := (p, o, pcpListType (z.label (g.blockOf p))) :: z.pcp }
   /-- `rmqueue_bulk` refills through the *patched* `__rmqueue`. -/
@@ -145,7 +146,7 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
       Step fl z (.alloc p o lmt) (allocate { z with pcp := z.pcp.erase (p, o, lmt) } p o lmt)
   | migrate {z : Zone g} {a d : Nat} :
       (z.page a).isMovableContent = true → a < g.nrPages → z.page d = .free 0 →
-      z.label (g.blockOf d) = .movable →
+      z.label (g.blockOf d) = .movable → NotOnPcp z a 0 →
       Step fl z (.migrate a d) (freeOne (allocate z d 0 .movable) a 0 (z.label (g.blockOf a)))
   | reserveHA {z : Zone g} {b q : Nat} :
       (z.label b).mergeable = true → b < g.nrBlocks →

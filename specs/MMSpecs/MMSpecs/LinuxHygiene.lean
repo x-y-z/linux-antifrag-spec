@@ -10,12 +10,11 @@ HIGHATOMIC reserve, pcp traffic, compaction moves, and the merge loop of
 What the theorem says, precisely: it is *one-step preservation from a
 well-formed source state* — `WF z → Hygiene z → Step fl z e z' → Hygiene z'`.
 Well-formedness (`Basic.WF`: aligned, in-zone free heads with `tail` frames
-behind them) is a hypothesis, not a proved invariant of the step relation: `WF`
-does not constrain the pcp lists, so the model admits a pcp entry pointing into a
-free buddy's tail frames, and `Step.pcpAlloc` from such a state breaks `WF`.  A
-trace-level statement needs a pcp consistency invariant (entries are allocated,
-aligned, disjoint ranges) and its preservation; that is open (findings/review
-2026-11-03, pass B item 9).
+behind them) is a hypothesis here.  The trace-level statement — `WF` together with
+the pcp consistency invariant `PcpOK` (entries are allocated, aligned, in the zone,
+pairwise disjoint) is preserved by every step, so `WF ∧ PcpOK ∧ Hygiene` holds in every
+state reachable from one that has it — is `MMSpecs.LinuxReach.reachable_wf_hygiene`
+(2026-11-04; findings/review 2026-11-03, pass B item 9).
 -/
 import MMSpecs.Linux
 
@@ -622,13 +621,13 @@ theorem hygiene_invariant {fl : AllocFlags} {z z' : Zone g} {e : Event}
     rw [mem_freeList] at hmem
     exact alloc_hygiene hwf hmem.2.1 hoc
       (label_of_head hwf hh hmem.2.1 hmem.2.2 le_rfl) (hygiene_except hh _)
-  | freeDirect hused hal hin ho hlab => exact freeOne_hygiene hwf hh hused hal hin ho hlab
-  | pcpPut _ _ _ _ => exact Hygiene_pcp _ _ hh
+  | freeDirect hused hal hin ho hlab _ => exact freeOne_hygiene hwf hh hused hal hin ho hlab
+  | pcpPut _ _ _ _ _ => exact Hygiene_pcp _ _ hh
   | pcpBulk _ _ ih => exact Hygiene_pcp _ _ ih
   | pcpDrain _ hused hal hin ho hlab =>
     exact freeOne_hygiene (WF_pcp _ _ hwf) (Hygiene_pcp _ _ hh) hused hal hin ho hlab
   | pcpAlloc _ => exact allocate_hygiene_simple (Hygiene_pcp _ _ hh) _ _ _
-  | migrate hmov ha hd hlabd =>
+  | migrate hmov ha hd hlabd hnp =>
     rename_i a d
     have hwf2 := allocate_wf hwf hd (mt := .movable)
     have hh2 := allocate_hygiene_simple hh d 0 .movable

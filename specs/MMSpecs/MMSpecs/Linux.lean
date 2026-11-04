@@ -201,6 +201,15 @@ def pcpAllowedOrder (g : Geometry) (o : Nat) : Prop := o ≤ 3 ∨ o = g.pageblo
 (`__free_frozen_pages`: HIGHATOMIC pages go to the MOVABLE pcp list). -/
 def pcpListType (mt : MT) : MT := if mt.isPcp then mt else .movable
 
+/-- The frames `[p, p + 2^o)` are on no per-cpu list.  A page is either allocated to a
+caller, parked on a pcp list, or in the buddy allocator, so the kernel never frees a
+range that a pcp list holds; the guard states that for `freeDirect`, `pcpPut` and the
+source frame of `migrate` (added 2026-11-04 for the trace-level invariant of
+`MMSpecs.LinuxReach`; it removes behaviours the kernel does not have, so every safety
+property proved before still holds). -/
+def NotOnPcp (z : Zone g) (p o : Nat) : Prop :=
+  ∀ e ∈ z.pcp, e.1 + 2 ^ e.2.1 ≤ p ∨ p + 2 ^ o ≤ e.1
+
 /-- One step of the v7.3 allocator under flags `fl`. -/
 inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
   /-- `__rmqueue_smallest(zone, order, migratetype)` + `page_del_and_expand`. -/
@@ -255,12 +264,13 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
       -- the range was handed out as one buddy, so its blocks were only ever
       -- relabelled together (`change_pageblock_range`)
       (∀ q, p ≤ q → q < p + 2 ^ o → z.label (g.blockOf q) = z.label (g.blockOf p)) →
+      NotOnPcp z p o →
       Step fl z (.free p o) (freeOne z p o (z.label (g.blockOf p)))
   /-- `free_frozen_page_commit`: park a freed buddy on the pcp list derived from
   the block label at free time. -/
   | pcpPut {z : Zone g} {p o : Nat} :
       (∀ q, p ≤ q → q < p + 2 ^ o → (z.page q).isUsed = true) →
-      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o →
+      p % 2 ^ o = 0 → p + 2 ^ o ≤ g.nrPages → pcpAllowedOrder g o → NotOnPcp z p o →
       Step fl z (.pcpPut p o)
         { z with pcp := (p, o, pcpListType (z.label (g.blockOf p))) :: z.pcp }
   /-- `rmqueue_bulk`: refill the pcp list of the *request's* type with buddies
@@ -288,7 +298,7 @@ inductive Step (fl : AllocFlags) : Zone g → Event → Zone g → Prop
   then free `a` with its block's migratetype. -/
   | migrate {z : Zone g} {a d : Nat} :
       (z.page a).isMovableContent = true → a < g.nrPages → z.page d = .free 0 →
-      z.label (g.blockOf d) = .movable →
+      z.label (g.blockOf d) = .movable → NotOnPcp z a 0 →
       Step fl z (.migrate a d) (freeOne (allocate z d 0 .movable) a 0 (z.label (g.blockOf a)))
   /-- `reserve_highatomic_pageblock` (sub-block case): convert the mergeable
   block that holds the page just allocated (frame `q`) to HIGHATOMIC. -/

@@ -2,6 +2,7 @@
 import MMSpecs.Basic
 import MMSpecs.Linux
 import MMSpecs.LinuxHygiene
+import MMSpecs.LinuxReach
 import MMSpecs.FarachColton
 import MMSpecs.Patchsets
 import MMSpecs.Proposal
