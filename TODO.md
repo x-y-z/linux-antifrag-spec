@@ -141,3 +141,9 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test.
 - [ ] **Scale**: both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
   exercised as they would be on his 256 GiB hosts.
+- [ ] **linux-mm drafts for Zi to review and send** (2026-11-04, `drafts/linux-mm/`): the reply to Rik's claiming RFC, answering
+  Johannes's "explode the unmovable blocks" on patch 3 with the breach/miss/cost numbers (`2026-11-reply-rik-claiming-series.md`, with
+  a table-row reference list and placeholders `<URL-suite>` / `<URL-lean>`), and the drain-first fix as an unsigned upstream patch
+  (`0001-mm-page_alloc-drain-LRU-batches-before-scanning-for-.patch`, branch `contig-drain-first`, notes in
+  `contig-drain-first-NOTES.md`; boot + post-churn probe on plain v7.3 in `results/p1g-contig/`). Nothing sent; the suite and Lean
+  sources need a public URL before the reply goes out.

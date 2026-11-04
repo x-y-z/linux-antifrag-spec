@@ -1,0 +1,108 @@
+From 16925605911944f2ade44549af2e424d9419492f Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:44:04 +0000
+Subject: [PATCH] mm/page_alloc: drain LRU batches before scanning for a
+ contiguous range
+
+alloc_contig_frozen_pages() scans each nr_pages-aligned range of a zone
+with pfn_range_valid_contig() under the zone lock and gives up on the
+range at the first page that page_is_unmovable() reports.  A page with a
+reference that is not on the LRU counts as unmovable, and that is what a
+new folio looks like while it sits in a per-CPU lru_add folio batch: the
+batch holds a reference and the folio gets PG_lru only when the batch is
+drained.  The batches are drained by lru_cache_disable() in
+__alloc_contig_migrate_range(), but only after a range has passed the
+scan and start_isolate_page_range(), so the drain never runs for a range
+that one batched folio rejected.
+
+A CPU that goes idle keeps its batch as it is, up to FOLIO_BATCH_SIZE
+(31) folios, until something on that CPU drains it or someone calls
+lru_add_drain_all().  After a burst of work the last folios each CPU
+added, anon pages of processes that may have exited since (the batch
+then holds the last reference) and new page cache, sit with a reference
+and no PG_lru wherever the allocator put them.  A 1GB request then
+fails on ranges whose only "unmovable" pages are such batched folios.
+
+On an 8GB/8 vCPU arm64 guest, a 1GB hugetlb probe with kprobes on
+pfn_range_valid_contig()'s refusals found every refused candidate in the
+otherwise clean ZONE_NORMAL ranges stopped by an anon page with refcount
+1 or 2 and no PG_lru (flags referenced|uptodate|swapbacked, anon
+mapping), which /proc/kpageflags read a second later shows as an
+ordinary LRU anon page or as a free buddy; the batch had held the last
+reference.  That was the refusing page in all 14 probes, idle and after
+a minute of page cache and anon churn, on a v7.3-based tree carrying an
+unrelated page placement series.  With this patch on the same tree, none
+of 7 probes, idle and after the same kind of load, was refused on a
+batched folio, and the request as issued got the same pages as one
+issued right after a userspace lru_add_drain_all()
+(posix_fadvise(POSIX_FADV_DONTNEED) on a dirty page) in all 7.
+On plain v7.3 plus this patch, the same probe got 3 of 3 pages right
+after boot and 2 of 3 after the minute of churn, identical with and
+without the userspace drain; every refused range was stopped by slab,
+a reserved page or a tracing ring buffer page, none by a batched folio.
+
+Drain the batches once, before the scan.  Draining only after a first
+refusal does not save anything: the refusing page cannot be told apart
+from a truly unmovable one (a page table, a kernel stack) without
+knowing it sits in a batch, so the fallback would fire on most refused
+ranges and add a second scan of the zone under the zone lock, which is
+already the expensive part of a 1GB request.  Draining further down,
+before start_isolate_page_range() in alloc_contig_frozen_range(), is too
+late for the same reason the existing lru_cache_disable() is: the scan
+has already refused the range.
+
+The cost is one lru_add_drain_all() per alloc_contig_frozen_pages()
+call.  It queues work only on CPUs whose batches are non-empty and is
+skipped when a concurrent caller already started a newer drain, so it
+is bounded by the number of online CPUs, and it runs on a path that
+goes on to isolate pageblocks, drain the pcp lists and migrate up to
+nr_pages pages.  Every caller can already sleep: the same path takes
+the same mutex via lru_cache_disable() as soon as a range passes the
+scan.
+
+This does not help against:
+ - folios that a CPU allocates while the scan runs; a busy system
+   refills its batches within microseconds, so only a quiescent range
+   benefits;
+ - block device buffer pages of filesystem metadata.  They are on the
+   LRU and pass the scan, but buffer_migrate_folio_norefs() refuses them
+   while jbd2 holds b_count on their buffers, and the range then fails
+   test_pages_isolated().  On ext4 some of them stay referenced for the
+   life of the mount;
+ - callers of alloc_contig_range() that choose their own range (CMA,
+   virtio-mem), which meet the same batched folios in
+   start_isolate_page_range(); they are left alone here.
+
+The refusal is not new: before commit 9a8e0c31b312 ("mm: page_alloc:
+optimize pfn_range_valid_contig()") made the scan use
+page_is_unmovable(), has_unmovable_pages() rejected the same pages in
+start_isolate_page_range(), still before lru_cache_disable().
+---
+ mm/page_alloc.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 12fac9084c48..df29e5afcac9 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -7546,6 +7546,17 @@ struct page *alloc_contig_frozen_pages_noprof(unsigned long nr_pages,
+ 	bool skip_hugetlb = true;
+ 	bool skipped_hugetlb = false;
+ 
++	/*
++	 * A folio sitting in a per-CPU LRU folio batch holds a reference
++	 * and is not on the LRU (yet, or any more), so page_is_unmovable()
++	 * treats it as unmovable and pfn_range_valid_contig() rejects the
++	 * whole range. alloc_contig_frozen_range() would drain the batches
++	 * via lru_cache_disable(), but only after a range has passed the
++	 * scan. CPUs that went idle keep their batches indefinitely, so
++	 * drain them once before scanning.
++	 */
++	lru_add_drain_all();
++
+ retry:
+ 	zonelist = node_zonelist(nid, gfp_mask);
+ 	for_each_zone_zonelist_nodemask(zone, z, zonelist,
+-- 
+2.43.0
+
