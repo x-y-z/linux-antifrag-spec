@@ -275,7 +275,11 @@ no worse than the control's; every default stays. What remains of them is filed 
    difference is unexplained: best-fit refill drains the typed pool's fuller blocks first.
 7. **Scaling.** r = 32 is 6 % of a region on an 8 GiB guest; on a 765 GB node the same rule
    reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that
-   finds no clean whole block. Single node, two zones, 4 K pages, arm64 only.
+   finds no clean whole block. Single node, two zones, 4 K pages, arm64 only. → Measured in `19` (2026-11-04) on a 64 GiB /
+   16 vCPU guest with 61 `ZONE_NORMAL` regions: the reserve is 0.4 % of the zone, the THP fallback share halves (0.026 %) rather
+   than falling sevenfold, the watermark pass never runs (an absolute floor of 32 blocks), and the refusal's direct reclaim
+   becomes attributable; the control's free-list walk is the sampled oracle and misses at scale (51 misses, 30 regions opened),
+   the production form does not. Still single node, two zones, 4 K pages, arm64.
 8. **The eBPF hook surface is not built**: the prototype's policy is fixed C. From the series, the
    hook `pick_tainted` would receive the per-region index (free buddies per region, migratetype and
    order — `zone->steer_free`), the per-region taint counts (`steer_nm`) and whole-free-block counts
@@ -321,7 +325,17 @@ no worse than the control's; every default stays. What remains of them is filed 
     region. He pays almost no daemon CPU (kcompactd 1.2 s per 3 h against our 156 s) and the same THP fallback rate, but 4× our
     kswapd reclaim and 2.7× our compaction stalls. The data says the exact index should replace his scan and the strict reserve
     his evacuation gate; the hybrid to test is his gate plus our refusal without the watermark (TODO). Not comparable: scale
-    (8 GiB vs 256 GiB), mixes (3 h vs 22 h soaks).
+    (8 GiB vs 256 GiB; 64 GiB in `19`), mixes (3 h vs 22 h soaks).
+16. **The same three kernels on a 64 GiB / 16 vCPU guest** (`19`, 2026-11-04; 61 `ZONE_NORMAL` regions, one batch per mix): the
+    production form's taint is its boot set at both sizes (3 of 61 regions by page_owner, 58 clean, no region opened in 3 h, 0
+    breaches); ⌈peak/r⌉ is per-region and was not even paid; the control opened 30 regions in two seconds of the storm because its
+    free-list walk (`vm.steer_scan` 4096, absolute) misses on lists eight times longer — `walk_miss` 51, the sampled-oracle term
+    of §3 as a kernel counter, zero on the production form whose reserve keeps the walk short; Rik's tree opens 15 regions in the
+    first two seconds of load and his evacuation never runs (gate closed), his visit budget cannot bind below 65 gigablocks. Costs:
+    THP fallback 0.026 % (control 0), kcompactd 23 s per 3 h with **no** watermark pass (the 32-block floor is never reached on a
+    zone with 16 GiB of headroom; the 189 s of `14` were that pass), and the strict refusal's slow path now attributable: 2.96 M
+    directly reclaimed pages, 32 k failed direct compactions, 17 memcg kills against 0 / 0.8 k / 1 for the control — the refusal
+    should redirect, not fail (TODO). The memory-full pilot and the second runs are in `19` §8 and §10.
 
 ## 9. Reproduce
 

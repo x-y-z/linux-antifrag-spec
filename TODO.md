@@ -78,7 +78,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [ ] **Evacuation (`MStep.evacuate`) never prototyped.** Patch 10's intra-region passes assemble a tainted region's blocks from its own
   fragments; moving the tainted region's *movable* pages out into clean regions (04 §3.4) would need an inverted scanner pair and
   was not built. The model says it keeps every invariant; liveness is not stated in Lean (`10` §4).
-- [ ] **Scaling.** Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
+- [x] **Scaling** (→ `19`, 2026-11-04: 64 GiB / 16 vCPU, 61 Normal regions; reserve 0.4 % of the zone, THP fallback 0.026 %, watermark pass never runs, refusal's direct reclaim attributable, the control's walk misses at scale). Was: Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
   same rule reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that finds no clean whole
   block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
 - [ ] **Same-batch controls.** Only same-batch comparisons of cost are meaningful (4–6 guests shared the host; churn work varies 2×
@@ -143,8 +143,17 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   check whether `nonmovable_release_excess()` is reachable outside the refill interval and whether that is intended.
 - [ ] **A watermark-less strict reserve on his tree**: his evacuation gate plus our strict refusal (no kcompactd watermark) would show
   whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test.
-- [ ] **Scale**: both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
+- [x] **Scale** (→ `19`, 2026-11-04: 64 GiB guest, 61 gigablocks per zone — his visit budget of 64 cannot bind below 65 gigablocks; he opens 15 regions in the first 2 s, evacuation never runs): both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
   exercised as they would be on his 256 GiB hosts.
+- [ ] **Strict refusal should redirect, not fail** (19 §5, 2026-11-04): on the 64 GiB guest the production form reclaims 2.96 M pages
+  directly, fails 32 k direct compactions and takes 17 memcg kills in 3 h with 16 GiB free, the control none — the refusal returns NULL
+  from the fast path instead of picking an unprotected buddy from a clean region. Kernel patch + same-batch A/B.
+- [ ] **The control's walk cap** (19 §4): `vm.steer_scan` = 4096 is an absolute scan budget over free lists that grow with the zone;
+  51 misses → 30 unforced opens in 2 s at 64 GiB (0 at 8 GiB). Pin down why the production form's walk stays short (87 vs 383 steps:
+  a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
+- [ ] **The watermark's unit** (19 §5): 32 whole free blocks is never reached on a 61-region zone with 25 % headroom (0 passes, 23 s
+  kcompactd vs 189 s on 8 GiB); decide whether kcompactd should also keep a share of the zone whole, with the 64 GiB pilot as the data.
+- [ ] **His visit budget at > 64 gigablocks**: a 128 GiB guest (two more equivalents) is the smallest that can bind it.
 - [ ] **linux-mm drafts for Zi to review and send** (2026-11-04, `drafts/linux-mm/`): the reply to Rik's claiming RFC, answering
   Johannes's "explode the unmovable blocks" on patch 3 with the breach/miss/cost numbers (`2026-11-reply-rik-claiming-series.md`, with
   a table-row reference list and placeholders `<URL-suite>` / `<URL-lean>`), and the drain-first fix as an unsigned upstream patch
