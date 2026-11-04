@@ -119,7 +119,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [ ] **Block granularity and the pcp layer** in the bin model (04 §8 items 2–3): the reviewers' scenario of 04 §7 as a theorem, and
   pcp ownership together with partly-used block conversion. `11` §5.2 measured the block-granularity gap (K is whole free
   pageblocks under `ALLOC_NOFRAGMENT`); it is not in Lean.
-- [ ] **The eBPF hook surface** (04 §4) is not built; the prototype's policy is fixed C. The hook would receive the per-region index
+- [x] **The eBPF hook surface** (built 2026-11-04, `steer-bpf` patch 13, `findings/21`: `struct steer_policy_ops`, four callbacks over kernel-built candidate lists, completeness / reserve / R4 enforced in the kernel, built-in = the fixed rules; the fixed-policy program reproduces the built-in call for call, the alt program differs with the counters unchanged; verification batches and cost in 21 §3–§4) (04 §4) was not built; the prototype's policy was fixed C. The hook would receive the per-region index
   (`zone->steer_free`), taint counts (`steer_nm`), whole-free-block counts and r; its candidate list must be `Complete` (10 §2) and
   the kernel around it must enforce 10 §3b (i)–(iii). `15` §8 item 8.
 - [ ] **A bound that charges movable demand directly** instead of the breach count (10 §4): not written; the breach count is the honest

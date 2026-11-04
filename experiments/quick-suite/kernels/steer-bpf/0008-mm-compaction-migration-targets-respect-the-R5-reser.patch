@@ -1,0 +1,124 @@
+From 9f15605f81366c33ec84c52f328596afba2d7cbb Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Fri, 30 Oct 2026 17:17:58 +0000
+Subject: [PATCH 08/13] mm/compaction: migration targets respect the R5 reserve
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Rules.reserve (i) in findings/10 §3b covers every path that lands a
+movable page in a region: allocations, evacuation targets and compaction
+migration targets. Compaction's free scanner walks pfns from the top of
+the zone, and its fast search takes the highest Movable buddies — on this
+guest that is the boot-tainted region first — outside __rmqueue_smallest,
+so the reserve of patch 7 did not see those pages.
+
+steer_compact_target_ok(): a wholly free pageblock of a tainted region is
+a migration target only if the region keeps r whole free blocks after it
+(a partly free block holds fragments and costs no reserve); used by
+suitable_migration_target() and the fast free-list search. Counted in
+/sys/kernel/debug/steer as compact_refused.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/compaction.c |  8 ++++++++
+ mm/internal.h   |  1 +
+ mm/page_alloc.c | 32 ++++++++++++++++++++++++++++++--
+ 3 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/mm/compaction.c b/mm/compaction.c
+index a049415512c6..e204d041472b 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -1444,6 +1444,10 @@ static bool suitable_migration_target(struct compact_control *cc,
+ 	if (cc->ignore_block_suitable)
+ 		return true;
+ 
++	/* R5: migration targets may not eat into a tainted region's reserve */
++	if (!steer_compact_target_ok(cc->zone, page_to_pfn(page)))
++		return false;
++
+ 	/* If the block is MIGRATE_MOVABLE or MIGRATE_CMA, allow migration */
+ 	if (is_migrate_movable(get_pageblock_migratetype(page)))
+ 		return true;
+@@ -1613,6 +1617,10 @@ static void fast_isolate_freepages(struct compact_control *cc)
+ 			nr_scanned++;
+ 			pfn = page_to_pfn(freepage);
+ 
++			/* R5: not a target if it would take a tainted region below its reserve */
++			if (!steer_compact_target_ok(cc->zone, pfn))
++				continue;
++
+ 			if (pfn >= highest)
+ 				highest = max(pageblock_start_pfn(pfn),
+ 					      cc->zone->zone_start_pfn);
+diff --git a/mm/internal.h b/mm/internal.h
+index 93986e443ba0..e04f849c1d15 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1656,5 +1656,6 @@ static inline bool can_spin_trylock(void)
+ 
+ /* Region steering prototype (mm/page_alloc.c) */
+ void steer_init_reserved(void);
++bool steer_compact_target_ok(struct zone *zone, unsigned long pfn);
+ 
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c06b4c84e590..6fa1272e6f30 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -619,14 +619,15 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REDIRECT_CLEAN, STEER_MOV_REDIRECT_TAINTED, STEER_MOV_DEFERRED,
+        STEER_MOV_REFUSED_FALLBACK, STEER_MOV_WALK_MISS, STEER_MOV_WALK_STEPS,
+        STEER_FRESH_RESERVE_OK, STEER_FRESH_RESERVE_MISS, STEER_MOV_BREACH,
+-       NR_STEER_STATS };
++       STEER_COMPACT_REFUSED, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+ 	"claim_fresh_forced", "claim_deferred", "walk_miss", "walk_steps", "picks",
+ 	"mov_picks", "mov_head_clean", "mov_head_tainted", "mov_redirect_clean",
+ 	"mov_redirect_tainted", "mov_deferred", "mov_refused_fallback", "mov_walk_miss",
+-	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach" };
++	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach",
++	"compact_refused" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -717,6 +718,33 @@ static inline long steer_reserved_free(struct zone *zone)
+ 	return sum << pageblock_order;
+ }
+ 
++/*
++ * Compaction's free scanner and its fast free-list search pick migration
++ * targets by pfn from the top of the zone, i.e. in the boot-tainted region
++ * first, outside __rmqueue_smallest. Rules.reserve (i) covers them too: a
++ * wholly free block of a tainted region may be a target only if r whole
++ * blocks stay free; a partly free block holds fragments and costs nothing.
++ * Advisory, read without zone->lock.
++ */
++bool steer_compact_target_ok(struct zone *zone, unsigned long pfn)
++{
++	unsigned short *bf;
++	int r;
++
++	if (!steer_reserve_on(zone))
++		return true;
++	r = steer_region_of(zone, pfn);
++	if (r < 0 || !READ_ONCE(zone->steer_nm[r]))
++		return true;
++	bf = block_free_slot(zone, pfn);
++	if (bf && READ_ONCE(*bf) < pageblock_nr_pages)
++		return true;
++	if (READ_ONCE(zone->steer_free_blocks[r]) > (unsigned int)steer_reserve)
++		return true;
++	atomic_long_inc(&steer_stat[STEER_COMPACT_REFUSED]);
++	return false;
++}
++
+ /* Must be called after current_gfp_context() which can change gfp_mask */
+ static inline unsigned int alloc_flags_steer(gfp_t gfp_mask)
+ {
+-- 
+2.43.0
+

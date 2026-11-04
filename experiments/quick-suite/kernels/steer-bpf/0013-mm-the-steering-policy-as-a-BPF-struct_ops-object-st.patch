@@ -1,0 +1,1047 @@
+From 4fb04900fa55a722547ea04f7e07445743eb5f13 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 03:13:15 +0000
+Subject: [PATCH 13/13] mm: the steering policy as a BPF struct_ops object
+ (steer-bpf patch 13)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The placement decisions of the steered allocator — rule 3 of the claim
+(which tainted region), the fresh rule (which clean region, if any), the
+R5 movable pick (which region a movable whole-block split may take) and
+kcompactd's choice of region for the watermark pass — become four
+callbacks of a policy object, struct steer_policy_ops
+(include/linux/steer_policy.h). The kernel builds the list of admissible
+candidates for each call from the exact per-region index and the
+per-region taint and whole-free-block counters, fills a context with the
+request (order, migratetype, list, ALLOC_* flags, reserve) and the whole
+per-region view, and the policy returns an index into the candidate list
+or refuses. What the kernel enforces regardless of the policy
+(MM-specs findings/10 §2, §3b; findings/21 §1.4): the tainted list is
+Complete for "a tainted region has a free buddy of this order"; the clean
+side is consulted only when no tainted region has a buddy at any order the
+request may still take (claims: [min_order, MAX]; steals: [order, MAX]);
+clean candidates have >= vm.steer_reserve whole free blocks, else R4
+refuses as in patch 12; movable candidates keep the reserve intact
+(steer_mov_ok); compaction targets stay a plain check; out-of-range
+answers fall back to the built-in and are counted.
+
+The built-in policy is the fixed rule set of patches 4-12 written as the
+same four callbacks over the same lists, so a kernel without a program
+runs the same path minus the trampoline. mm/steer_bpf.c registers the
+struct_ops type (one policy attached at a time; detach cycles every
+zone's lock so no call is in flight), a kfunc bpf_steer_free_buddies()
+reads any cell of the index, and the callbacks are non-sleepable: they run
+under zone->lock with interrupts off. debugfs steer gains a `policy` line,
+per-callback counters (calls, program calls, refusals, bad returns, calls
+on which the program's answer differed from the built-in's) and a log2-ns
+latency histogram per callback, switched on by vm.steer_hook_timing.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/steer_policy.h |  80 +++++++
+ mm/Makefile                  |   1 +
+ mm/page_alloc.c              | 447 ++++++++++++++++++++++++++++-------
+ mm/steer_bpf.c               | 203 ++++++++++++++++
+ 4 files changed, 640 insertions(+), 91 deletions(-)
+ create mode 100644 include/linux/steer_policy.h
+ create mode 100644 mm/steer_bpf.c
+
+diff --git a/include/linux/steer_policy.h b/include/linux/steer_policy.h
+new file mode 100644
+index 000000000000..51c664b3e236
+--- /dev/null
++++ b/include/linux/steer_policy.h
+@@ -0,0 +1,80 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Region steering: the placement policy as a replaceable object
++ * (MM-specs findings/04 §4, findings/21).
++ *
++ * The kernel decides *what is admissible* and builds the list of candidate
++ * regions for every placement decision from the exact per-region index
++ * (zone->steer_free); a policy decides *which* candidate, or refuses. The
++ * built-in policy (mm/page_alloc.c) is rule 3 of the steered claim, the
++ * fresh rule, the R5 movable pick and kcompactd's region choice. A BPF
++ * struct_ops program of type steer_policy_ops (mm/steer_bpf.c) replaces any
++ * of the four callbacks at run time; a callback left NULL, a program that
++ * returns an out-of-range index, or no program at all means the built-in.
++ *
++ * Every callback runs under zone->lock with interrupts disabled and must
++ * not sleep, allocate or take locks. It returns an index into ctx->cands[]
++ * or STEER_POLICY_REFUSE.
++ */
++#ifndef _LINUX_STEER_POLICY_H
++#define _LINUX_STEER_POLICY_H
++
++#include <linux/types.h>
++#include <linux/mmzone.h>
++
++#define STEER_POLICY_REFUSE	(-1)
++#define STEER_POLICY_NAME_LEN	16
++#define STEER_POLICY_NO_REGION	0xff
++
++enum steer_pick_kind {
++	STEER_PICK_TAINTED,	/* non-movable request: tainted regions with a buddy of (list_mt, order) */
++	STEER_PICK_CLEAN,	/* non-movable request, no tainted region has room: clean regions with >= reserve free blocks */
++	STEER_PICK_MOVABLE,	/* movable request: regions whose reserve the split leaves intact */
++	STEER_PICK_COMPACT,	/* kcompactd watermark pass: regions with >= 1 pageblock of fragments */
++	NR_STEER_PICK_KINDS,
++};
++
++/*
++ * What a policy sees. Filled under zone->lock; region numbers are
++ * zone-relative (absolute 1 GiB region = first_region + r). nm[], free_*[]
++ * describe every region of the zone (the Complete observation); cands[]
++ * are the regions this request may be placed in, in ascending order.
++ */
++struct steer_policy_ctx {
++	u8  kind;		/* enum steer_pick_kind */
++	u8  migratetype;	/* the request's migratetype */
++	u8  list_mt;		/* free list the candidates' buddies are on */
++	u8  head_region;	/* PICK_MOVABLE: region of the list head, or STEER_POLICY_NO_REGION */
++	u16 order;		/* order of the buddy the pick is for */
++	u16 req_order;		/* order the caller asked for */
++	u32 alloc_flags;	/* ALLOC_* of the request (gfp_mask is not available here) */
++	u32 reserve;		/* r: whole pageblocks a tainted region keeps free */
++	u32 wm_blocks;		/* vm.steer_wm_blocks */
++	u32 nid;
++	u32 zone_idx;
++	u32 nregions;
++	u32 first_region;
++	u32 ncands;
++	u8  cands[STEER_MAX_REGIONS];
++	u32 nm[STEER_MAX_REGIONS];		/* non-movable-labelled pageblocks per region (taint) */
++	u32 free_blocks[STEER_MAX_REGIONS];	/* whole free pageblocks per region */
++	u32 free_pages[STEER_MAX_REGIONS];	/* free pages per region */
++	u32 free_at_order[STEER_MAX_REGIONS];	/* free buddies of (list_mt, order) per region: the index row */
++};
++
++struct steer_policy_ops {
++	int (*pick_tainted)(struct steer_policy_ctx *ctx, struct zone *zone);
++	int (*pick_clean)(struct steer_policy_ctx *ctx, struct zone *zone);
++	int (*pick_movable)(struct steer_policy_ctx *ctx, struct zone *zone);
++	int (*pick_compact)(struct steer_policy_ctx *ctx, struct zone *zone);
++	char name[STEER_POLICY_NAME_LEN];
++};
++
++#ifdef CONFIG_BPF_SYSCALL
++/* The attached program's ops, or NULL. Read with READ_ONCE under zone->lock (mm/steer_bpf.c). */
++extern const struct steer_policy_ops *steer_policy_attached;
++#else
++#define steer_policy_attached ((const struct steer_policy_ops *)NULL)
++#endif
++
++#endif /* _LINUX_STEER_POLICY_H */
+diff --git a/mm/Makefile b/mm/Makefile
+index e7245cb88c66..518c7a70793c 100644
+--- a/mm/Makefile
++++ b/mm/Makefile
+@@ -105,6 +105,7 @@ obj-$(CONFIG_MEMCG_V1) += memcontrol-v1.o
+ obj-$(CONFIG_MEMCG) += memcontrol.o vmpressure.o
+ ifdef CONFIG_BPF_SYSCALL
+ obj-$(CONFIG_MEMCG) += bpf_memcontrol.o
++obj-$(CONFIG_BPF_SYSCALL) += steer_bpf.o
+ endif
+ obj-$(CONFIG_CGROUP_HUGETLB) += hugetlb_cgroup.o
+ obj-$(CONFIG_GUP_TEST) += gup_test.o
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3a4eae7671d1..4f8989a00bf2 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -61,6 +61,8 @@
+ #include "page_alloc.h"
+ #include "shuffle.h"
+ #include "page_reporting.h"
++#include <linux/steer_policy.h>
++#include <linux/sched/clock.h>
+ 
+ /* Free Page Internal flags: for internal, non-pcp variants of free_pages(). */
+ typedef int __bitwise fpi_t;
+@@ -906,6 +908,207 @@ static void steer_wm_wake(struct zone *zone)
+ #endif
+ }
+ 
++/*
++ * The policy object (include/linux/steer_policy.h; MM-specs findings/04 §4,
++ * findings/21). Every placement decision below is "choose among the
++ * candidates the kernel built from the index, or refuse": the kernel keeps
++ * admissibility (which regions may be chosen, when the clean side may be
++ * consulted at all, the reserve), a policy keeps the choice. The built-in
++ * ops are the fixed rules of patches 4–12 written as the four callbacks; an
++ * attached BPF struct_ops program (mm/steer_bpf.c) replaces any of them, a
++ * callback it leaves NULL or an out-of-range answer falls back to the
++ * built-in for that call. All of it runs under zone->lock with interrupts
++ * off, so the per-cpu context is private to the call.
++ *
++ * vm.steer_hook_timing (default 0): time every call (two clock reads) into
++ * a log2-ns histogram per callback kind, shown in debugfs steer.
++ */
++int steer_hook_timing __read_mostly;
++static DEFINE_PER_CPU(struct steer_policy_ctx, steer_policy_ctx);
++enum { STEER_HOOK_CALLS, STEER_HOOK_PROG, STEER_HOOK_REFUSED, STEER_HOOK_BAD,
++       STEER_HOOK_DIFFERS, NR_STEER_HOOK_STATS };
++static const char * const steer_hook_stat_name[NR_STEER_HOOK_STATS] = {
++	"calls", "prog", "refused", "bad_return", "differs" };
++static atomic_long_t steer_hook_stat[NR_STEER_PICK_KINDS][NR_STEER_HOOK_STATS];
++static atomic_long_t steer_hook_hist[NR_STEER_PICK_KINDS][32];
++static atomic_long_t steer_hook_ns[NR_STEER_PICK_KINDS];
++static const char * const steer_pick_kind_name[NR_STEER_PICK_KINDS] = {
++	"tainted", "clean", "movable", "compact" };
++
++/* Fill the request half and the whole-zone view; the caller adds cands[]. */
++static struct steer_policy_ctx *steer_ctx_begin(struct zone *zone,
++		enum steer_pick_kind kind, int migratetype, int list_mt,
++		unsigned int order, unsigned int req_order, unsigned int alloc_flags)
++{
++	struct steer_policy_ctx *ctx = this_cpu_ptr(&steer_policy_ctx);
++	int r;
++
++	lockdep_assert_held(&zone->lock);
++	ctx->kind = kind;
++	ctx->migratetype = migratetype;
++	ctx->list_mt = list_mt;
++	ctx->head_region = STEER_POLICY_NO_REGION;
++	ctx->order = order;
++	ctx->req_order = req_order;
++	ctx->alloc_flags = alloc_flags;
++	ctx->reserve = steer_reserve_on(zone) ? steer_reserve : 0;
++	ctx->wm_blocks = steer_wm_blocks;
++	ctx->nid = zone_to_nid(zone);
++	ctx->zone_idx = zone_idx(zone);
++	ctx->nregions = zone->steer_nregions;
++	ctx->first_region = zone->steer_first_region;
++	ctx->ncands = 0;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		ctx->nm[r] = zone->steer_nm[r];
++		ctx->free_blocks[r] = zone->steer_free_blocks[r];
++		ctx->free_pages[r] = zone->steer_free_pages[r];
++		ctx->free_at_order[r] = zone->steer_free ?
++			*steer_free_slot(zone, r, list_mt, order) : 0;
++	}
++	return ctx;
++}
++
++/* Rule 3: the most-tainted candidate; ties go to the highest region (cands ascend). */
++static int steer_builtin_pick_tainted(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	unsigned int best_nm = 0;
++	int i, best = STEER_POLICY_REFUSE;
++
++	for (i = 0; i < ctx->ncands; i++) {
++		unsigned int nm = ctx->nm[ctx->cands[i]];
++
++		if (nm >= best_nm) {
++			best_nm = nm;
++			best = i;
++		}
++	}
++	return best;
++}
++
++/* The fresh rule: the highest clean candidate (new taint opens regions from the top). */
++static int steer_builtin_pick_clean(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	return ctx->ncands ? (int)ctx->ncands - 1 : STEER_POLICY_REFUSE;
++}
++
++/*
++ * The R5 movable pick: the head's region when it is acceptable, else the
++ * lowest clean region with a buddy, else the acceptable tainted region with
++ * the most whole free blocks (ties: the lowest).
++ */
++static int steer_builtin_pick_movable(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	unsigned int best_free = 0;
++	int i, best = STEER_POLICY_REFUSE;
++
++	for (i = 0; i < ctx->ncands; i++)
++		if (ctx->cands[i] == ctx->head_region)
++			return i;
++	for (i = 0; i < ctx->ncands; i++)
++		if (!ctx->nm[ctx->cands[i]])
++			return i;
++	for (i = 0; i < ctx->ncands; i++) {
++		unsigned int fb = ctx->free_blocks[ctx->cands[i]];
++
++		if (fb > best_free) {
++			best_free = fb;
++			best = i;
++		}
++	}
++	return best;
++}
++
++/* kcompactd: a tainted candidate (the most fragments) before a clean one (the most fragments). */
++static int steer_builtin_pick_compact(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	long best_frag = 0;
++	bool best_tainted = false;
++	int i, best = STEER_POLICY_REFUSE;
++
++	for (i = 0; i < ctx->ncands; i++) {
++		int r = ctx->cands[i];
++		long frag = (long)ctx->free_pages[r] -
++			    ((long)ctx->free_blocks[r] << pageblock_order);
++		bool t = ctx->nm[r] != 0;
++
++		if (best < 0 || (t && !best_tainted) ||
++		    (t == best_tainted && frag > best_frag)) {
++			best = i;
++			best_frag = frag;
++			best_tainted = t;
++		}
++	}
++	return best;
++}
++
++typedef int (*steer_pick_fn)(struct steer_policy_ctx *, struct zone *);
++static const steer_pick_fn steer_builtin_pick[NR_STEER_PICK_KINDS] = {
++	[STEER_PICK_TAINTED] = steer_builtin_pick_tainted,
++	[STEER_PICK_CLEAN] = steer_builtin_pick_clean,
++	[STEER_PICK_MOVABLE] = steer_builtin_pick_movable,
++	[STEER_PICK_COMPACT] = steer_builtin_pick_compact,
++};
++
++static steer_pick_fn steer_prog_pick(const struct steer_policy_ops *ops,
++				     enum steer_pick_kind kind)
++{
++	switch (kind) {
++	case STEER_PICK_TAINTED: return ops->pick_tainted;
++	case STEER_PICK_CLEAN: return ops->pick_clean;
++	case STEER_PICK_MOVABLE: return ops->pick_movable;
++	case STEER_PICK_COMPACT: return ops->pick_compact;
++	default: return NULL;
++	}
++}
++
++/*
++ * Run the policy for a filled context: an index into ctx->cands[] or
++ * STEER_POLICY_REFUSE. The attached program decides when it has the
++ * callback and answers in range; otherwise the built-in does. With a
++ * program attached the built-in's answer is computed too and the calls on
++ * which the two differ are counted (a program meant to reproduce the
++ * built-in must keep that at 0).
++ */
++static int steer_policy_run(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	const struct steer_policy_ops *ops = READ_ONCE(steer_policy_attached);
++	enum steer_pick_kind kind = ctx->kind;
++	steer_pick_fn fn = ops ? steer_prog_pick(ops, kind) : NULL;
++	bool prog = fn != NULL;
++	u64 t0 = 0;
++	int ret;
++
++	atomic_long_inc(&steer_hook_stat[kind][STEER_HOOK_CALLS]);
++	if (!ctx->ncands)
++		return STEER_POLICY_REFUSE;
++	if (!prog)
++		fn = steer_builtin_pick[kind];
++	else
++		atomic_long_inc(&steer_hook_stat[kind][STEER_HOOK_PROG]);
++	if (steer_hook_timing)
++		t0 = local_clock();
++	ret = fn(ctx, zone);
++	if (steer_hook_timing) {
++		u64 d = local_clock() - t0;
++
++		atomic_long_inc(&steer_hook_hist[kind][min_t(int, fls64(d), 31)]);
++		atomic_long_add(d, &steer_hook_ns[kind]);
++	}
++	if (prog) {
++		int builtin = steer_builtin_pick[kind](ctx, zone);
++
++		if (ret >= (int)ctx->ncands || ret < STEER_POLICY_REFUSE) {
++			atomic_long_inc(&steer_hook_stat[kind][STEER_HOOK_BAD]);
++			ret = builtin;
++		}
++		if (ret != builtin)
++			atomic_long_inc(&steer_hook_stat[kind][STEER_HOOK_DIFFERS]);
++	}
++	if (ret == STEER_POLICY_REFUSE)
++		atomic_long_inc(&steer_hook_stat[kind][STEER_HOOK_REFUSED]);
++	return ret;
++}
++
+ /*
+  * The region kcompactd should compact next: among the regions not deferred
+  * whose free pages outside whole blocks amount to at least one pageblock, a
+@@ -916,27 +1119,31 @@ static void steer_wm_wake(struct zone *zone)
+ int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi,
+ 			 bool *tainted)
+ {
+-	int r, best = -1;
+-	long best_frag = 0;
++	struct steer_policy_ctx *ctx;
++	int r, i, best = -1;
+ 	bool best_tainted = false;
+ 	unsigned long flags;
+ 
+ 	if (!steer_wm_on(zone))
+ 		return -1;
+ 	spin_lock_irqsave(&zone->lock, flags);
++	/* Candidates: regions with at least a pageblock of fragments, not deferred. */
++	ctx = steer_ctx_begin(zone, STEER_PICK_COMPACT, MIGRATE_MOVABLE, MIGRATE_MOVABLE,
++			      pageblock_order, pageblock_order, 0);
+ 	for (r = 0; r < zone->steer_nregions; r++) {
+ 		long frag = (long)zone->steer_free_pages[r] -
+ 			    ((long)zone->steer_free_blocks[r] << pageblock_order);
+-		bool t = zone->steer_nm[r] != 0;
+ 
+ 		if (frag < (long)pageblock_nr_pages ||
+ 		    time_before(jiffies, zone->steer_wm_region_next[r]))
+ 			continue;
+-		if (best < 0 || (t && !best_tainted) ||
+-		    (t == best_tainted && frag > best_frag)) {
+-			best = r;
+-			best_frag = frag;
+-			best_tainted = t;
++		ctx->cands[ctx->ncands++] = r;
++	}
++	if (ctx->ncands) {
++		i = steer_policy_run(ctx, zone);
++		if (i >= 0) {
++			best = ctx->cands[i];
++			best_tainted = zone->steer_nm[best] != 0;
+ 		}
+ 	}
+ 	spin_unlock_irqrestore(&zone->lock, flags);
+@@ -2501,10 +2708,11 @@ static inline void steer_count_breach(struct zone *zone, int r, unsigned int ord
+  */
+ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 				   unsigned int order, unsigned int buddy_order,
+-				   struct page *head)
++				   struct page *head, unsigned int alloc_flags)
+ {
+-	int r, best = -1, best_clean = -1;
+-	unsigned int best_free = 0, o;
++	struct steer_policy_ctx *ctx;
++	int r, i, hr;
++	unsigned int o;
+ 	struct page *page;
+ 
+ 	if (!steer_reserve_on(zone))
+@@ -2512,42 +2720,44 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 	if (buddy_order < pageblock_order)	/* a fragment: no reserve consumed */
+ 		return head;
+ 	atomic_long_inc(&steer_stat[STEER_MOV_PICKS]);
+-	r = steer_region_of(zone, page_to_pfn(head));
+-	if (r < 0)
+-		return head;
+-	if (steer_mov_ok(zone, r, order, buddy_order)) {
+-		atomic_long_inc(&steer_stat[zone->steer_nm[r] ?
+-			STEER_MOV_HEAD_TAINTED : STEER_MOV_HEAD_CLEAN]);
++	hr = steer_region_of(zone, page_to_pfn(head));
++	if (hr < 0)
+ 		return head;
+-	}
+-	/* The head's region is tainted and below its reserve: pick a region. */
+-	for (r = 0; r < zone->steer_nregions; r++) {
+-		if (!*steer_free_slot(zone, r, MIGRATE_MOVABLE, buddy_order))
+-			continue;
+-		if (!zone->steer_nm[r]) {
+-			best_clean = r;	/* the lowest clean region with a buddy */
+-			break;
+-		}
+-		if (steer_mov_ok(zone, r, order, buddy_order) &&
+-		    zone->steer_free_blocks[r] > best_free) {
+-			best_free = zone->steer_free_blocks[r];
+-			best = r;
++	/*
++	 * Obligation (i), kernel-side: the candidates are the regions with a
++	 * Movable buddy of this order that the split leaves at or above the
++	 * reserve (clean regions always). The policy orders them; it cannot
++	 * add one.
++	 */
++	ctx = steer_ctx_begin(zone, STEER_PICK_MOVABLE, MIGRATE_MOVABLE, MIGRATE_MOVABLE,
++			      buddy_order, order, alloc_flags);
++	ctx->head_region = hr;
++	for (r = 0; r < zone->steer_nregions; r++)
++		if (ctx->free_at_order[r] && steer_mov_ok(zone, r, order, buddy_order))
++			ctx->cands[ctx->ncands++] = r;
++	if (ctx->ncands) {
++		i = steer_policy_run(ctx, zone);
++		if (i < 0 && __this_cpu_read(steer_norefuse))	/* OOM / no-watermark retry: must make progress */
++			i = steer_builtin_pick_movable(ctx, zone);
++		if (i < 0)
++			goto refuse;	/* the policy refused among admissible candidates: strict semantics */
++		r = ctx->cands[i];
++		if (r == hr) {
++			atomic_long_inc(&steer_stat[zone->steer_nm[r] ?
++				STEER_MOV_HEAD_TAINTED : STEER_MOV_HEAD_CLEAN]);
++			return head;
+ 		}
+-	}
+-	if (best_clean >= 0)
+-		best = best_clean;
+-	if (best >= 0) {
+-		page = steer_walk_region(zone, &area->free_list[MIGRATE_MOVABLE], best);
++		page = steer_walk_region(zone, &area->free_list[MIGRATE_MOVABLE], r);
+ 		if (page) {
+-			atomic_long_inc(&steer_stat[best_clean >= 0 ?
+-				STEER_MOV_REDIRECT_CLEAN : STEER_MOV_REDIRECT_TAINTED]);
++			atomic_long_inc(&steer_stat[zone->steer_nm[r] ?
++				STEER_MOV_REDIRECT_TAINTED : STEER_MOV_REDIRECT_CLEAN]);
+ 			return page;
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
+ 		steer_wm_low(zone);
+ 		if (steer_strict() && !__this_cpu_read(steer_norefuse))
+ 			goto refuse;
+-		steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
++		steer_count_breach(zone, hr, order, buddy_order);
+ 		if (steer_wm_on(zone))
+ 			steer_wm_add(STEER_WM_SOFT_FALLBACK, 1);
+ 		return head;
+@@ -2566,7 +2776,7 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 	steer_wm_low(zone);
+ 	if (steer_strict() && !__this_cpu_read(steer_norefuse))
+ 		goto refuse;
+-	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
++	steer_count_breach(zone, hr, order, buddy_order);
+ 	if (steer_wm_on(zone))
+ 		steer_wm_add(STEER_WM_SOFT_FALLBACK, 1);
+ 	return head;
+@@ -2582,7 +2792,7 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+  */
+ static __always_inline
+ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+-						int migratetype)
++						int migratetype, unsigned int alloc_flags)
+ {
+ 	unsigned int current_order;
+ 	struct free_area *area;
+@@ -2595,7 +2805,7 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 		if (!page)
+ 			continue;
+ 		if (migratetype == MIGRATE_MOVABLE) {
+-			page = steer_mov_pick(zone, area, order, current_order, page);
++			page = steer_mov_pick(zone, area, order, current_order, page, alloc_flags);
+ 			if (IS_ERR(page))	/* strict reserve: refuse (steer_refused is set) */
+ 				return NULL;
+ 			if (!page)	/* an acceptable buddy exists at a higher order */
+@@ -2628,13 +2838,13 @@ static int fallbacks[MIGRATE_PCPTYPES][MIGRATE_PCPTYPES - 1] = {
+ 
+ #ifdef CONFIG_CMA
+ static __always_inline struct page *__rmqueue_cma_fallback(struct zone *zone,
+-					unsigned int order)
++					unsigned int order, unsigned int alloc_flags)
+ {
+-	return __rmqueue_smallest(zone, order, MIGRATE_CMA);
++	return __rmqueue_smallest(zone, order, MIGRATE_CMA, alloc_flags);
+ }
+ #else
+ static inline struct page *__rmqueue_cma_fallback(struct zone *zone,
+-					unsigned int order) { return NULL; }
++					unsigned int order, unsigned int alloc_flags) { return NULL; }
+ #endif
+ 
+ /*
+@@ -3045,7 +3255,7 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 			page_group_by_mobility_disabled) {
+ 		__move_freepages_block(zone, start_pfn, block_type, start_type);
+ 		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
+-		return __rmqueue_smallest(zone, order, start_type);
++		return __rmqueue_smallest(zone, order, start_type, alloc_flags);
+ 	}
+ 
+ 	return NULL;
+@@ -3082,57 +3292,80 @@ static inline bool steer_r4_on(struct zone *zone)
+ 	return steer_r4 && steer_strict() && steer_reserve_on(zone);
+ }
+ 
++#define STEER_REFUSED_POLICY	-4	/* the policy refused among admissible candidates */
++
+ /*
+- * Region for a steered pick from the fallback_mt list at order: the most
+- * tainted region that has a buddy there (ties: the highest region). When no
+- * tainted region has one at this order but one has a buddy at a lower order
+- * the claim loop may still take (min_order >= 0), return STEER_DEFER so the
+- * caller moves on instead of opening a clean region. Only when every tainted
+- * region is empty at every such order is the highest clean region with a
+- * buddy returned (*forced). -1: the index knows nothing for this list.
++ * Region for a steered pick from the fallback_mt list at order, through the
++ * policy object. The kernel decides which half of Proposal.canonical
++ * applies: while some tainted region has a buddy of this order the pick is
++ * among those (pick_tainted); the clean side (pick_clean) is consulted only
++ * when no tainted region has a buddy at any order the request may still
++ * take — [min_order, MAX] for a claim, [order, MAX] for a steal — otherwise
++ * STEER_DEFER tells the caller to move on. The clean candidates are the
++ * clean regions with a buddy and, with the reserve on, >= r whole free
++ * blocks (openFresh); when none qualifies the kernel refuses under R4 or
++ * takes the highest clean region with a buddy as before (fresh_reserve_miss).
++ * STEER_REFUSED_POLICY: the policy refused. -1: the index knows nothing.
+  */
+ static int steer_choose_region(struct zone *zone, unsigned int order,
+ 			       int min_order, int fallback_mt, int start_mt,
++			       unsigned int req_order, unsigned int alloc_flags,
+ 			       bool *tainted, bool *forced)
+ {
+-	int r, best = -1;
+-	unsigned int best_nm = 0;
++	struct steer_policy_ctx *ctx;
++	int r, i, lo;
+ 
+ 	*tainted = false;
+ 	*forced = false;
+-	for (r = 0; r < zone->steer_nregions; r++) {
+-		if (zone->steer_nm[r] && zone->steer_nm[r] >= best_nm &&
+-		    *steer_free_slot(zone, r, fallback_mt, order)) {
+-			best_nm = zone->steer_nm[r];
+-			best = r;
+-		}
+-	}
+-	if (best >= 0) {
++	ctx = steer_ctx_begin(zone, STEER_PICK_TAINTED, start_mt, fallback_mt, order,
++			      req_order, alloc_flags);
++	/* Complete: every tainted region with a buddy of (fallback_mt, order), from the index. */
++	for (r = 0; r < zone->steer_nregions; r++)
++		if (zone->steer_nm[r] && ctx->free_at_order[r])
++			ctx->cands[ctx->ncands++] = r;
++	if (ctx->ncands) {
+ 		*tainted = true;
+-		return best;
++		i = steer_policy_run(ctx, zone);
++		return i < 0 ? STEER_REFUSED_POLICY : ctx->cands[i];
+ 	}
+-	if (min_order >= 0 && (int)order > min_order &&
+-	    steer_tainted_has(zone, start_mt, min_order, order - 1))
++	/*
++	 * Admissible, first clause: a clean region may be opened only when no
++	 * tainted region has room for this request at any order it may still
++	 * take (on either fallback list of its type).
++	 */
++	lo = min_order >= 0 ? min_order : (int)order;
++	if (steer_tainted_has(zone, start_mt, lo, MAX_PAGE_ORDER))
+ 		return STEER_DEFER;
+ 	*forced = true;
++	ctx->kind = STEER_PICK_CLEAN;
++	ctx->ncands = 0;
+ 	if (steer_reserve_on(zone)) {
+ 		/* openFresh: a clean region is opened only with r pageblocks free. */
+-		for (r = zone->steer_nregions - 1; r >= 0; r--) {
+-			if (!zone->steer_nm[r] &&
+-			    *steer_free_slot(zone, r, fallback_mt, order) &&
+-			    zone->steer_free_blocks[r] >= (unsigned int)steer_reserve) {
+-				atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_OK]);
+-				return r;
+-			}
++		for (r = 0; r < zone->steer_nregions; r++)
++			if (!zone->steer_nm[r] && ctx->free_at_order[r] &&
++			    zone->steer_free_blocks[r] >= (unsigned int)steer_reserve)
++				ctx->cands[ctx->ncands++] = r;
++		if (ctx->ncands) {
++			atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_OK]);
++			i = steer_policy_run(ctx, zone);
++			return i < 0 ? STEER_REFUSED_POLICY : ctx->cands[i];
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_MISS]);
+ 		if (steer_r4_on(zone))	/* R4: a clean region is opened only with r free blocks */
+ 			return STEER_REFUSE;
++		/* No admissible candidate (a breach the model counts): the kernel's own fallback, no policy. */
++		for (r = zone->steer_nregions - 1; r >= 0; r--)
++			if (!zone->steer_nm[r] && ctx->free_at_order[r])
++				return r;
++		return -1;
+ 	}
+-	for (r = zone->steer_nregions - 1; r >= 0; r--)
+-		if (!zone->steer_nm[r] && *steer_free_slot(zone, r, fallback_mt, order))
+-			return r;
+-	return -1;
++	for (r = 0; r < zone->steer_nregions; r++)
++		if (!zone->steer_nm[r] && ctx->free_at_order[r])
++			ctx->cands[ctx->ncands++] = r;
++	if (!ctx->ncands)
++		return -1;
++	i = steer_policy_run(ctx, zone);
++	return i < 0 ? STEER_REFUSED_POLICY : ctx->cands[i];
+ }
+ 
+ /*
+@@ -3198,8 +3431,9 @@ static struct page *steer_walk(struct zone *zone, struct free_area *area,
+  */
+ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 			       unsigned int order, int min_order,
+-			       int fallback_mt, int start_mt, bool *tainted,
+-			       bool *forced)
++			       int fallback_mt, int start_mt,
++			       unsigned int req_order, unsigned int alloc_flags,
++			       bool *tainted, bool *forced)
+ {
+ 	struct page *page;
+ 	int r;
+@@ -3212,7 +3446,7 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 
+ 	atomic_long_inc(&steer_stat[STEER_PICKS]);
+ 	r = steer_choose_region(zone, order, min_order, fallback_mt, start_mt,
+-				tainted, forced);
++				req_order, alloc_flags, tainted, forced);
+ 	if (r == STEER_DEFER) {
+ 		atomic_long_inc(&steer_stat[STEER_CLAIM_DEFERRED]);
+ 		return NULL;
+@@ -3221,6 +3455,8 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 		atomic_long_inc(&steer_stat[STEER_NM_REFUSED_STRICT]);
+ 		return NULL;
+ 	}
++	if (r == STEER_REFUSED_POLICY)	/* counted in the hook statistics */
++		return NULL;
+ 	if (r >= 0) {
+ 		page = steer_walk(zone, area, fallback_mt, order, r);
+ 		if (page)
+@@ -3285,8 +3521,8 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 			break;
+ 
+ 		page = steer_pick(zone, area, current_order, min_order,
+-				  fallback_mt, start_migratetype, &tainted,
+-				  &forced);
++				  fallback_mt, start_migratetype, order,
++				  alloc_flags, &tainted, &forced);
+ 		if (!page)	/* a tainted region has a buddy at a lower order */
+ 			continue;
+ 		page = try_to_claim_block(zone, page, current_order, order,
+@@ -3313,7 +3549,8 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+  * the block as its current migratetype, potentially causing fragmentation.
+  */
+ static __always_inline struct page *
+-__rmqueue_steal(struct zone *zone, int order, int start_migratetype)
++__rmqueue_steal(struct zone *zone, int order, int start_migratetype,
++		unsigned int alloc_flags)
+ {
+ 	struct free_area *area;
+ 	int current_order;
+@@ -3331,7 +3568,8 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 			continue;
+ 
+ 		page = steer_pick(zone, area, current_order, -1, fallback_mt,
+-				  start_migratetype, &tainted, &forced);
++				  start_migratetype, order, alloc_flags, &tainted,
++				  &forced);
+ 		if (!page)	/* R4 strict: refused at this order */
+ 			continue;
+ 
+@@ -3389,7 +3627,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		if (alloc_flags & ALLOC_CMA &&
+ 		    zone_page_state(zone, NR_FREE_CMA_PAGES) >
+ 		    zone_page_state(zone, NR_FREE_PAGES) / 2) {
+-			page = __rmqueue_cma_fallback(zone, order);
++			page = __rmqueue_cma_fallback(zone, order, alloc_flags);
+ 			if (page)
+ 				return page;
+ 		}
+@@ -3407,7 +3645,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 	switch (*mode) {
+ 	case RMQUEUE_NORMAL:
+ 		__this_cpu_write(steer_refused, false);
+-		page = __rmqueue_smallest(zone, order, migratetype);
++		page = __rmqueue_smallest(zone, order, migratetype, alloc_flags);
+ 		if (page)
+ 			return page;
+ 		/* R5 strict: a movable request refused by the reserve does not fall back to the typed lists */
+@@ -3420,7 +3658,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 			 */
+ 			if (alloc_flags & (ALLOC_OOM | ALLOC_NO_WATERMARKS)) {
+ 				__this_cpu_write(steer_norefuse, true);
+-				page = __rmqueue_smallest(zone, order, migratetype);
++				page = __rmqueue_smallest(zone, order, migratetype, alloc_flags);
+ 				__this_cpu_write(steer_norefuse, false);
+ 				if (page) {
+ 					atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_OVERRIDE]);
+@@ -3429,7 +3667,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 			}
+ 			/* The CMA lists are not reserve; a CMA-eligible request may still use them. */
+ 			if (alloc_flags & ALLOC_CMA) {
+-				page = __rmqueue_cma_fallback(zone, order);
++				page = __rmqueue_cma_fallback(zone, order, alloc_flags);
+ 				if (page) {
+ 					*mode = RMQUEUE_CMA;
+ 					return page;
+@@ -3440,7 +3678,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		fallthrough;
+ 	case RMQUEUE_CMA:
+ 		if (alloc_flags & ALLOC_CMA) {
+-			page = __rmqueue_cma_fallback(zone, order);
++			page = __rmqueue_cma_fallback(zone, order, alloc_flags);
+ 			if (page) {
+ 				*mode = RMQUEUE_CMA;
+ 				return page;
+@@ -3457,7 +3695,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		fallthrough;
+ 	case RMQUEUE_STEAL:
+ 		if (!(alloc_flags & ALLOC_NOFRAGMENT)) {
+-			page = __rmqueue_steal(zone, order, migratetype);
++			page = __rmqueue_steal(zone, order, migratetype, alloc_flags);
+ 			if (page) {
+ 				*mode = RMQUEUE_STEAL;
+ 				return page;
+@@ -4174,7 +4412,7 @@ struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+ 			spin_lock_irqsave(&zone->lock, flags);
+ 		}
+ 		if (alloc_flags & ALLOC_HIGHATOMIC)
+-			page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC);
++			page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC, alloc_flags);
+ 		if (!page) {
+ 			enum rmqueue_mode rmqm = RMQUEUE_NORMAL;
+ 
+@@ -4187,7 +4425,7 @@ struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+ 			 * high-order atomic allocation in the future.
+ 			 */
+ 			if (!page && (alloc_flags & (ALLOC_OOM|ALLOC_NON_BLOCK)))
+-				page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC);
++				page = __rmqueue_smallest(zone, order, MIGRATE_HIGHATOMIC, alloc_flags);
+ 
+ 			if (!page) {
+ 				spin_unlock_irqrestore(&zone->lock, flags);
+@@ -7988,6 +8226,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_hook_timing",
++		.data		= &steer_hook_timing,
++		.maxlen		= sizeof(steer_hook_timing),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -9109,6 +9356,24 @@ static int steer_show(struct seq_file *m, void *v)
+ 	for (i = 0; i < NR_STEER_WM_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_wm_stat_name[i],
+ 			   atomic_long_read(&steer_wm_stat[i]));
++	{
++		/* The policy object: which policy answers, per callback kind the calls, refusals, bad returns and timing */
++		const struct steer_policy_ops *ops = READ_ONCE(steer_policy_attached);
++		int k, j;
++
++		seq_printf(m, "policy %s hook_timing %d\n", ops ? ops->name : "builtin", steer_hook_timing);
++		for (k = 0; k < NR_STEER_PICK_KINDS; k++) {
++			seq_printf(m, "hook_%s", steer_pick_kind_name[k]);
++			for (j = 0; j < NR_STEER_HOOK_STATS; j++)
++				seq_printf(m, " %s %ld", steer_hook_stat_name[j],
++					   atomic_long_read(&steer_hook_stat[k][j]));
++			seq_printf(m, " ns_sum %ld\n", atomic_long_read(&steer_hook_ns[k]));
++			seq_printf(m, "hook_%s_ns_hist", steer_pick_kind_name[k]);
++			for (j = 0; j < 32; j++)
++				seq_printf(m, " %ld", atomic_long_read(&steer_hook_hist[k][j]));
++			seq_putc(m, '\n');
++		}
++	}
+ 	for_each_populated_zone(zone) {
+ 		unsigned long flags;
+ 
+diff --git a/mm/steer_bpf.c b/mm/steer_bpf.c
+new file mode 100644
+index 000000000000..ea6b7aaf7363
+--- /dev/null
++++ b/mm/steer_bpf.c
+@@ -0,0 +1,203 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * BPF struct_ops type for the region-steering placement policy
++ * (MM-specs findings/04 §4, findings/21).
++ *
++ * A program of type steer_policy_ops replaces the built-in policy of
++ * mm/page_alloc.c for the callbacks it defines. The kernel keeps building
++ * the candidate lists and enforcing admissibility; the program only orders
++ * or refuses. One policy may be attached at a time.
++ *
++ *   # bpftool struct_ops register steer_policy.bpf.o /sys/fs/bpf
++ *   or experiments/quick-suite/bpf/steer_load
++ */
++#include <linux/bpf.h>
++#include <linux/bpf_verifier.h>
++#include <linux/btf.h>
++#include <linux/btf_ids.h>
++#include <linux/init.h>
++#include <linux/mm.h>
++#include <linux/mmzone.h>
++#include <linux/spinlock.h>
++#include <linux/steer_policy.h>
++
++#include "internal.h"
++
++const struct steer_policy_ops *steer_policy_attached;
++static DEFINE_MUTEX(steer_policy_mutex);
++
++static struct bpf_struct_ops bpf_steer_policy_ops;
++
++__bpf_kfunc_start_defs();
++
++/**
++ * bpf_steer_free_buddies - read one cell of the per-region free-buddy index
++ * @zone: the zone the policy was called for
++ * @region: zone-relative 1 GiB region
++ * @migratetype: free list
++ * @order: buddy order
++ *
++ * Returns the number of free buddies of @order on @zone's @migratetype
++ * free list that lie in @region, as the kernel's exact index records it
++ * (consistent with the ctx the policy received: both are read under
++ * zone->lock). 0 for an out-of-range argument.
++ */
++__bpf_kfunc u32 bpf_steer_free_buddies(struct zone *zone, u32 region,
++				       u32 migratetype, u32 order)
++{
++	if (!zone->steer_free || region >= zone->steer_nregions ||
++	    migratetype >= MIGRATE_TYPES || order >= NR_PAGE_ORDERS)
++		return 0;
++	return zone->steer_free[((unsigned long)region * MIGRATE_TYPES + migratetype) *
++				NR_PAGE_ORDERS + order];
++}
++
++__bpf_kfunc_end_defs();
++
++BTF_KFUNCS_START(steer_policy_kfunc_ids)
++BTF_ID_FLAGS(func, bpf_steer_free_buddies)
++BTF_KFUNCS_END(steer_policy_kfunc_ids)
++
++static const struct btf_kfunc_id_set steer_policy_kfunc_set = {
++	.owner	= THIS_MODULE,
++	.set	= &steer_policy_kfunc_ids,
++};
++
++static int steer_bpf_init(struct btf *btf)
++{
++	return register_btf_kfunc_id_set(BPF_PROG_TYPE_STRUCT_OPS,
++					 &steer_policy_kfunc_set);
++}
++
++static int steer_bpf_check_member(const struct btf_type *t,
++				  const struct btf_member *member,
++				  const struct bpf_prog *prog)
++{
++	/* Every callback runs under zone->lock with interrupts off. */
++	if (prog->sleepable)
++		return -EINVAL;
++	return 0;
++}
++
++static int steer_bpf_init_member(const struct btf_type *t,
++				 const struct btf_member *member,
++				 void *kdata, const void *udata)
++{
++	const struct steer_policy_ops *uops = udata;
++	struct steer_policy_ops *ops = kdata;
++	u32 moff = __btf_member_bit_offset(t, member) / 8;
++
++	switch (moff) {
++	case offsetof(struct steer_policy_ops, name):
++		if (bpf_obj_name_cpy(ops->name, uops->name, sizeof(ops->name)) <= 0)
++			return -EINVAL;
++		return 1;
++	}
++	return 0;
++}
++
++static int steer_bpf_validate(void *kdata)
++{
++	struct steer_policy_ops *ops = kdata;
++
++	/* An empty policy would be the built-in under another name. */
++	if (!ops->pick_tainted && !ops->pick_clean && !ops->pick_movable &&
++	    !ops->pick_compact)
++		return -EINVAL;
++	return 0;
++}
++
++/*
++ * Callers read steer_policy_attached under zone->lock and call through it
++ * before dropping the lock, so cycling every zone's lock after clearing the
++ * pointer guarantees that no call is still in flight.
++ */
++static void steer_policy_quiesce(void)
++{
++	struct zone *zone;
++	unsigned long flags;
++
++	for_each_populated_zone(zone) {
++		spin_lock_irqsave(&zone->lock, flags);
++		spin_unlock_irqrestore(&zone->lock, flags);
++	}
++	synchronize_rcu();
++}
++
++static int steer_bpf_reg(void *kdata, struct bpf_link *link)
++{
++	struct steer_policy_ops *ops = kdata;
++
++	guard(mutex)(&steer_policy_mutex);
++	if (steer_policy_attached)
++		return -EEXIST;
++	WRITE_ONCE(steer_policy_attached, ops);
++	pr_info("steer: policy '%s' attached (tainted %d clean %d movable %d compact %d)\n",
++		ops->name, !!ops->pick_tainted, !!ops->pick_clean,
++		!!ops->pick_movable, !!ops->pick_compact);
++	return 0;
++}
++
++static void steer_bpf_unreg(void *kdata, struct bpf_link *link)
++{
++	guard(mutex)(&steer_policy_mutex);
++	if (steer_policy_attached != kdata)
++		return;
++	WRITE_ONCE(steer_policy_attached, NULL);
++	steer_policy_quiesce();
++	pr_info("steer: policy detached, built-in policy in force\n");
++}
++
++static int steer_bpf_update(void *kdata, void *old_kdata, struct bpf_link *link)
++{
++	struct steer_policy_ops *ops = kdata;
++
++	guard(mutex)(&steer_policy_mutex);
++	if (steer_policy_attached != old_kdata)
++		return -ENOENT;
++	WRITE_ONCE(steer_policy_attached, ops);
++	steer_policy_quiesce();
++	pr_info("steer: policy replaced by '%s'\n", ops->name);
++	return 0;
++}
++
++static int steer_bpf_stub_pick(struct steer_policy_ctx *ctx, struct zone *zone)
++{
++	return STEER_POLICY_REFUSE;
++}
++
++static struct steer_policy_ops steer_bpf_stubs = {
++	.pick_tainted	= steer_bpf_stub_pick,
++	.pick_clean	= steer_bpf_stub_pick,
++	.pick_movable	= steer_bpf_stub_pick,
++	.pick_compact	= steer_bpf_stub_pick,
++};
++
++static const struct bpf_verifier_ops steer_bpf_verifier_ops = {
++	.get_func_proto		= bpf_base_func_proto,
++	.is_valid_access	= bpf_tracing_btf_ctx_access,
++};
++
++static struct bpf_struct_ops bpf_steer_policy_ops = {
++	.verifier_ops	= &steer_bpf_verifier_ops,
++	.init		= steer_bpf_init,
++	.check_member	= steer_bpf_check_member,
++	.init_member	= steer_bpf_init_member,
++	.validate	= steer_bpf_validate,
++	.reg		= steer_bpf_reg,
++	.unreg		= steer_bpf_unreg,
++	.update		= steer_bpf_update,
++	.cfi_stubs	= &steer_bpf_stubs,
++	.name		= "steer_policy_ops",
++	.owner		= THIS_MODULE,
++};
++
++static int __init steer_bpf_struct_ops_init(void)
++{
++	int ret = register_bpf_struct_ops(&bpf_steer_policy_ops, steer_policy_ops);
++
++	if (ret)
++		pr_warn("steer: struct_ops registration failed (%d)\n", ret);
++	return 0;
++}
++late_initcall(steer_bpf_struct_ops_init);
+-- 
+2.43.0
+

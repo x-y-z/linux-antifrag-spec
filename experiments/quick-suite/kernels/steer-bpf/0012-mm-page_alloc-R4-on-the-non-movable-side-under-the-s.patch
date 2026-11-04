@@ -1,0 +1,155 @@
+From 41d265e06db933c9ef240af67d0486abb128cfbb Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 3 Nov 2026 18:51:07 +0000
+Subject: [PATCH 12/13] mm/page_alloc: R4 on the non-movable side under the
+ strict reserve (steer-wm patch 12)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Rules.reserve's second obligation (a clean region is opened for non-movable
+content only with r whole free blocks) and the exactness of the pick were,
+up to patch 11, only reported: fresh_reserve_miss counted a clean region
+opened below the reserve and walk_miss a pick that fell back to the list
+head, both 0 in every run but neither prevented (MM-specs findings/15 §8
+item 11, review triage B1/B4/C3).
+
+vm.steer_r4 (default 1; effective only with the strict reserve, i.e. bit 16
+or vm.steer_reserve_strict, and the reserve on): in both cases the steered
+pick returns NULL for a non-movable claim or steal, so the claim loop moves
+on to the next order, then __rmqueue fails in this zone and the request goes
+to the next zone (ZONE_DMA's tainted regions on this guest) and then to
+reclaim / compaction, which produce whole free blocks in clean regions that
+the fresh rule may open. Counted as nm_refused_strict and nm_walk_refused;
+__rmqueue_steal now tolerates a NULL pick. Steals into a clean region that
+does have r free blocks are unchanged (that is the nosteal bit's job).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 47 +++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 43 insertions(+), 4 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 2192a9503d1c..3a4eae7671d1 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -609,6 +609,17 @@ int steer_reserve_strict __read_mostly;
+  * patch 9.
+  */
+ int steer_wm_blocks __read_mostly;
++/*
++ * vm.steer_r4 (default 1, effective with the strict reserve only): R4 on the
++ * non-movable side (MM-specs 04 §2, 15 §8 item 11). A non-movable claim or
++ * steal that would have to open a clean region with fewer than vm.steer_reserve
++ * whole free blocks (Rules.reserve's openFresh), or whose walk for the chosen
++ * region missed, is refused in this zone instead of taking the list head: the
++ * caller moves on to the next order, then to the next zone, then to reclaim /
++ * compaction. With it the two counters that patch 11 only reported
++ * (fresh_reserve_miss, walk_miss) cannot produce a placement.
++ */
++int steer_r4 __read_mostly = 1;
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -667,7 +678,7 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REFUSED_FALLBACK, STEER_MOV_WALK_MISS, STEER_MOV_WALK_STEPS,
+        STEER_FRESH_RESERVE_OK, STEER_FRESH_RESERVE_MISS, STEER_MOV_BREACH,
+        STEER_COMPACT_REFUSED, STEER_MOV_REFUSED_STRICT, STEER_MOV_REFUSED_OVERRIDE,
+-       NR_STEER_STATS };
++       STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -675,7 +686,8 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"mov_picks", "mov_head_clean", "mov_head_tainted", "mov_redirect_clean",
+ 	"mov_redirect_tainted", "mov_deferred", "mov_refused_fallback", "mov_walk_miss",
+ 	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach",
+-	"compact_refused", "mov_refused_strict", "mov_refused_override" };
++	"compact_refused", "mov_refused_strict", "mov_refused_override",
++	"nm_refused_strict", "nm_walk_refused" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -3063,6 +3075,12 @@ static bool steer_tainted_has(struct zone *zone, int start_mt, int lo, int hi)
+ }
+ 
+ #define STEER_DEFER	-2
++#define STEER_REFUSE	-3	/* R4 strict: no admissible region, do not open one */
++
++static inline bool steer_r4_on(struct zone *zone)
++{
++	return steer_r4 && steer_strict() && steer_reserve_on(zone);
++}
+ 
+ /*
+  * Region for a steered pick from the fallback_mt list at order: the most
+@@ -3108,6 +3126,8 @@ static int steer_choose_region(struct zone *zone, unsigned int order,
+ 			}
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_MISS]);
++		if (steer_r4_on(zone))	/* R4: a clean region is opened only with r free blocks */
++			return STEER_REFUSE;
+ 	}
+ 	for (r = zone->steer_nregions - 1; r >= 0; r--)
+ 		if (!zone->steer_nm[r] && *steer_free_slot(zone, r, fallback_mt, order))
+@@ -3197,11 +3217,19 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 		atomic_long_inc(&steer_stat[STEER_CLAIM_DEFERRED]);
+ 		return NULL;
+ 	}
++	if (r == STEER_REFUSE) {
++		atomic_long_inc(&steer_stat[STEER_NM_REFUSED_STRICT]);
++		return NULL;
++	}
+ 	if (r >= 0) {
+ 		page = steer_walk(zone, area, fallback_mt, order, r);
+ 		if (page)
+ 			return page;
+ 		atomic_long_inc(&steer_stat[STEER_WALK_MISS]);
++		if (steer_r4_on(zone)) {	/* R4: the head may lie in a clean region; do not take it blind */
++			atomic_long_inc(&steer_stat[STEER_NM_WALK_REFUSED]);
++			return NULL;
++		}
+ 	}
+ 	page = get_page_from_free_area(area, fallback_mt);
+ 	*forced = false;
+@@ -3304,6 +3332,8 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 
+ 		page = steer_pick(zone, area, current_order, -1, fallback_mt,
+ 				  start_migratetype, &tainted, &forced);
++		if (!page)	/* R4 strict: refused at this order */
++			continue;
+ 
+ 		/*
+ 		 * Proposal rule 5 / van Riel 4/5: a non-movable request never
+@@ -7940,6 +7970,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_r4",
++		.data		= &steer_r4,
++		.maxlen		= sizeof(steer_r4),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "steer_wm_blocks",
+ 		.data		= &steer_wm_blocks,
+@@ -9060,10 +9099,10 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict());
++		   steer_strict(), steer_r4);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+-- 
+2.43.0
+

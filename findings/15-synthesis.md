@@ -257,6 +257,8 @@ Pointers: 14 §6, 13 §8, 10 §4, `TODO.md`.
    allocation, evacuation or compaction target takes a tainted region below r free blocks, a clean
    region is opened only with ≥ r free blocks, and non-movable requests may use the reserve. The hook
    can order and refuse; it cannot make the bound worse than boot + ⌈peak/r⌉.
+   *(2026-11-04: built — `21-bpf-hook.md`: `struct steer_policy_ops` with four callbacks over kernel-built candidate lists, the
+   obligations enforced around the call, a program that reproduces the fixed policy and one that does not, verification and cost.)*
 9. **Probe follow-ups** (13 §8): a full suite run on the `probe-debug` kernel to confirm the as-is
    pass equals the drain pass at the end of a real run; `summarize.py`'s headline hugetlb column still
    reports the old metric; whether jbd2 could be asked to checkpoint a buffer whose only reference is

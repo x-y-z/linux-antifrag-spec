@@ -1,0 +1,416 @@
+From e2aae3c341ceafd8ec2a3b0447e2163721193ca3 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 3 Nov 2026 18:43:35 +0000
+Subject: [PATCH 11/13] mm: steering fixups from the 2026-11-03 review
+ (steer-wm patch 11)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Fixes for the issues the independent review of MM-specs (findings/review/
+codex-2026-11-03, pass C) confirmed in patches 1-10; none changes the
+measured configuration's policy, all are correctness or robustness:
+
+ * Reserve accounting (patch 7): zone->steer_free_blocks counted whole free
+   buddies of every migratetype, so HIGHATOMIC, CMA and ISOLATE buddies —
+   which a non-movable claim cannot take — counted towards a tainted
+   region's reserve and the zone's watermark. Count only the UNMOVABLE /
+   MOVABLE / RECLAIMABLE lists; index_check recounts the same way.
+ * Compaction targets (patch 8): the reserve check was advisory (no lock),
+   ignored for ignore_block_suitable (minimum-priority direct compaction)
+   and not sized to the buddy. steer_compact_target_ok() takes the buddy
+   order and charges 1 << (order - pageblock_order) blocks; it now runs
+   before the ignore_block_suitable bypass and is repeated under
+   zone->lock in isolate_freepages_block() right before the buddy is
+   removed (not for alloc_contig, which must take its range). A rejected
+   entry of the fast free scanner counts against its scan limit.
+ * Strict refusal (patch 9): a movable request that may already dip into
+   the reserves (ALLOC_OOM, ALLOC_NO_WATERMARKS) is no longer refused — it
+   retries without the refusal (mov_refused_override) — and a CMA-eligible
+   request still gets the CMA lists after a refusal.
+ * kcompactd (patch 10): with vm.compaction_proactiveness = 0 the daemon
+   slept with MAX_SCHEDULE_TIMEOUT, so a zone that backed off was retried
+   only when an allocator happened to wake it; it polls at the default
+   interval while the watermark is on. The walk-miss soft path now counts
+   wm_soft_fallback like the other escape. steer_wm_wake() is compiled
+   only with CONFIG_COMPACTION (pgdat->kcompactd_wait does not exist
+   otherwise).
+ * Hotplug: init_currently_empty_zone() also runs when memory is onlined
+   into an empty zone, after the init text is gone; the per-zone tables
+   come from an atomic slab allocation then (NULL disables the feature
+   for the zone). Growing an initialised zone keeps the boot-time extent
+   (documented).
+ * steer_nm is unsigned int (an unsigned short overflows for pageblock
+   orders below 5 on a 1 GiB region); the boot reservation scan skips
+   pages of another zone; the debugfs fullness histogram buckets by
+   quarters of pageblock_nr_pages instead of assuming 512-page blocks
+   (an out-of-bounds stack write for larger pageblocks).
+
+Not changed, documented in MM-specs instead: the fresh rule still opens a
+clean region below r free blocks when none has r (fresh_reserve_miss) and
+the walk after the index still falls back to the list head (walk_miss) —
+R4 on the non-movable side is not built; both counters were 0 in every
+run. Builds clean with the kdev config (arm64, 4K, pageblock order 9).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  2 +-
+ mm/compaction.c        | 38 +++++++++++++++---
+ mm/internal.h          |  3 +-
+ mm/mm_init.c           | 25 +++++++++---
+ mm/page_alloc.c        | 90 +++++++++++++++++++++++++++++++++++-------
+ 5 files changed, 132 insertions(+), 26 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 1339a9304f25..3057a1c633db 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1110,7 +1110,7 @@ struct zone {
+ #define STEER_MAX_REGIONS	64
+ 	unsigned int		steer_nregions;
+ 	unsigned long		steer_first_region;
+-	unsigned short		steer_nm[STEER_MAX_REGIONS];
++	unsigned int		steer_nm[STEER_MAX_REGIONS];	/* unsigned int: 1 GiB / pageblock can exceed 65535 for small pageblock orders */
+ 	/*
+ 	 * R3 packing prototype: exact number of free pages per pageblock,
+ 	 * maintained by the free-list helpers under zone->lock (block 0 is the
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 70f74dfa7c1e..cb62b2310614 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -642,6 +642,19 @@ static unsigned long isolate_freepages_block(struct compact_control *cc,
+ 
+ 		/* Found a free page, will break it into order-0 pages */
+ 		order = buddy_order(page);
++		/*
++		 * R5, under zone->lock: a whole free block of a tainted region is
++		 * not a migration target if taking it leaves fewer than r whole
++		 * blocks there (the unlocked check in suitable_migration_target()
++		 * is only a hint). Not for alloc_contig (strict), which must take
++		 * the range.
++		 */
++		if (!strict && !steer_compact_target_ok(cc->zone, blockpfn, order)) {
++			blockpfn += (1UL << order) - 1;
++			page += (1UL << order) - 1;
++			nr_scanned += (1UL << order) - 1;
++			continue;
++		}
+ 		isolated = __isolate_free_page(page, order);
+ 		if (!isolated)
+ 			break;
+@@ -1441,13 +1454,19 @@ static bool suitable_migration_target(struct compact_control *cc,
+ 			return false;
+ 	}
+ 
++	/*
++	 * R5: migration targets may not eat into a tainted region's reserve,
++	 * whatever the compaction priority (ignore_block_suitable is about
++	 * mobility, not about the reserve). A whole-block proxy; the exact,
++	 * order-sized check is repeated under zone->lock in
++	 * isolate_freepages_block().
++	 */
++	if (!steer_compact_target_ok(cc->zone, page_to_pfn(page), pageblock_order))
++		return false;
++
+ 	if (cc->ignore_block_suitable)
+ 		return true;
+ 
+-	/* R5: migration targets may not eat into a tainted region's reserve */
+-	if (!steer_compact_target_ok(cc->zone, page_to_pfn(page)))
+-		return false;
+-
+ 	/* If the block is MIGRATE_MOVABLE or MIGRATE_CMA, allow migration */
+ 	if (is_migrate_movable(get_pageblock_migratetype(page)))
+ 		return true;
+@@ -1618,8 +1637,11 @@ static void fast_isolate_freepages(struct compact_control *cc)
+ 			pfn = page_to_pfn(freepage);
+ 
+ 			/* R5: not a target if it would take a tainted region below its reserve */
+-			if (!steer_compact_target_ok(cc->zone, pfn))
++			if (!steer_compact_target_ok(cc->zone, pfn, order)) {
++				if (order_scanned >= limit)
++					break;
+ 				continue;
++			}
+ 
+ 			if (pfn >= highest)
+ 				highest = max(pageblock_start_pfn(pfn),
+@@ -3323,6 +3345,12 @@ static int kcompactd(void *p)
+ 		 */
+ 		if (!sysctl_compaction_proactiveness)
+ 			timeout = MAX_SCHEDULE_TIMEOUT;
++		/*
++		 * R5 watermark: a zone that backed off is retried when the
++		 * back-off expires, which nothing else wakes us for; poll.
++		 */
++		if (steer_node_wm_on(pgdat) && timeout > default_timeout)
++			timeout = default_timeout;
+ 		trace_mm_compaction_kcompactd_sleep(pgdat->node_id);
+ 		if (wait_event_freezable_timeout(pgdat->kcompactd_wait,
+ 			kcompactd_work_requested(pgdat), timeout) &&
+diff --git a/mm/internal.h b/mm/internal.h
+index dc8f3b0a7251..a3da24c27a7e 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1659,7 +1659,7 @@ static inline bool can_spin_trylock(void)
+ 
+ /* Region steering prototype (mm/page_alloc.c) */
+ void steer_init_reserved(void);
+-bool steer_compact_target_ok(struct zone *zone, unsigned long pfn);
++bool steer_compact_target_ok(struct zone *zone, unsigned long pfn, unsigned int order);
+ 
+ /*
+  * R5 reserve as a high-order watermark (patch 10). steer_wm_on: the reserve
+@@ -1678,6 +1678,7 @@ void steer_wm_region_done(struct zone *zone, int r, long gained, bool tainted);
+ void steer_wm_zone_backoff(struct zone *zone, bool progress);
+ void steer_wm_kcompactd(pg_data_t *pgdat);
+ bool steer_node_blocks_low(pg_data_t *pgdat);
++bool steer_node_wm_on(pg_data_t *pgdat);
+ enum steer_wm_stat {
+ 	STEER_WM_WAKEUPS,		/* allocator wakes of kcompactd (rate-limited) */
+ 	STEER_WM_RUNS,			/* kcompactd region passes */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index ad58a92ee500..500d49e3fcc6 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1370,6 +1370,23 @@ static void __meminit zone_init_free_lists(struct zone *zone)
+ #endif
+ }
+ 
++/*
++ * Per-zone steering tables (block_free, steer_free). At boot they come from
++ * memblock; init_currently_empty_zone() also runs when memory is hot-added
++ * into an empty zone (move_pfn_range_to_zone, under the pgdat resize lock),
++ * long after the init text is gone, so use an atomic slab allocation then.
++ * NULL disables the per-block counts / the steered pick for that zone, which
++ * every user checks. Growing an already initialised zone is not supported:
++ * the tables keep their boot-time extent and pfns outside it are ignored
++ * (steer_region_of() < 0, block_free_slot() NULL; debugfs "outside").
++ */
++static void * __ref steer_zone_alloc(size_t size)
++{
++	if (slab_is_available())
++		return kzalloc(size, GFP_ATOMIC);
++	return memblock_alloc_or_panic(size, SMP_CACHE_BYTES);
++}
++
+ void __meminit init_currently_empty_zone(struct zone *zone,
+ 					unsigned long zone_start_pfn,
+ 					unsigned long size)
+@@ -1405,12 +1422,10 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	zone->block_free_n = size ? ((zone_start_pfn + size - 1) >> pageblock_order)
+ 				    - (zone->block_free_base >> pageblock_order) + 1 : 0;
+ 	zone->block_free = zone->block_free_n ?
+-		memblock_alloc_or_panic(zone->block_free_n * sizeof(unsigned short),
+-					SMP_CACHE_BYTES) : NULL;
++		steer_zone_alloc(zone->block_free_n * sizeof(unsigned short)) : NULL;
+ 	zone->steer_free = zone->steer_nregions ?
+-		memblock_alloc_or_panic((size_t)zone->steer_nregions * MIGRATE_TYPES *
+-					NR_PAGE_ORDERS * sizeof(unsigned int),
+-					SMP_CACHE_BYTES) : NULL;
++		steer_zone_alloc((size_t)zone->steer_nregions * MIGRATE_TYPES *
++				 NR_PAGE_ORDERS * sizeof(unsigned int)) : NULL;
+ 	zone->initialized = 1;
+ }
+ 
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index b09305ef931e..2192a9503d1c 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -618,6 +618,7 @@ static const char * const steer_wm_stat_name[NR_STEER_WM_STATS] = {
+ 	"wm_noprogress", "wm_backoff", "wm_kswapd_unbalanced", "wm_suit_continue",
+ 	"wm_finish_continue", "wm_soft_fallback", "wm_migrate_scanned", "wm_free_scanned" };
+ static DEFINE_PER_CPU(bool, steer_refused);	/* set under zone->lock by steer_mov_pick(), read by __rmqueue() */
++static DEFINE_PER_CPU(bool, steer_norefuse);	/* __rmqueue(): retry without the strict refusal (ALLOC_OOM / ALLOC_NO_WATERMARKS) */
+ 
+ void steer_wm_add(enum steer_wm_stat s, long n)
+ {
+@@ -665,7 +666,8 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REDIRECT_CLEAN, STEER_MOV_REDIRECT_TAINTED, STEER_MOV_DEFERRED,
+        STEER_MOV_REFUSED_FALLBACK, STEER_MOV_WALK_MISS, STEER_MOV_WALK_STEPS,
+        STEER_FRESH_RESERVE_OK, STEER_FRESH_RESERVE_MISS, STEER_MOV_BREACH,
+-       STEER_COMPACT_REFUSED, STEER_MOV_REFUSED_STRICT, NR_STEER_STATS };
++       STEER_COMPACT_REFUSED, STEER_MOV_REFUSED_STRICT, STEER_MOV_REFUSED_OVERRIDE,
++       NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -673,7 +675,7 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"mov_picks", "mov_head_clean", "mov_head_tainted", "mov_redirect_clean",
+ 	"mov_redirect_tainted", "mov_deferred", "mov_refused_fallback", "mov_walk_miss",
+ 	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach",
+-	"compact_refused", "mov_refused_strict" };
++	"compact_refused", "mov_refused_strict", "mov_refused_override" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -708,7 +710,12 @@ static inline void steer_free_adjust(struct zone *zone, struct page *page,
+ 	if (r >= 0) {
+ 		*steer_free_slot(zone, r, mt, order) += sign;
+ 		zone->steer_free_pages[r] += sign * (1L << order);
+-		if (order >= pageblock_order)
++		/*
++		 * Whole free blocks a non-movable claim could take, i.e. buddies on
++		 * the UNMOVABLE/MOVABLE/RECLAIMABLE lists; HIGHATOMIC, CMA and
++		 * ISOLATE buddies are not claimable and must not count as reserve.
++		 */
++		if (order >= pageblock_order && mt < MIGRATE_PCPTYPES)
+ 			zone->steer_free_blocks[r] += sign * (1 << (order - pageblock_order));
+ 	}
+ }
+@@ -772,9 +779,9 @@ static inline long steer_reserved_free(struct zone *zone)
+  * blocks stay free; a partly free block holds fragments and costs nothing.
+  * Advisory, read without zone->lock.
+  */
+-bool steer_compact_target_ok(struct zone *zone, unsigned long pfn)
++bool steer_compact_target_ok(struct zone *zone, unsigned long pfn, unsigned int order)
+ {
+-	unsigned short *bf;
++	unsigned int cost;
+ 	int r;
+ 
+ 	if (!steer_reserve_on(zone))
+@@ -782,10 +789,22 @@ bool steer_compact_target_ok(struct zone *zone, unsigned long pfn)
+ 	r = steer_region_of(zone, pfn);
+ 	if (r < 0 || !READ_ONCE(zone->steer_nm[r]))
+ 		return true;
+-	bf = block_free_slot(zone, pfn);
+-	if (bf && READ_ONCE(*bf) < pageblock_nr_pages)
++	/*
++	 * A buddy below pageblock order is a fragment: it is not counted in
++	 * steer_free_blocks and taking it consumes no reserve. Callers that
++	 * check a pageblock rather than a buddy pass pageblock_order; for them
++	 * a partly used block is a fragment too.
++	 */
++	if (order < pageblock_order)
+ 		return true;
+-	if (READ_ONCE(zone->steer_free_blocks[r]) > (unsigned int)steer_reserve)
++	if (order == pageblock_order) {
++		unsigned short *bf = block_free_slot(zone, pfn);
++
++		if (bf && READ_ONCE(*bf) < pageblock_nr_pages)
++			return true;
++	}
++	cost = 1U << (order - pageblock_order);
++	if (READ_ONCE(zone->steer_free_blocks[r]) >= (unsigned int)steer_reserve + cost)
+ 		return true;
+ 	atomic_long_inc(&steer_stat[STEER_COMPACT_REFUSED]);
+ 	return false;
+@@ -843,9 +862,25 @@ static inline void steer_wm_low(struct zone *zone)
+ 		set_bit(ZONE_STEER_WM_LOW, &zone->flags);
+ }
+ 
+-/* Called by rmqueue() without the lock: wake kcompactd at most once per jiffy. */
++/* Any populated zone of the node has the watermark on (kcompactd then polls). */
++bool steer_node_wm_on(pg_data_t *pgdat)
++{
++	int i;
++
++	for (i = 0; i < MAX_NR_ZONES; i++)
++		if (populated_zone(&pgdat->node_zones[i]) && steer_wm_on(&pgdat->node_zones[i]))
++			return true;
++	return false;
++}
++
++/*
++ * Called by rmqueue() without the lock: wake kcompactd at most once per jiffy
++ * (the rate limit is advisory; two CPUs may both pass it, which costs one
++ * spurious wake).
++ */
+ static void steer_wm_wake(struct zone *zone)
+ {
++#ifdef CONFIG_COMPACTION
+ 	pg_data_t *pgdat = zone->zone_pgdat;
+ 
+ 	if (!steer_wm_on(zone) || time_before(jiffies, zone->steer_wm_next) ||
+@@ -856,6 +891,7 @@ static void steer_wm_wake(struct zone *zone)
+ 		return;
+ 	steer_wm_add(STEER_WM_WAKEUPS, 1);
+ 	wake_up_interruptible(&pgdat->kcompactd_wait);
++#endif
+ }
+ 
+ /*
+@@ -974,7 +1010,8 @@ void __init steer_init_reserved(void)
+ 			if (r < 0)
+ 				continue;
+ 			for (p = max(pfn, zone->zone_start_pfn); p < bend; p++) {
+-				if (pfn_valid(p) && PageReserved(pfn_to_page(p))) {
++				if (pfn_valid(p) && page_zone(pfn_to_page(p)) == zone &&
++				    PageReserved(pfn_to_page(p))) {
+ 					zone->steer_nm[r]++;
+ 					break;
+ 				}
+@@ -2496,9 +2533,11 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
+ 		steer_wm_low(zone);
+-		if (steer_strict())
++		if (steer_strict() && !__this_cpu_read(steer_norefuse))
+ 			goto refuse;
+ 		steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
++		if (steer_wm_on(zone))
++			steer_wm_add(STEER_WM_SOFT_FALLBACK, 1);
+ 		return head;
+ 	}
+ 	/* Nothing acceptable at this order: is there one at a higher order? */
+@@ -2513,7 +2552,7 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 	}
+ 	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_FALLBACK]);
+ 	steer_wm_low(zone);
+-	if (steer_strict())
++	if (steer_strict() && !__this_cpu_read(steer_norefuse))
+ 		goto refuse;
+ 	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, buddy_order);
+ 	if (steer_wm_on(zone))
+@@ -3344,6 +3383,28 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		/* R5 strict: a movable request refused by the reserve does not fall back to the typed lists */
+ 		if (migratetype == MIGRATE_MOVABLE && __this_cpu_read(steer_refused)) {
+ 			__this_cpu_write(steer_refused, false);
++			/*
++			 * A request that may already dip into the reserves (an OOM
++			 * victim, ALLOC_NO_WATERMARKS) must make progress: take the
++			 * reserve block rather than fail (counted as an override).
++			 */
++			if (alloc_flags & (ALLOC_OOM | ALLOC_NO_WATERMARKS)) {
++				__this_cpu_write(steer_norefuse, true);
++				page = __rmqueue_smallest(zone, order, migratetype);
++				__this_cpu_write(steer_norefuse, false);
++				if (page) {
++					atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_OVERRIDE]);
++					return page;
++				}
++			}
++			/* The CMA lists are not reserve; a CMA-eligible request may still use them. */
++			if (alloc_flags & ALLOC_CMA) {
++				page = __rmqueue_cma_fallback(zone, order);
++				if (page) {
++					*mode = RMQUEUE_CMA;
++					return page;
++				}
++			}
+ 			return NULL;
+ 		}
+ 		fallthrough;
+@@ -9057,7 +9118,8 @@ static int steer_show(struct seq_file *m, void *v)
+ 				if (!steer_mt_nonmovable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
+ 					continue;
+ 				nmfree += f;
+-				hist[f == 0 ? 0 : f >= pageblock_nr_pages ? 5 : 1 + f / 128]++;
++				/* buckets: empty | four quarters | whole, for any pageblock size */
++				hist[f == 0 ? 0 : f >= pageblock_nr_pages ? 5 : 1 + (4 * f) / pageblock_nr_pages]++;
+ 			}
+ 			spin_unlock_irqrestore(&zone->lock, flags);
+ 			seq_printf(m, "zone %s nm_fill: 0:%lu 1-127:%lu 128-255:%lu 256-383:%lu 384-511:%lu 512:%lu free_in_nm:%lu\n",
+@@ -9120,7 +9182,7 @@ static int steer_show(struct seq_file *m, void *v)
+ 					if (rp != zone->steer_free_pages[r])
+ 						bad++;
+ 					rb = 0;
+-					for (mt = 0; mt < MIGRATE_TYPES; mt++)
++					for (mt = 0; mt < MIGRATE_PCPTYPES; mt++)
+ 						for (o = pageblock_order; o < NR_PAGE_ORDERS; o++)
+ 							rb += tally[((size_t)r * MIGRATE_TYPES + mt) * NR_PAGE_ORDERS + o] << (o - pageblock_order);
+ 					if (rb != zone->steer_free_blocks[r])
+-- 
+2.43.0
+
