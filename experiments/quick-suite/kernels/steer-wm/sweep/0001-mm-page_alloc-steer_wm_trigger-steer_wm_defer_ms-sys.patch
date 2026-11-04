@@ -1,0 +1,90 @@
+From d3eb01a905e4561e6c25885aaef6496dbf20fc01 Mon Sep 17 00:00:00 2001
+From: ziy <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 02:47:39 +0000
+Subject: [PATCH] mm/page_alloc: steer_wm_trigger / steer_wm_defer_ms sysctls
+ for the findings/18 sweep (patch 10's constants as defaults)
+
+The watermark pass trigger (a region needs >= N pageblocks of free fragments, patch 10: 1) and the no-progress region defer
+(patch 10: 2 s) become vm.steer_wm_trigger and vm.steer_wm_defer_ms so that one build sweeps them; defaults reproduce patch 10.
+Printed on the debugfs steer header. Variant kernel only (linux-steer10s), not part of the steer-wm series.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 31 +++++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index b09305ef931e..b9924b387c57 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -609,6 +609,11 @@ int steer_reserve_strict __read_mostly;
+  * patch 9.
+  */
+ int steer_wm_blocks __read_mostly;
++/* findings/18 sweep knobs (default = patch 10's constants): a region qualifies for a watermark pass when its free pages
++ * outside whole blocks amount to >= vm.steer_wm_trigger pageblocks; a pass that gains no block defers its region
++ * vm.steer_wm_defer_ms. */
++int steer_wm_trigger __read_mostly = 1;
++int steer_wm_defer_ms __read_mostly = 2000;
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -881,7 +886,7 @@ int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi
+ 			    ((long)zone->steer_free_blocks[r] << pageblock_order);
+ 		bool t = zone->steer_nm[r] != 0;
+ 
+-		if (frag < (long)pageblock_nr_pages ||
++		if (frag < (long)pageblock_nr_pages * steer_wm_trigger ||
+ 		    time_before(jiffies, zone->steer_wm_region_next[r]))
+ 			continue;
+ 		if (best < 0 || (t && !best_tainted) ||
+@@ -909,7 +914,7 @@ void steer_wm_region_done(struct zone *zone, int r, long gained, bool tainted)
+ 		steer_wm_add(tainted ? STEER_WM_BLOCKS_TAINTED : STEER_WM_BLOCKS_CLEAN, gained);
+ 	else {
+ 		steer_wm_add(STEER_WM_NOPROGRESS, 1);
+-		WRITE_ONCE(zone->steer_wm_region_next[r], jiffies + STEER_WM_REGION_DEFER);
++		WRITE_ONCE(zone->steer_wm_region_next[r], jiffies + msecs_to_jiffies(steer_wm_defer_ms));
+ 	}
+ }
+ 
+@@ -7888,6 +7893,24 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_wm_trigger",
++		.data		= &steer_wm_trigger,
++		.maxlen		= sizeof(steer_wm_trigger),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_wm_defer_ms",
++		.data		= &steer_wm_defer_ms,
++		.maxlen		= sizeof(steer_wm_defer_ms),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -8999,10 +9022,10 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d wm_trigger %d wm_defer_ms %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict());
++		   steer_strict(), steer_wm_trigger, steer_wm_defer_ms);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+-- 
+2.43.0
+
