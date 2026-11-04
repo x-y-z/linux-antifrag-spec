@@ -10,4 +10,5 @@ import MMSpecs.ModelGaps
 import MMSpecs.Refinement
 import MMSpecs.BlockModel
 import MMSpecs.PcpHazard
+import MMSpecs.MovableDemand
 import MMSpecs.HookPolicy
