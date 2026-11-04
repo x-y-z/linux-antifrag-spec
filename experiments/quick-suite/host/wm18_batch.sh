@@ -20,6 +20,9 @@ log "launching $N guests with $running other guest(s) on the host: $*"
 pids=()
 for spec in "$@"; do
   IFS=: read -r arm rep port maxt kernel suite <<< "$spec"
+  # port guard: other sessions pick ports too; step by 100 until no guest forwards it and nothing listens on it
+  while pgrep -af "hostfwd=tcp::$port-" | grep -vq pgrep || ss -ltn 2>/dev/null | grep -q ":$port "; do
+    log "  port $port is taken — trying $((port + 100))"; port=$((port + 100)); done
   env_extra=""; [ -n "${kernel:-}" ] && env_extra="KERNEL=$kernel $env_extra"; [ -n "${suite:-}" ] && env_extra="SUITE=$suite $env_extra"
   log "  $arm run$rep port $port maxt $maxt ${env_extra:+($env_extra)}"
   sg kvm -c "$env_extra PORT=$port MAXT=$maxt $HERE/run-arm-wm.sh $arm $rep" > "$ROOT/results/logs/$arm-run$rep.log" 2>&1 &
