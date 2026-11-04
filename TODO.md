@@ -84,23 +84,23 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 
 ## From the Codex review (2026-11-03, `findings/review/codex-2026-11-03/triage.md`)
 
-- [ ] **Run patch 11 (`steer11`).** `kernels/steer-wm/0011-*.patch` builds (`/raid/ziy/build/linux-steer11`) and has not run. Arms
+- [x] **Run patch 11 (`steer11`).** *Done 2026-11-03/04 (findings/14 §8.1): run against a fresh `steer10` strict pair in one batch, every required reading met, containment unchanged.* `kernels/steer-wm/0011-*.patch` builds (`/raid/ziy/build/linux-steer11`) and has not run. Arms
   `steer11agecaprsv32wmstrict` + `steer4agecap` control in one batch (3 h), then `steer11pilotcaprsv32wmstrict` (25 min); must show
   `index_check ok … bad_slots 0`, `claim_fresh 0 → 1`, `mov_breach 0`, `fresh_reserve_miss 0`, `mov_refused_override 0`, the
   tainted region's free-block reading ≥ 32 by a movable allocation, `compact_refused` counted, kcompactd CPU within the batch's spread,
   and no OOM in `dmesg`. Expected: containment unchanged (the reserve now excludes HIGHATOMIC/CMA/ISOLATE buddies, which only
   lowers the reading; the locked compaction recheck only refuses).
-- [ ] **Suite scripts (when no VM is running; `pgrep -af qemu-system` = 1 line):** port the `--exec` fix of `suite.sh` to
+- [x] **Suite scripts** *(done 2026-11-03, commit 412b35a; the phase-2 control is in all ten runs of the review batch: the tainted set does not move over phase 2 — 14 §8.3; `nowm` parsed, not yet run)* (when no VM is running; `pgrep -af qemu-system` = 1 line):** port the `--exec` fix of `suite.sh` to
   `suite_pilot.sh` / `suite_wm.sh`; implement `nowm` in `suite_wm.sh` and record `vm.steer_reserve_wm` in `env.txt`; write a hash of the
   guest script into `env.txt`; `probe1g_table.py` fallback → `nonmovable_alloc_excl_migrated`; `summarize.py` headline (above). Then one
   same-batch control pair to show phase 2 does not move the region counts (expected: no change — phase 2 follows the churn).
-- [ ] **R4 on the non-movable side, strict mode** (triage B1, B4, C3): refuse (or defer to a lower order) instead of opening a clean
+- [x] **R4 on the non-movable side, strict mode** *(done: patch 12, `vm.steer_r4`, run 2026-11-03/04 on both mixes — both counters 0 at every reading, no failed non-movable allocation, containment unchanged; 14 §8.1)* (triage B1, B4, C3): refuse (or defer to a lower order) instead of opening a clean
   region below r free blocks (`fresh_reserve_miss`) and instead of taking the list head after a walk miss (`walk_miss`), so that the
   strict kernel *enforces* `Rules.reserve` and `Complete` rather than reporting them per run. Run: strict production + pilot; must show
   both counters still 0, no failed non-movable allocation (`dmesg`, `allocstall`), containment unchanged.
-- [ ] **Same-batch pilot** (A8): control + patch-9 strict + watermark strict + soft side by side, to turn the pilot's cost ratios
+- [x] **Same-batch pilot** (A8) *(done 2026-11-03 wave 2, 14 §8.2: allocstall 4.9× the control's, direct compaction 1.5×, direct reclaim 6.6×, kswapd reclaim 1.05×, kcompactd 2.1×; 5.7× fewer stalls than patch 9 strict)*: control + patch-9 strict + watermark strict + soft side by side, to turn the pilot's cost ratios
   (kswapd reclaim ≈ 2×, direct compaction ≈ 2×, stalls 0.24 M vs 32–35 k vs 0.18–1.97 M) from descriptive into results.
-- [ ] **Host record per run** (D10): QEMU `smaps` AnonHugePages of the guest RAM, host load and the other guests of the batch, into
+- [ ] **Host record per run** (D10) *(the record is in place since 2026-11-03, `host/host_record.sh` → `host-start.txt` / `host-end.txt`; the guest RAM is THP-backed on the host in every run of the review batch — 14 §8.3; still open: the matched alone-vs-concurrent pair)*: QEMU `smaps` AnonHugePages of the guest RAM, host load and the other guests of the batch, into
   `results/<arm>/run<N>/host.txt`; a matched alone-vs-concurrent pair of the strict production arm.
 - [ ] **Churn-time THP latency** (A14): the end-of-run probe cannot support "no requester-visible cost" during the churn; sample
   `thp_probe.py` (or fault latency from the sampler) every `AGE_SAMPLE` in one strict + one control run of the same batch.

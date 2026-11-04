@@ -101,3 +101,23 @@ claims" is an assumption the kernel contradicts (it shows the inequality), and t
 cross-batch. Fixed without a run: the Lean restatement (B8–B11), kernel patch 11 (C1, C2, C4–C11, B7), 50-odd prose
 corrections. Waiting on a run (TODO): the `steer11` pair, the same-batch pilot, the suite-script fixes and their
 control pair, R4 on the non-movable side, churn-time THP latency, the host record, the refinement proof.
+
+## Runs of 2026-11-03/04 (added 2026-11-04)
+
+The items filed above as "needs a run" were run once the host was free (21:41 UTC 2026-11-03 – 01:00 UTC 2026-11-04;
+findings/14 §8 and its tables file carry the numbers). Per item, what the triage said the run had to show, and what it showed:
+
+| item | arm(s) | had to show | showed | verdict |
+|---|---|---|---|---|
+| patch 11 (`steer11`), C1–C11, B7 | `steer11agecaprsv32wmstrict/run1` + `steer10…strict/run4` same batch; `steer11pilotcaprsv32wmstrict/run1` | `index_check ok … bad_slots 0`, `claim_fresh 0 → 1`, `mov_breach 0`, `fresh_reserve_miss 0`, `mov_refused_override 0`, `compact_refused` counted, kcompactd CPU within the batch's spread, no OOM | all of it: `index_check ok`, `bad_slots 0` at every snapshot in both zones; 0 → 1 (forced, phase 1); breaches 0; misses 0; override 0; `compact_refused` 29 162 (production) / 71 936 (pilot); kcompactd 166.9 s against 169.5 / 165.2 s in the batch; no global OOM, no allocation failure (memcg kills inside `fragcg` only, as always); 5 regions with no non-movable content, same as `steer10` | **confirmed: containment unchanged**, as predicted |
+| C4 reserve counted HIGHATOMIC/CMA/ISOLATE buddies | same runs | the fix can only lower a tainted region's reading | `ZONE_DMA` region 3 (carries the CMA block): `479t[479]` under patch 10, `456t[478]` under patch 11, `464t[479]` under patch 12 — 15–22 blocks below the whole-block total, the CMA block's 15 free whole buddies among them; clean regions unchanged | **confirmed**, effect as predicted |
+| R4 on the non-movable side (B1, B4, C3), patch 12 | `steer12agecaprsv32wmstrict/run1`, `steer12pilotcaprsv32wmstrict/run1` | `fresh_reserve_miss` and `walk_miss` still 0, no failed non-movable allocation, containment unchanged | `nm_refused_strict 0`, `nm_walk_refused 0`, `fresh_reserve_miss 0`, `walk_miss 0` at every reading; `allocstall_normal` 0 (production) / 29 (pilot); no allocation failure in `dmesg`; 0 → 1 claims, 0 breaches, 5 clean regions; kcompactd 165.2 s | **confirmed**: the strict kernel now enforces `Rules.reserve` on both sides, and the enforcement was never exercised on these mixes — the "read zero, not forced to zero" caveat of 15 §3 is closed for patch 12 |
+| suite-script fixes (D5, D8, C12, A7) and their control | all ten runs through the fixed `suite_wm.sh` | phase 2 does not move the region counts | tainted-region set identical at the phase-1 and phase-2 snapshots in all ten runs; phase 2 adds 4–22 non-movable blocks inside the already-tainted region | **confirmed** (expected: no change). `nowm` is parsed and recorded but was not run |
+| A8 cross-batch pilot cost ratios | wave 2: `steer4pilotcap/run3`, `steer9pilotcaprsv32strict/run5`, `steer10pilotcaprsv32wm/run2`, `steer10pilotcaprsv32wmstrict/run4`, side by side | the pilot's cost ratios in one batch | strict watermark vs control: allocstall 4.9× (323 k vs 65 k), direct compaction 1.5×, direct reclaim 6.6×, kswapd reclaim 1.05×, kswapd CPU 0.74×, kcompactd CPU 2.1×, THP fallback 2.4 % vs 3.4 %; vs patch 9 strict: 5.7× fewer stalls, 20× fewer fallbacks (2.4 % vs 99.5 %), same containment | **resolved**: 14 §4's "7×" is 4.9×, "direct compaction ≈ 2×" is 1.5×, "kswapd reclaim ≈ 2×" is 1.05× in the same batch; the direction of every statement holds |
+| D10 host THP backing / scheduling | `host-start.txt` / `host-end.txt` in every run (`host/host_record.sh`) | the host side of each run | guest RAM THP-backed on the host in every run (7 680 MB `AnonHugePages` of 8.4 GB QEMU RSS at the end); host load 1–24 at the starts, 14–49 at the ends, 1–7 guests | **recorded**; the alone-vs-concurrent pair of the strict production arm remains in `TODO.md` |
+
+Not run: the churn-time THP latency probe (A14), the refinement proof (B2–B6), the trace-level hygiene invariant (B9),
+`nowm`. After these runs the three HIGHs that stayed HIGH are unchanged (A1 controls keep clean Normal regions — the
+control's pilot run again kept 2; A3/B6 the model's relation to the kernel; B8 the Lean relation, restated). The
+"instantiated per run by counters the kernel reports and does not enforce" clause of the summary above now applies to
+patches 5–11; patch 12 enforces both sides and reports the refusals.

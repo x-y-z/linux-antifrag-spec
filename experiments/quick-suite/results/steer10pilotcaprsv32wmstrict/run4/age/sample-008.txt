@@ -1,0 +1,125 @@
+### n=8 t=1305 up=1311.67
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1      109    24422 |        0      0 {} (0)
+     2       67     7858 |        0      0 {} (0)
+     3       89    24998 |      512      1 {'CMA': 1} (0)
+     4       26      161 |        0      0 {} (0)
+     5       48      688 |        0      0 {} (0)
+     6       59      410 |        0      0 {} (0)
+     7       25      319 |        0      0 {} (0)
+     8      310   116784 |    69905    225 {'Reclaimable': 46, 'Unmovable': 179} (178)
+regions with content taint: 8 ; with page_owner non-movable pages: 2 ; of 8
+## buddyinfo
+Node 0, zone      DMA   3557   1226    879    648    479    373    320    290    195      1    438 
+Node 0, zone   Normal   1578   1797   1631   1580   1227    633    127     67     40     14     11 
+## steer
+steer_nonmovable 65545 scan 4096 pack_scan 16 region_order 18 index 1 reserve 32 reserve_wm 1 reserve_strict 1 wm_blocks 32 strict 1
+claim_tainted 127
+claim_fresh 0
+steal_tainted 0
+steal_fresh 0
+steal_refused 0
+claim_fresh_forced 0
+claim_deferred 0
+walk_miss 0
+walk_steps 6849
+picks 127
+mov_picks 132158460
+mov_head_clean 1231929
+mov_head_tainted 416381
+mov_redirect_clean 1420
+mov_redirect_tainted 224
+mov_deferred 42060
+mov_refused_fallback 130466446
+mov_walk_miss 0
+mov_walk_steps 30399
+fresh_reserve_ok 0
+fresh_reserve_miss 0
+mov_breach 0
+compact_refused 55891
+mov_refused_strict 130466446
+wm_wakeups 618
+wm_runs 3187
+wm_blocks_tainted 3365
+wm_blocks_clean 7830
+wm_noprogress 1636
+wm_backoff 2354
+wm_kswapd_unbalanced 328540
+wm_suit_continue 135292
+wm_finish_continue 2246756
+wm_soft_fallback 0
+wm_migrate_scanned 39378226
+wm_free_scanned 305706725
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 48
+zone DMA region_free_blocks: 262t[366] 302c[392] 295t[376] reserved_free 32768
+zone DMA wm: on 1 blocks 32 avail 795 low 0 backoff_ms 4000 next_in_ms 0
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:0 512:0 free_in_nm:0
+zone DMA region 0 Movable free_buddies: 1441 443 299 213 172 135 118 117 73 0 131
+zone DMA region 1 Movable free_buddies: 1200 415 320 256 170 139 97 91 63 0 151
+zone DMA region 2 Movable free_buddies: 916 368 260 179 137 99 105 82 59 0 140
+zone DMA region 2 CMA free_buddies: 0 0 0 0 0 0 0 0 0 1 7
+zone DMA index_check ok buddies 8397 outside 0 bad_slots 0 list_pages 581637 region_pages 581637
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 0 0 0 0 324
+zone Normal region_free_blocks: 0c[23] 0c[29] 1c[20] 0c[28] 32T[121] reserved_free 16384
+zone Normal wm: on 1 blocks 32 avail 1 low 1 backoff_ms 0 next_in_ms 1860
+zone Normal nm_fill: 0:73 1-127:22 128-255:50 256-383:45 384-511:34 512:16 free_in_nm:49288
+zone Normal region 0 Movable free_buddies: 0 0 0 0 108 105 38 26 4 0 0
+zone Normal region 1 Movable free_buddies: 0 0 0 0 186 113 51 31 3 0 0
+zone Normal region 2 Movable free_buddies: 0 0 0 0 92 68 31 24 4 0 0
+zone Normal region 3 Movable free_buddies: 1 0 1 1 143 108 62 23 6 0 0
+zone Normal region 4 Unmovable free_buddies: 1 1110 1362 793 306 129 32 4 1 4 2
+zone Normal region 4 Movable free_buddies: 0 0 0 0 53 26 14 13 1 0 8
+zone Normal region 4 Reclaimable free_buddies: 1 209 262 20 27 58 33 24 24 8 0
+zone Normal index_check ok buddies 5754 outside 0 bad_slots 0 list_pages 112373 region_pages 112373
+## meminfo
+MemFree:         2792888 kB
+Cached:          2268244 kB
+AnonPages:       2488628 kB
+Slab:              72732 kB
+SReclaimable:      32852 kB
+AnonHugePages:         0 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144  144651 (282)    85714    17907    13872
+     2  262144  147880 (288)    97924    16340        0
+     3  262144  144360 (281)    90876    10524    16384
+     4  262144       0 (  0)   261289      855        0
+     5  262144       0 (  0)   261260      884        0
+     6  262144       0 (  0)   261329      815        0
+     7  262144       0 (  0)   261433      711        0
+     8  262144   50727 ( 99)    90056    78813    42548
+## vmstat
+pgsteal_kswapd 257959621
+pgsteal_direct 52766267
+pgsteal_khugepaged 8579
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 310734467
+pgscan_kswapd 259995365
+pgscan_direct 53389481
+pgscan_khugepaged 8637
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 313393483
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 35
+allocstall_movable 286224
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 15819176
+compact_migrate_scanned 206492358
+compact_free_scanned 455503314
+compact_isolated 35677779
+compact_stall 140330
+compact_fail 100436
+compact_success 39894
+compact_daemon_wake 8074
+compact_daemon_migrate_scanned 48734932
+compact_daemon_free_scanned 343700311
+thp_fault_alloc 516473
+thp_fault_fallback 12366
+thp_fault_fallback_charge 0
+## kcost
+kswapd0 schedstat 56862109536 28856041312 60319 utime_stime 0 5686
+kcompactd0 schedstat 37594697280 12159756704 26674 utime_stime 0 3759

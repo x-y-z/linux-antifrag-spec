@@ -166,6 +166,8 @@ The 1 GiB probe stays at 1 of 3 on every kernel for the reasons findings/13 give
   show the strict run doing *more* work than its controls, not less), so it is a host-concurrency artefact, not a cost of the
   refusal. Within a batch, neither the refusal nor the watermark changes the work done.
 
+**Added 2026-11-04.** The review batch (§8.1) adds a fourth `steer10` strict run and one run each of patch 11 (`steer11`) and patch 12 (R4 on the non-movable side, `steer12`) on this mix: the same end state in all three (0 → 1 claims, 0 breaches, 5 clean regions, kcompactd 165–170 s), `mov_refused_override`, `nm_refused_strict` and `nm_walk_refused` all 0.
+
 ## 4. Results on the pilot mix (memory-full, 25 min churn)
 
 One run per watermark arm (`steer10pilotcaprsv32wm/run1`, `steer10pilotcaprsv32wmstrict/run1`, both 04:37–05:20), against the existing `steer4pilotcap/run1,2` controls and the four `steer9pilotcaprsv32strict` runs of findings/11 (patch 9, strict refusal, no watermark). Full rows in the tables file; the sampler series is in its "Phase-A sampler series" section.
@@ -192,6 +194,8 @@ What the two arms did:
 - **Watermark-soft does not hold the reserve.** With the refusal gone, movable allocations breach the reserve 4 334 times and fall through to a soft fallback 423 k times; the tainted region is repeatedly drained to 0–8 free blocks (`0T`/`8T` in the series), so fresh claims are 122 — *more* than the controls' 64–77 — and the end state (6 labelled regions, 2 with no non-movable content) equals the control. The watermark alone, as a kcompactd target, cannot protect a reserve that the allocator is allowed to take; it only buys THP supply (fallback 2.9 %, allocations 557 k) at the price of the most kcompactd CPU of any arm (76 s in 25 min).
 - **Cost.** Both watermark arms make kswapd reclaim about twice as much as the control (250–260 M vs 112–141 M pages, counts inflated by large folios) because `pgdat_balanced()` keeps the node "unbalanced" while whole blocks are below the watermark; kswapd used 52–65 s and kcompactd 40–76 s of CPU over the 25 min churn on 8 vCPUs (kcompactd 0.33 % strict / 0.64 % soft of the machine, with kswapd 0.77 % / 1.2 %; erratum 2026-11-03: "0.5–0.7 %"). Half the kcompactd passes make no progress (1.8–2.2 k of 3.3–3.5 k), which is the 4 s back-off cap at work in a memory-full guest: when every clean region is at 0 free blocks there is nothing to compact, and the daemon re-checks every 4 s.
 - **Churn work is not comparable across batches.** Both watermark pilots ran side by side (14.4 k and 14.0 k compiles, 1.7–1.8 k cache passes); the controls and patch 9 runs ran at other times under different host load (7.7–15.5 k compiles). Only same-batch comparisons are meaningful; see §5.
+
+**Added 2026-11-04.** The same-batch pilot (§8.2: control, patch 9 strict, soft and strict watermark in one wave) gives allocstall 4.9× the control's, direct compaction 1.5×, direct reclaim 6.6×, kswapd reclaim 1.05× and kcompactd CPU 2.1× for the strict watermark, and 5.7× fewer stalls than patch 9 strict; the ratios in this section are cross-batch and are superseded by those.
 
 ## 5. Reading
 
@@ -241,7 +245,7 @@ What the two arms did:
 
 ## 6. Limitations
 
-* Two runs per watermark arm and two patch-9 strict runs on the production mix, one per watermark arm on the pilot. The arm differences reported are
+* Two runs per watermark arm and two patch-9 strict runs on the production mix, one per watermark arm on the pilot (2026-11-04: four strict production runs, four strict pilots, two soft pilots, one run each of patches 11 and 12 — §8). The arm differences reported are
   10–100× (THP fallback, direct reclaim, stalls) or exact (fresh claims, breaches); the within-arm spread is small, but a third
   run would still be the normal next step before changing defaults.
 * The host was shared with the probe session's guests throughout (4–6 guests at a time). Absolute churn work therefore varies
@@ -257,7 +261,7 @@ What the two arms did:
   controls and patch-9 runs have none, so the control's kcompactd cost is from one run.
 * kswapd's balance test now keeps the node "unbalanced" below the watermark; on the production mix kswapd reclaimed a quarter
   of the control's pages, but in the memory-full pilot it reclaimed twice as many. That interaction (reclaim driven by a
-  high-order target that compaction, not reclaim, can satisfy) was not isolated; `kswapd_shrink_node()` already drops the
+  high-order target that compaction, not reclaim, can satisfy) was not isolated (2026-11-04: in the same-batch pilot kswapd reclaimed 1.05× the control's pages and used 0.74× its CPU — the "twice" was cross-batch, §8.2); `kswapd_shrink_node()` already drops the
   order after a compaction gap and the measured kswapd CPU is small, but a mix with page cache to lose could pay more.
 * Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; ZONE_DMA's two tainted regions were under the same
   watermark but its series was not inspected.
@@ -269,8 +273,7 @@ What the two arms did:
   from `linux-steer9`; arm stem `steer10` via the symlink `/raid/ziy/build/linux-steer10 -> linux-steer-wm`.
 * Runs: from `experiments/quick-suite`, `PORT=23xx MAXT=16200 host/run-arm-wm.sh steer10agecaprsv32wmstrict 1`
   (production mix; `steer10agecaprsv32wm` for the soft arm, `steer4agecap` for the control; the runner derives
-  `linux-<stem>` from the arm name — `KERNEL=`, if set, must be a full Image path, a stem makes `run.sh` fail with
-  "kernel not found"; erratum 2026-11-03) and
+  `linux-<stem>` from the arm name — `KERNEL=`, if set, is a full Image path or, since 2026-11-04, a build stem such as `steer11`; erratum 2026-11-03) and
   `MAXT=7200 host/run-arm-wm.sh steer10pilotcaprsv32wmstrict 1` (pilot). Tokens: `wm[N]` sets `vm.steer_wm_blocks` (bare `wm`
   = 32), `strict` sets bit 16 and `vm.steer_reserve_strict=1`, `rsv<N>` the reserve; `guest/suite_wm.sh` parses them itself
   and records every sysctl in `env.txt`. Never edit `guest/*.sh` while a guest runs it.
@@ -280,3 +283,93 @@ What the two arms did:
   `age/sample-*.txt`, `suite.log`, `env.txt`, `dmesg.txt`).
 * Smoke A/B of the three modes on one guest: scratch `smoke.sh` of this session (120 s memory-full churn per mode, `steer`
   debugfs and vmstat deltas); not kept in the repo, the numbers are in §2.
+
+## 8. Addendum 2026-11-04 — the review batch: patch 11, R4 on the non-movable side (patch 12), the same-batch pilot
+
+Run 2026-11-03 21:41 – 2026-11-04 01:00 UTC after the Codex review (`findings/review/codex-2026-11-03/triage.md`), with the
+suite-script fixes of commit 412b35a in place (phase 2 without `stress-ng --exec`, `nowm` parsed, the script's hash and every
+steering sysctl in `env.txt`, a host record per run). Kernels: `steer10` = patch 10 as before (Image sha256 `c783d4d3…`, the
+same binary as the 2026-10-31 runs), `steer11` = patches 1–11 (`f7dc4a94…`), `steer12` = patches 1–12 (`efe3f135…`,
+`vm.steer_r4 = 1`). Wave 1 (six guests side by side): the three strict production-mix runs
+`steer10agecaprsv32wmstrict/run4`, `steer11agecaprsv32wmstrict/run1`, `steer12agecaprsv32wmstrict/run1` (3 h churn) and the
+three strict pilots `steer10pilotcaprsv32wmstrict/run3`, `steer11pilotcaprsv32wmstrict/run1`, `steer12pilotcaprsv32wmstrict/run1`.
+Wave 2 (22:27–23:10, started when the wave-1 pilots were done, while the three production runs continued): the same-batch
+pilot that §4 lacked — `steer4pilotcap/run3` (control), `steer9pilotcaprsv32strict/run5` (patch 9 strict),
+`steer10pilotcaprsv32wm/run2` (soft) and `steer10pilotcaprsv32wmstrict/run4` (strict), all through `suite_wm.sh`. Full rows in the
+tables file ("Review batch of 2026-11-03/04"); `host/wm_table.py results <arms>` regenerates them.
+
+### 8.1 Patch 11 and patch 12 on the production mix: containment unchanged, as predicted
+
+| run | fresh claims: churn → end | regions label / page_owner, end | no non-movable content, end | `mov_breach` ; `fresh_reserve_miss` ; `walk_miss` | `mov_refused_override` ; `nm_refused_strict` ; `nm_walk_refused` | `compact_refused` | strict refusals, churn | THP fallback / allocated, churn | allocstall, run | kcompactd CPU s, churn | `index_check` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer10…strict/run4` (patch 10) | 0 → 1 (forced) | 4 / 3 | 5 | 0 ; 0 ; 0 | — ; — ; — | 32 590 | 289 M | 2.1 k / 5 637 k (0.04 %) | 3 963 | 169.5 | ok, `bad_slots 0`, every snapshot |
+| `steer11…strict/run1` (patch 11) | 0 → 1 (forced) | 4 / 3 | 5 | 0 ; 0 ; 0 | 0 ; — ; — | 29 162 | 293 M | 2.3 k / 5 634 k (0.04 %) | 4 958 | 166.9 | ok, `bad_slots 0`, every snapshot |
+| `steer12…strict/run1` (patch 12, R4) | 0 → 1 (forced) | 4 / 3 | 5 | 0 ; 0 ; 0 | 0 ; 0 ; 0 | 32 276 | 289 M | 2.7 k / 5 594 k (0.05 %) | 6 126 | 165.2 | ok, `bad_slots 0`, every snapshot |
+
+* **Same end state in all three**: no fresh region opened in 3 h of churn (the twelve sampler readings of `claim_fresh` are 0 in
+  every run), one forced fresh claim by the capped storm at the start of phase 1, regions 3, 7, 8 tainted by page_owner at the
+  end, five regions with no non-movable content, zero breaches, `fresh_reserve_miss 0`, `walk_miss 0`. The four `steer10` strict
+  production runs now agree run for run (run1–run4: 5 clean regions, 0 → 1 claims, 0 breaches).
+* **Patch 11's fixups did what the triage said they could, and no more.** The override counter stayed at 0 (no OOM or
+  no-watermark request met the strict refusal), the locked compaction recheck refused in the same range as before
+  (`compact_refused` 29–33 k against 27–32 k in the earlier runs), and the reserve's reading now excludes CMA / HIGHATOMIC /
+  ISOLATE buddies (triage C4): the tainted `ZONE_DMA` region 3 reads `479t[479]` under patch 10 but `456t[478]` under patch 11 and
+  `464t[479]` under patch 12 at the end — 15–22 whole blocks below the whole-block total, of which the region's CMA block
+  accounts for 15 (one order-9 and seven order-10 CMA buddies in the same snapshot). The reading only went down, and the
+  region stayed far above r.
+* **R4 on the non-movable side never had to act.** `nm_refused_strict 0` and `nm_walk_refused 0` at every reading of the
+  patch-12 runs (production and pilot): the strict kernel now *enforces* `Rules.reserve` on the non-movable side (triage B1,
+  B4, C3), and on these mixes the enforcement costs nothing because the escapes it closes were never taken
+  (`fresh_reserve_miss 0`, `walk_miss 0` — the same zeros patch 9 reported). No non-movable allocation failed: `dmesg` has no
+  allocation failure and no global OOM (the 3–15 OOM kills per run are the memcg-constrained ones inside `fragcg`, the
+  capped storm's cgroup, as in every run of this suite), `allocstall_normal` 0 in the production runs and 29–39 in the pilots,
+  within the patch-10 runs' 38–43.
+* **Cost within the batch's spread**: kcompactd 165–170 CPU s over the 3 h churn for the three kernels (156–191 s in the four
+  `steer10` runs), kswapd 0.5–0.8 s, THP fallback 0.04–0.05 % of 5.6 M faults, THP probe p99 72–75 µs, 1 GiB probe 1 of 3 in all
+  three. Phase 1's storm and the end-of-run figures match the earlier runs.
+* **Tainted-region readings below r are not breaches.** The sampler shows the Normal tainted region at `28T`–`31T` in single
+  samples of the strict pilots (`steer11…/run1` at 8 and 21 min, `steer10…/run4` at 8 min) and of the patch-9 pilots
+  (`25T`–`31T`), always with `mov_breach 0`: the reserve line is crossed by non-movable claims inside the already-tainted
+  region (`claim_tainted` 125 → 128 across the `28T` sample) and, from patch 11 on, by HIGHATOMIC buddies leaving the reading —
+  not by movable allocations, which the counter would show. §4's "exactly 32 in 7 of 10 samples" reads the same way.
+
+### 8.2 The same-batch pilot (triage A8): the watermark-strict costs, measured against a control and patch 9 in one batch
+
+Wave 2, four guests on the host together with the three production runs (host load 26–35 at start, 41–49 at the end; the
+QEMU processes at 8.4 GB RSS with 7.5 GB in `AnonHugePages` — the guest RAM is THP-backed on the host in every run of both waves,
+see 8.3). Memory-full pilot mix, 25 min churn, then the capped storm.
+
+| arm, run | fresh claims (forced) | regions label / page_owner, end | no non-movable content | breaches ; soft fallbacks ; strict refusals | THP faults churn: fallback / allocated | compact_stall / success, churn | allocstall, run | pgsteal direct / kswapd, churn (M) | kswapd / kcompactd CPU s, churn | THP probe p99 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| control (patches 1–4), `steer4pilotcap/run3` | 144 → 144 | 6 / 6 | 2 | — | 19.9 k / 588 k (3.4 %) | 109.5 k / 41.5 k | 65 425 | 9.2 / 280.7 | 86.3 / 19.8 | 138 µs |
+| patch 9 strict r = 32, `steer9pilotcaprsv32strict/run5` | 0 → 1 (1) | 4 / 3 | 5 | 0 ; — ; 70.9 M | 280.6 k / 282 k (99.5 %) | 960 k / 0.7 k | 1 845 696 | 131.2 / 0.0 | 0.0 / 1.1 | 153 µs |
+| watermark-soft r = 32, wm 32, `steer10pilotcaprsv32wm/run2` | 84 → 84 | 5 / 7 | 1 | 5 345 ; 519 k ; 0 | 15.1 k / 584 k (2.6 %) | 72.2 k / 28.4 k | 52 539 | 10.9 / 292.3 | 74.8 / 76.7 | 123 µs |
+| **watermark-strict** r = 32, wm 32, `steer10pilotcaprsv32wmstrict/run4` | 0 → 1 (1) | 4 / 3 | 5 | 0 ; 0 ; 150 M | 14.2 k / 595 k (2.4 %) | 159.5 k / 44.4 k | 322 830 | 61.0 / 293.5 | 64.2 / 41.7 | 106 µs |
+
+Same-batch ratios, watermark-strict against the control: **allocation stalls 4.9×** (323 k vs 65 k), **direct compaction
+1.5×** (160 k vs 110 k stalls, with 44 k vs 42 k successes), **direct reclaim 6.6×** (61 M vs 9 M pages), **kswapd reclaim 1.05×**
+(294 M vs 281 M — not the "≈ 2×" of §4 / §6, which was cross-batch), kswapd CPU 0.74× (64 vs 86 s), kcompactd CPU 2.1× (42 vs
+20 s), THP fallback rate 0.7× (2.4 % vs 3.4 %). Against patch 9 strict in the same batch: 5.7× fewer stalls (323 k vs 1.85 M),
+6× fewer direct compactions, 20× fewer fallbacks (14 k vs 281 k, 2.4 % vs 99.5 % of the faults), with the same containment
+(5 regions clean, 0 → 1 claims, 0 breaches). The soft watermark stays at the control's stall count (0.8×) and reclaim, pays
+3.9× the control's kcompactd, and keeps 1 region clean against the control's 2 — the pattern of §4, now with the same host
+state for all four. §4's "allocstall 7× the control's, direct compaction 142 k vs 67 k" becomes 4.9× and 1.5×; the direction
+of every §4 statement holds, the magnitudes above replace the cross-batch ones. The three wave-1 strict pilots (patches 10,
+11, 12 side by side) agree with this row: stalls 280–365 k, compaction 169–181 k, fallback 2.2–2.5 %, kswapd 64–67 s,
+kcompactd 38–44 s, counters 0.
+
+### 8.3 Phase 2 and the host record (triage D5, D10)
+
+* **Phase 2 does not move the region counts.** With the exec churn in its new form, the set of regions tainted by page_owner
+  is identical at the phase-1 and phase-2 snapshots in all ten runs; what phase 2 adds is 4–22 non-movable blocks inside the
+  region the storm already tainted (Normal region 7: 60 → 64, 70 → 82, 66 → 84 in the three production runs; the control's
+  region 4: 226 → 242). The region counts of 13 §5 and 15 §6 that were read after phase 2 are therefore phase-1 counts.
+* **Host record** (`host-start.txt` / `host-end.txt` per run, `host/host_record.sh`): host THP `enabled madvise`, `defrag
+  madvise`; the QEMU process of every run ends at 8.38–8.40 GB RSS with 7 680 MB `AnonHugePages` (≈ 94 % of the 8 GiB guest
+  RAM THP-backed on the host) after starting at 1.5–2.7 GB RSS / 1.0–2.0 GB huge; load average 1–24 at the wave-1 starts (1–6
+  guests), 14–19 when the production runs ended (3 guests), 35–38 when the wave-1 pilots ended (5–6 guests), 26–49 across
+  wave 2 (7 guests). The host state is now part of every result directory; the matched alone-vs-concurrent pair of the
+  strict production arm has not been run (TODO).
+
+What this addendum does not cover: `nowm` (parsed and recorded now, not run), the churn-time THP latency probe, the
+refinement proof, and a third run of the `steer11` / `steer12` arms.

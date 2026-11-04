@@ -166,7 +166,7 @@ churn (the soft form 199–213 s; (corrected 2026-11-03) from "190–213 s"), i.
 and kswapd 52 s per 1 500 s (0.33 % and, together, 0.77 % of the guest; soft: 76 + 65 s), and — against a
 control and patch-9 runs from *other batches*, so descriptive only — kswapd reclaim ≈ 2×, direct
 compaction ≈ 2× and allocation stalls 0.24 M against the control's 32–35 k and the refusal alone's
-0.18–1.97 M in four runs, fewer in one of them ((corrected 2026-11-03): "seven times", "3–8× below"). The soft
+0.18–1.97 M in four runs, fewer in one of them ((corrected 2026-11-03): "seven times", "3–8× below"). Same batch, 2026-11-04 (14 §8.2): kswapd reclaim 1.05×, direct compaction 1.5×, direct reclaim 6.6×, stalls 323 k against the control's 65 k and patch 9's 1.85 M, with the same containment. The soft
 watermark without the refusal is not a
 production form: it breaches the reserve whenever every clean region is full
 (`clean_full_movable_demand`), and on the memory-full pilot that is the normal state (122 fresh
