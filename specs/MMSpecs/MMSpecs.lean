@@ -8,4 +8,6 @@ import MMSpecs.Patchsets
 import MMSpecs.Proposal
 import MMSpecs.ModelGaps
 import MMSpecs.Refinement
+import MMSpecs.BlockModel
+import MMSpecs.PcpHazard
 import MMSpecs.HookPolicy
