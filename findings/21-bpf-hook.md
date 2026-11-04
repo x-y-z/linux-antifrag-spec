@@ -264,3 +264,79 @@ region had a buddy most of the time), 20 549 of 45 597 movable picks and 34 of 5
 `claim_fresh_forced` unchanged and `index_check ok … bad_slots 0` in both zones after every round. No warning in
 `dmesg`. The movable callback's mean was 495 ns with the program against 85 ns built-in in this (host-shared,
 unpinned) guest — §4 has the batch numbers.
+
+## 3. Verification
+
+*(filled in from the batches of 2026-11-04 below, §3.1–§3.3)*
+
+## 4. Cost
+
+*(filled in from the batches below, §4.1–§4.2)*
+
+## 5. What the surface does not cover, and what the Lean `Policy` would have to become
+
+### 5.1 Not covered
+
+* **The caller.** The hook receives `alloc_flags`, the order and the migratetype — not the gfp mask, not the
+  allocation site, not the slab cache, not the task. `__rmqueue()` has none of these, and in the common path the
+  request that reaches it is a **pcp refill** (`rmqueue_bulk()`): a batch of `pcp->batch` pages for the per-CPU list of
+  one (order, migratetype), consumed later by whichever callers come along. Lifetime-aware placement — `04` §4's
+  "TAO Tetris" idea, `09`'s finding that residue is a cross-section of all slab traffic pinned by one long-lived object
+  per page — therefore cannot be expressed with this surface as it stands. It would need either a per-task hint set
+  above the allocator (a kfunc callable from a slab or memcg program writing `current->steer_hint`, read by
+  `steer_ctx_begin()`), or a bypass of the pcp lists for hinted requests so that the requester's identity survives to
+  the buddy pick, or the hook moved up to `__alloc_pages()` where `gfp_mask` is known — at the price of a per-request
+  decision instead of a per-fallback one. The context carries `req_order` and `alloc_flags` so that a program can at
+  least separate atomic, OOM and kswapd-driven requests from the rest.
+* **The pcp layer.** Pages served from a pcp list never reach `__rmqueue()`, so no pick happens for them; pcp lists are
+  per (order, migratetype), not per region, and pcp-held pages are the content-view excess over the page_owner view of
+  `12` §2.1. A policy that wanted region affinity at the page level would need per-region pcp lists or a drain rule,
+  neither of which the hook sees (`15` §8 item 5).
+* **Evacuation.** `MStep.evacuate` is still not prototyped (`15` §8 item 4); there is no mechanism to hook.
+  `pick_compact` chooses the region for kcompactd's *intra-region* watermark pass only; a future "move this region's
+  movable content out, into that region" would be one more callback with two candidate lists (source, target), the
+  target list filtered by obligation (i) exactly as `pick_movable`'s is.
+* **Kernel-side decisions that are not policy and stay so**: the completeness gate (`steer_tainted_has` over
+  `[lo, MAX]`), the reserve test of clean candidates and of movable candidates, `steer_compact_target_ok()`, the
+  walk for the chosen region's buddy and its pack preference, `try_to_claim_block()`'s half-free test below pageblock
+  order, the highatomic and CMA lists, the OOM / no-watermark override of a refusal, and the choice *between* zones
+  (the zonelist iteration above `__rmqueue()`: the hook can refuse a zone, not redirect to another).
+* **"Defer" is not a program verb.** A program cannot say "take this request at a lower order"; it can only refuse at
+  the order it was asked about, and the kernel's gate decides whether the clean side is reachable afterwards.
+* **Cost ceiling.** Nothing limits a program's running time but the verifier's instruction budget; the kernel measures
+  (§4), it does not pre-empt. A deployment would want a budget (a per-call instruction or time cap with fallback to the
+  built-in) before this runs on a production allocator.
+* **One policy per kernel, not per zone or node**: `steer_policy_attached` is global; `ctx->nid` / `zone_idx` let one
+  program behave differently per zone, but two programs cannot be attached at once.
+
+### 5.2 The Lean side: `Policy` as a function of the candidate set
+
+`Proposal.Policy cfg := State cfg → Option (Fin cfg.nrSpb)` is a function of the *whole* state, and `Admissible` is a
+proof obligation about its outputs. The kernel's surface is organised the other way round: the kernel computes the
+candidate set and the program chooses an element of it, so admissibility is a *type*, not a theorem about the
+program. `specs/MMSpecs/MMSpecs/HookPolicy.lean` (added 2026-11-04, `lake build` clean, axioms `propext`,
+`Classical.choice`, `Quot.sound` only) states that split in the bin model:
+
+* `candidates s : Finset (Fin n)` — the tainted regions with room while one exists, else the clean regions (the kernel's
+  §1.4 items 1–3; the reserve's "≥ r free blocks" is the `MovableSide` refinement of the clean side and
+  `Rules.reserve`'s `openFresh`);
+* `CandPolicy cfg := (s : State cfg) → Option {j // j ∈ candidates s}` — a program: an index into `cands[]` or
+  refusal, with no way to name a region outside the list (the kernel maps an out-of-range answer to the built-in's);
+* `CandPolicy.toPolicy` and **`candPolicy_admissible : ∀ f, Admissible f.toPolicy`** — every program is admissible,
+  hence `taint_bound_candPolicy` (the bound of `taint_bound_policy` for every program); `candidates_complete` is
+  `Sampled.Complete` at this level (every tainted region with room is in the list while one exists),
+  `candidates_sound` its converse, `clean_candidate_no_space` says a clean region is never offered while a tainted one
+  has room, `candPolicy_choice` is `admissible_choice` at the hook type (two programs may differ on every state: the
+  `differs` counter is unconstrained by the bound).
+
+What the program *sees* is more than `candidates s`: the whole per-region view (`nm`, `free_blocks`, `free_pages`,
+the index row) and the zone. In the model that view is `indexOracle s` of `ModelGaps.Sampled` — `Exact`, so the
+observation adds nothing admissibility needs — plus the taint counts, which `State.live` already is. For the view to
+*be* the `Complete` observation in the formal sense the model would have to be stated per request order (a free buddy
+of the *requested* order, which `Sampled.Obs` already is, but over `MState` with movable content), and the kernel's
+gate "no tainted region has a buddy at any order in `[lo, MAX]`" would be the request-relative `taintedHasSpace`.
+That is the refinement item 12 of `15` §8 names (slot = whole pageblock, `live` / `mov` as blocks), now with one more
+concrete obligation to discharge: `steer_choose_region()` builds exactly `candidates s` (resp. the `MovableSide`
+version with `mov j + r ≤ K`). The "fixed program = built-in call for call" result of §3 is an *empirical* refinement
+check of the two `CandPolicy`s — `Proposal.canonical` restricted to the list and the BPF program — not a proof about
+the program's bytecode; a proof would need a semantics for the program, which is out of scope here.
