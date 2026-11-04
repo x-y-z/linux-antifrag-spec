@@ -42,7 +42,7 @@ def kv(line):
     return {k: v for k, v in re.findall(r'(\w+)=(\{[^}]*\}|\S+)', line)}
 
 def arr(s):
-    return [int(x) for x in s.strip('{}').split(',') if x != '']
+    return [int(x, 0) for x in s.strip('{}').split(',') if x != '']
 
 def bucket(n):
     for lo, hi, name in POOL_BUCKETS:

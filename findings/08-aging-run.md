@@ -204,6 +204,66 @@ often. The claims are relabelled back by movable requests as fast as they are ma
 label counts at the end are within 10 blocks of the other arms), but it is extra
 relabelling traffic for no gain.
 
+#### Addendum 2026-11-04: the pack arm's doubled claims — cause and verdict
+
+Kernel `steer-wm` patches 1–13 (`linux-steer13`; patch 13 adds the trace event `mm_steer_claim`, one record per
+steered non-movable claim with the requester's own free pool in the zone at that instant — pages and highest free order —
+and the per-region index dump of `12` §6). Arms `steer13agecap` (`vm.steer_nonmovable` 1) and `steer13packagecap` (1 + 4,
+R3 best-fit refill, `vm.steer_pack_scan` 16), the production mix shortened to one hour (`AGE_T` 3600, sample 300 s), one
+batch (06:12–07:30, five to seven guests on the host, the two arms side by side), one run each; the churn did the same
+work within 1 % (compiles 58 234 / 58 416, page-cache passes 12 384 / 12 459, tree cycles 1 265 / 1 233, anon rounds 80 / 80).
+Tool: `python3 -I host/steer_claims.py results steer13agecap steer13packagecap` (claims by rule and pool state, movable
+claim-backs, per-block ping-pong; its ping-pong part also reads the old traces of this note and `12`).
+
+| churn (1 h) unless noted | `steer13agecap` | `steer13packagecap` | (`08` 3 h: `steeragecap` / `steerpackagecap`; `12`: `steer4agecap` / `steer4packagecap`) |
+|---|---|---|---|
+| non-movable claims | 214 | **319** (1.49×) | 382–398 / 784–842 (2.1×); 337–385 / 615–616 (1.6×) |
+| … made with the requester's pool at 0 pages / 1–63 / ≥ 4 096 pages but no buddy ≥ order 9 | 95 / 49 / 50 | **151 / 78** / 49 | — |
+| median pool at a claim (pages) | 1–2 | 1 | — |
+| movable claims of typed blocks (whole typed blocks handed back) | 243 | **378** (1.56×) | 506–510 / 1 004–1 069; 443–517 / 835–870 |
+| non-movable re-claims of a block the movable side had taken back | 33 | 56 | 83–84 / 239–271; 67–80 / 173–183 |
+| distinct blocks claimed non-movable in the run / claims; blocks claimed 2–3 / ≥ 4 times | 298 / 364; 42 / 6 | 336 / 464; 82 / 7 | 382–415 / 523–538; 561–593 / 925–991 |
+| forced fresh claims (all in the churn) | 5 | 7 | — ; 8–11 / 6–17 |
+| label-tainted regions after churn → end | 5 (1, 3, 5, 7, 8) → 5 | **4** (1, 3, 4, 8) → 4 | 7 / 7; 7, 5 / 5, 5 |
+| page_owner regions after churn → end; clean `ZONE_NORMAL` at the end | 4 → 4; 2 / 5 | 3 → 3; 3 / 5 | 6 / 6; 6, 4 / 4, 4 |
+| `U_po` at `p5-before`; THP probe p99 | 0.111; 130 µs | 0.112; 155 µs | 0.110 / 0.110; 0.110 / 0.109 |
+| THP faults fallen back / allocated; `compact_stall`; `allocstall_movable` | 799 / 1.88 M; 18 812; 1 935 | 913 / 1.89 M; 19 434; 2 680 | — |
+| kswapd / direct reclaim (pages); kcompactd / kswapd CPU s | 2.07 M / 0.20 M; 0.3 / 0.4 | 4.88 M / 0.67 M; 0.4 / 0.6 | kswapd 19.0, 17.2 M / 15.4, 21.4 M; 16.2, 19.6, 12.6 M / 16.9, 19.5 M |
+| steered-walk steps per pick | 37 | 29 | 80 / 57 (whole run, `12`) |
+
+**Cause.** The extra claims are claims made with an *empty* pool. The bucket that does not move between the arms is the
+≈ 50 claims per hour made while the requester's lists still held thousands of pages but no buddy of the order asked for
+(an order-≥ 3 slab or stack request against a pool of order-0–2 fragments — a claim no pool shape avoids under
+`ALLOC_NOFRAGMENT`); the 105 additional claims of the pack arm sit in the 0-page (+56) and 1–63-page (+29) buckets. Best-fit
+refill takes the requester's pages from the fullest typed block, so the other typed blocks of the pool are left alone and
+drain to empty as their objects die; a wholly empty typed block is a whole free order-9/10 buddy on the Unmovable or
+Reclaimable list, and the next movable high-order request that finds the Movable list short (the anon rounds with
+`MADV_HUGEPAGE`, the page-cache file) takes it and relabels it Movable: 378 such hand-backs against 243, 135 more, the same
+excess as the claims. The following non-movable burst then finds its pool empty and claims again — in 56 of the pack arm's
+churn claims a block the movable side had taken back earlier (33 without pack). So the doubling of §3.4 is relabelling
+traffic, and the mechanism is the one guessed there: the typed pool is drained block by block and handed back block by block.
+
+**Verdict: harmless, and still without gain on this guest.** (a) Placement: every extra claim went to a tainted region
+(rule 0 of the steered pick in 311 of 319; the 7 forced ones are the capacity events of `12` §3.2 — at each, every tainted
+region had zero whole free blocks and the zone one or two, `12` §6 — against 5 in the plain arm), and the pack arm ended
+the churn and the run at boot + 1 label-tainted regions (4 of 8) against 5 for the plain arm, 3 against 4 by page_owner,
+inside the run-to-run spread of `12` (5, 5 against 7, 5). (b) CPU: ≈ 240 extra `move_freepages_block` relabels per hour,
+microseconds each; the steered walk is *shorter* under pack (29 against 37 steps per pick) because the pool it drains lives
+in fewer blocks. (c) Requester cost in the same batch: THP fallbacks 799 against 913 of 1.9 M faults, compaction stalls
+18.8 k against 19.4 k, allocation stalls 1.9 k against 2.7 k — the same within this suite's noise. kswapd and direct reclaim
+read 2.4× and 3.3× higher under pack in this pair, but the three-hour same-batch pairs of this note and `12` put the pack
+arm's kswapd reclaim at 15.4 / 21.4 M against 19.0 / 17.2 M and 16.9 / 19.5 M against 16.2 / 19.6 / 12.6 M pages — inside
+the plain arm's own spread — so one pair cannot attribute it to the pack bit; it is the one figure a second one-hour pair
+should settle before R3 is called free. (d) What the traffic buys: the Movable side gets whole typed blocks back sooner,
+which is what R3 is for on a machine whose typed pool keeps partially used blocks; on this guest the pool is small and
+short-lived, the end-of-run block count (212 against 216 blocks with non-movable allocations after the churn, 453 against
+459 at the end) and `U_po` do not move, as §3.4 found. Nothing to avoid, nothing gained: the `pack` bit stays an option, off
+in the production form. Two notes: the fullness histogram `nm_fill` of patch 3 reads only 10 blocks of 581 typed on this tree
+(all wholly empty) and all zeros without the pack bit — it is not usable as evidence here and is a follow-up (TODO); and the
+pack arm's first forced claim came 2.3 s into the churn with regions 5–7 at zero free pages (the fresh lists are consumed
+from the top of the zone), the plain arm's first at +130 s — the first-seconds exhaustion of §3.2, now with the zone's
+state attached.
+
 ### 3.5 The pilot: when memory is full there is no placement to be had
 
 The first version of the churn (anon up to 70 % plus a 3/8-of-RAM file) kept the guest at

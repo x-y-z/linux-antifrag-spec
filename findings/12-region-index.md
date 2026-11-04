@@ -255,6 +255,55 @@ refill drains the typed pool's fuller blocks first, as in `08` §3.4), ends at t
   thing left); (2) the forced-claim dump above; (3) `09`'s residue question for the blocks the
   forced claims leave behind.
 
+## 6. Addendum 2026-11-04: the forced-claim dump — how empty "every tainted region empty" was
+
+**Patch 13** (`kernels/steer-wm/0013-*.patch`, on top of patch 12; build `linux-steer13`, whose `uname -r` still says
+`00012-g41d265e-dirty` because it was built from the working tree a minute before the commit — the tree is the committed
+one) adds two trace events in the `kmem` group, switched on from boot by the steer init so that the suite's existing reader
+of `mm_page_alloc_extfrag` records them without a script change: `mm_steer_claim` for every buddy the steered pick hands to
+a non-movable claim (region, rule 0 tainted / 1 fresh forced / 2 list head, fallback and minimum order, migratetypes, and
+the requester's own free pool in the zone: pages and highest free order) and `mm_steer_claim_forced` at rule 3 with, per
+region of the zone, the non-movable block count, the whole free claimable blocks (`steer_free_blocks`), the free pages and
+the free Movable buddies of order 9 and 10 — plus one ratelimited `steer: forced fresh claim` line in the log (dmesg kept
+1 + 1 + 3 + 1 of the 14 below, the ring buffer; the trace is the record). Both read the index under `zone->lock` on claims
+only (≈ 70 counter reads per claim). Reader: `python3 -I host/steer_claims.py results ARM..`. Four runs on this kernel,
+2026-11-04: the strict production form un-aged (`steer13caprsv32wmstrict/run1`: the capped storm 17 s after boot) and on
+the memory-full pilot (`steer13pilotcaprsv32wmstrict/run1`), and steering without the reserve on a one-hour production churn
+(`steer13agecap/run1`, `steer13packagecap/run1`; `08` §3.4 addendum). 14 forced fresh claims, every one with its dump:
+
+| run | forced claim (t, order → region opened) | tainted region(s): typed blocks / whole free blocks / free pages / Movable o9 + o10 | whole free blocks in the clean regions |
+|---|---|---|---|
+| strict, un-aged storm | +24.9 s into the storm, o10 → 7 | 8: **512 / 0** / 6 901 (2.6 % of the region) / 0 | 366, 495, 512, 512 |
+| strict, memory-full pilot | +1.2 s into the storm, o10 → 7 | 8: **420 / 0** / 36 535 (14 %) / 0 | 473, 479, 464, 426 |
+| `steer13agecap`, churn | +130 s, o9 → 5 | 8: 296 / 0 / 30 660 / 0 | 0, 1, 0, 0 (the zone's one whole free block, taken) |
+| | +217 s, o9 → 5 | 8: 299 / 0 / 13 569 / 0 | 1, 1, 0, 0 |
+| | +1 200 s, o9 → 7 | 8: 297 / 0 / 12 339 / 0; 5: 3 / 0 / 11 648 / 0 | 0, –, 0, 1 |
+| | +1 565 s, o10 → 7 | 8: 296 / 0 / 26 104 / 0; 5: 3 / 0 / 50 593 / 0 | 0, –, 0, 2 |
+| | +1 748 s, o9 → 6 | 8: 296 / 0 / 68 172 / 0; 5: 5 / 0 / 109 790 / 0; 7: 2 / 0 / 109 245 / 0 | 0, –, 2, – |
+| `steer13packagecap`, churn | +2.3 s, o10 → 4 | 8: 289 / 0 / 5 239 / 0 | 30, 0, 0, 0 (regions 5–7 at **0 free pages**: the fresh lists are consumed from the top of the zone) |
+| | +178 s, o9 → 5 | 8: 290 / 0 / 20 120 / 0; 4: 7 / 0 / 13 562 / 0 | –, 1, 0, 0 |
+| | +420 s, o9 → 5 | 8: 288 / 0 / 66 903 / 0; 4: 7 / 0 / 67 927 / 0 | –, 1, 0, 0 |
+| | +746 s, o9 → 5 | 8: 289 / 0 / 25 504 / 0; 4: 7 / 0 / 48 417 / 0 | –, 1, 0, 0 |
+| | +930 s, o9 → 7 | 8: 287 / 0 / 13 758 / 0; 4: 8 / 0 / 35 840 / 0 | –, 0, 0, 1 |
+| | +1 117 s, o9 → 6 | 8: 286 / 0 / 10 710 / 0; 4: 7 / 0 / 1 591 / 0 | –, 0, 1, 0 |
+| | +3 524 s, o9 → 5 | 8: 290 / 0 / 43 734 / 0; 4: 9 / 0 / 90 811 / 0 | –, 1, 0, 0 |
+
+**Answer.** Not one buddy short: at every one of the 14 forced claims every tainted region had **zero** whole free
+claimable blocks and zero free Movable buddies of order 9 or 10, while holding 5–110 k free pages (2–42 % of the region) in
+buddies below pageblock order. And at 11 of the 12 churn-time claims the *zone* had one or two whole free blocks in all —
+the claim took the last whole free pageblock(s) of `ZONE_NORMAL`, wherever they lay; the pick did not prefer a clean
+region, there was no other place with a whole block. The strict storms differ only in degree: the storm consumes the
+tainted region and its reserve (which non-movable requests may use) entirely — 512 of 512 blocks typed un-aged, 420 typed
+and no whole free block after the pilot churn — while the clean regions hold 366–512 whole free blocks each, so the +1
+of every strict run is ⌈peak/K⌉ with the storm's peak above the tainted region's remaining whole-block capacity, not an
+observation miss. This settles §4's second item in favour of §3.2 and §3.5: `Complete` holds (`walk_miss` 0 in all four
+runs, `index_check ok … bad_slots 0`), K is whole free blocks, the churn's fresh opens are capacity events at the moments
+the zone has no whole free block to spare, and the reserve of `11`/`14` — not a better pick — is what removes them
+(0 churn-time forced claims in every strict run of `14` §8). One detail the dump adds to `08` §3.2: the first forced claim
+of a fresh boot comes within 2–130 s because the fresh free lists are consumed from the top of the zone — the highest
+clean regions reach zero free pages before the tainted region 8 (at the bottom of the typed blocks' fragments) runs out of
+whole blocks, and then every region is "empty" in whole blocks at once. TODO item ticked.
+
 ## 5. Reproduce
 
 ```bash

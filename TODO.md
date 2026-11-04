@@ -39,12 +39,14 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   (`stressor terminated with unexpected signal 4`), taking the fork/pthread stressors down with it; the
   gcc loop still provides the churn. Drop `--exec` or replace it with a shell exec loop (phase A already
   avoids it).
-- [ ] **Suite: R3 pack arm makes 2× the claims during churn** (784–842 vs 382–398 in `08`; 615–616 vs 337–385 in `12`) with no end-of-run
+- [x] **Suite: R3 pack arm makes 2× the claims during churn** *(done 2026-11-04, findings/08 §3.4 addendum, one-hour same-batch pair on `steer13` with the per-claim pool trace: the extra claims are made with an empty requester pool — best-fit refill drains the other typed blocks to empty, movable high-order requests take them back (378 vs 243 hand-backs), the next burst claims again; harmless — same forced claims, boot + 1 regions, same requester cost in the batch, ≈ 240 extra block relabels per hour; the one open figure is kswapd reclaim 2.4× in this pair, inside the 3 h pairs' spread; `nm_fill` histogram reads only 10 blocks on this tree — follow-up)* (784–842 vs 382–398 in `08`; 615–616 vs 337–385 in `12`) with no end-of-run
   difference — check whether best-fit refill drains the typed pool's fuller blocks and empties it more
   often, or whether it is relabelling traffic worth avoiding.
-- [ ] **Forced-claim dump** (`findings/12` §4): a trace event or ratelimited printk in rule 3 of the steered claim with the
+- [x] **Forced-claim dump** (`findings/12` §4): *(done 2026-11-04, steer-wm patch 13 + `host/steer_claims.py`, findings/12 §6: at every one of 14 forced claims every tainted region had zero whole free blocks and zero order-9/10 buddies, 5–110 k free pages in fragments; at 11 of 12 churn-time ones the whole zone had 1–2 whole free blocks; the strict storms consume the tainted region entirely while clean regions hold 366–512 whole blocks)* a trace event or ratelimited printk in rule 3 of the steered claim with the
   per-region order-9/10 counts at each forced fresh claim, to show how empty "every tainted region empty" was — one buddy
   short or hundreds. The 15-min sampler cannot resolve it.
+
+- [ ] **`nm_fill` fullness histogram of patch 3 on the `steer-wm` tree** (2026-11-04): debugfs reads only 10 blocks of 581 typed in `steer13packagecap` and all zeros without the pack bit; either `block_free` is no longer maintained for every typed block or the histogram loop skips most of them — check before using it as evidence.
 
 ## From the 1 GiB probe (`findings/13` §8, 2026-10-31)
 
