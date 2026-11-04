@@ -232,3 +232,22 @@ seconds are 4–5 regions for the rest of the run, which is the measured 7 of 8.
   against the free lists is the soundness/completeness test of `indexOracle`; the
   movable-side reserve is being prototyped as `vm.steer_reserve` (patch 5, `steer5` arms)
   with the obligations listed in §3b.
+
+### §4 addendum, 2026-11-04 (`20-model-refinement.md`)
+
+* ~~A bound that charges the demand directly~~ — settled in `MovableDemand.lean`: it exists for any rule
+  (`taint_bound_total_demand`: tainted ≤ boot + ⌈(peak + M)/K⌉ + misses along traces whose live movable content
+  stays ≤ M) and is vacuous once M approaches the clean capacity; under `Rules.escape` with the exact index
+  β = 0 whenever M < (N − boot − ⌈peak/r⌉)·K (`escape_no_breach_below_threshold`, `taint_bound_escape_demand`,
+  `clean_full_movable_demand` at trace level); above that threshold two traces with the same (boot, peak, M) end
+  with 2 and 1 tainted regions (`movable_peak_not_determining`), so the breach count is the parameter, as expected.
+* ~~Block granularity and the pcp layer~~ — `BlockModel.lean` (`flurry_explodes`: R2 alone lets n short-lived pages
+  label n blocks at peak 1; `pack_bound`: block-level packing keeps labelled blocks ≤ ⌈peak/C⌉; `pack_region_bound`:
+  block packing alone bounds regions by blocks, the region rule is needed on top) and `PcpHazard.lean`
+  (`pcp_stale_can_pollute`: D.14 as a three-step counter-model, `stale_index`). Ownership with pcp-level merging is
+  not modelled.
+* The kernel-to-model mapping of §3b's obligations is now `Refinement.lean` (`ktrace_bound`, `ktrace_strict_exact`);
+  the kernel's `mov_breach` is *not* an upper proxy of β (`movBreach_not_proxy`): the strict kernel's β = 0 comes from
+  the refusal, and the counter the escape kernel should keep is the number of movable landings that leave a tainted
+  region below r (`viol`). Trace-level hygiene is `LinuxReach.reachable_wf_hygiene`.
+

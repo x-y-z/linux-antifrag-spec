@@ -104,10 +104,10 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   `results/<arm>/run<N>/host.txt`; a matched alone-vs-concurrent pair of the strict production arm.
 - [ ] **Churn-time THP latency** (A14): the end-of-run probe cannot support "no requester-visible cost" during the churn; sample
   `thp_probe.py` (or fault latency from the sampler) every `AGE_SAMPLE` in one strict + one control run of the same batch.
-- [ ] **Formal refinement kernel → model** (B2, B3, B5, B6): state the mapping of 15 §3 (slot = whole pageblock, `live` / `mov` as
+- [x] **Formal refinement kernel → model** (B2, B3, B5, B6) *(done 2026-11-04, `Refinement.lean`, `findings/20` §1: `ktrace_bound`, `ktrace_strict_exact`; `mov_breach` is not an upper proxy of β — `movBreach_not_proxy`; 15 §3 corrected by addendum)*: state the mapping of 15 §3 (slot = whole pageblock, `live` / `mov` as
   blocks, fragments, relabelling, the start state's content in `peak`, `claim_fresh` vs fresh claims under a lifetime gate other than
   `freeNever`) and prove that the kernel's events simulate `GStep`; or restate the kernel claims as the counter conditions they are.
-- [ ] **Lean, trace-level hygiene** (B9): a pcp consistency invariant (entries are allocated, aligned, disjoint ranges) and `WF`
+- [x] **Lean, trace-level hygiene** (B9) *(done 2026-11-04, `LinuxReach.lean`, `findings/20` §2: `PcpOK`, `step_wf_pcp`, `reachable_wf_hygiene`; `NotOnPcp` guard added to three constructors)*: a pcp consistency invariant (entries are allocated, aligned, disjoint ranges) and `WF`
   preservation, so that `hygiene_invariant` lifts from one step to reachable states.
 - [x] **Intermediate builds** (C13): patches 1–3 compute `(steer_scan + 1) / 2` (overflows at `INT_MAX`) and `1L << 40` (32-bit `long`);
   harmless in the measured configuration, to fix if those builds are reused outside it. *(checked 2026-11-04: neither expression exists in the
@@ -116,13 +116,13 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 
 ## Model and design (`findings/10` §4, `04` §8, `15` §8)
 
-- [ ] **Block granularity and the pcp layer** in the bin model (04 §8 items 2–3): the reviewers' scenario of 04 §7 as a theorem, and
+- [x] **Block granularity and the pcp layer** in the bin model (04 §8 items 2–3) *(done 2026-11-04, `BlockModel.lean` + `PcpHazard.lean`, `findings/20` §3: `flurry_explodes`, `pack_bound`, `pack_region_bound`; D.14 as `pcp_stale_can_pollute`; ownership with pcp-level merging still not modelled)*: the reviewers' scenario of 04 §7 as a theorem, and
   pcp ownership together with partly-used block conversion. `11` §5.2 measured the block-granularity gap (K is whole free
   pageblocks under `ALLOC_NOFRAGMENT`); it is not in Lean.
 - [x] **The eBPF hook surface** (built 2026-11-04, `steer-bpf` patch 13, `findings/21`: `struct steer_policy_ops`, four callbacks over kernel-built candidate lists, completeness / reserve / R4 enforced in the kernel, built-in = the fixed rules; the fixed-policy program reproduces the built-in call for call, the alt program differs with the counters unchanged; verification batches and cost in 21 §3–§4) (04 §4) was not built; the prototype's policy was fixed C. The hook would receive the per-region index
   (`zone->steer_free`), taint counts (`steer_nm`), whole-free-block counts and r; its candidate list must be `Complete` (10 §2) and
   the kernel around it must enforce 10 §3b (i)–(iii). `15` §8 item 8.
-- [ ] **A bound that charges movable demand directly** instead of the breach count (10 §4): not written; the breach count is the honest
+- [x] **A bound that charges movable demand directly** instead of the breach count (10 §4) *(done 2026-11-04, `MovableDemand.lean`, `findings/20` §4: `taint_bound_total_demand` (true, vacuous at full memory), `taint_bound_escape_demand` (β = 0 below the threshold), `movable_peak_not_determining` (above it the breach count is the parameter, as expected))*: was not written; the breach count is the honest
   parameter since the same movable peak breaches 0 or many regions depending on when frees happen.
 - [ ] **Quantify `peak` under DCPerf-like workloads** (04 §8 item 4) to turn the bound into an expected number of 1 GB ranges per
   machine size. Untouched.

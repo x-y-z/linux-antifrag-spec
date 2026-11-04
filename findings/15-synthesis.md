@@ -76,6 +76,30 @@ what the instantiation assumes is: slot = whole pageblock, `live` = blocks a non
 evacuation worker can never break the bound; its liveness role is not proved and the worker was
 never built.
 
+> **Addendum, 2026-11-04 (`20-model-refinement.md`).** Four rows join the chain, and one statement in the
+> `Combined` row above is withdrawn. *(a) Refinement* (`Refinement.lean`): `ktrace_bound` — over a kernel-level state
+> with slot = whole pageblock and the events the counters name, tainted ≤ boot + ⌈peak/r⌉ + 2·(claim_fresh −
+> claim_fresh_forced) + fresh_reserve_miss + viol, where `viol` counts movable landings that leave a tainted region
+> below r (rule (i) as an event; not a kernel counter); `ktrace_strict_exact` — under the strict rules (patches 9 + 12)
+> with claim_fresh = claim_fresh_forced, tainted ≤ boot + ⌈peak/r⌉, with no counter reading assumed: this is the
+> instantiation the paragraph above describes "per run, by counters", now by enforcement. **Withdrawn:** "`mov_breach`
+> … is an upper proxy for β". It is not: the model's breach (mov crossing K − r) is never a kernel crossing (free blocks
+> falling through r by a movable take), and `movBreach_not_proxy` is an escape trace with `mov_breach =
+> fresh_reserve_miss = walk_miss = 0` one region above boot + ⌈peak/r⌉. `mov_breach ≤ viol` is what holds
+> (`ktrace_movBreach_le_viol`). The strict runs' β = 0 stands, by the refusal. Also: B5 (`ktrace_start_le_peak`: the
+> start state's content is inside `peak`) and B6 (boot + claim_fresh − relabels ≤ tainted ≤ boot + claim_fresh,
+> `relabel_breaks_equality`). *(b) Trace level* (`LinuxReach.lean`): `reachable_wf_hygiene` — `WF`, the pcp invariant
+> `PcpOK` and `Hygiene` hold in every state reachable from a state that has them, so `nofragment_alloc_label` and
+> `hygiene_invariant` no longer rest on an assumed well-formed state (one guard added to the model: a freed range is on
+> no pcp list). *(c) Block level* (`BlockModel.lean`, `PcpHazard.lean`): `flurry_explodes` is the review thread's
+> objection as a theorem (R2 alone: n short-lived pages label n blocks at peak 1), `pack_bound` the rule that
+> prevents it (block-level packing: labelled blocks ≤ ⌈peak/C⌉), `pack_region_bound` why the region rule is still
+> needed; `pcp_stale_can_pollute` is D.14 as a counter-model (a HIGHATOMIC reserve/unreserve relabels a block under a
+> pcp-held page; the stale list index then pollutes under `ALLOC_NOFRAGMENT`). *(d) Movable demand*
+> (`MovableDemand.lean`): `taint_bound_total_demand` (tainted ≤ boot + ⌈(peak + M)/K⌉ + misses for any rule, vacuous at
+> full memory), `taint_bound_escape_demand` (β = 0 while M < (N − boot − ⌈peak/r⌉)·K), `movable_peak_not_determining`
+> (above it, the same (boot, peak, M) gives 2 or 1 regions): the breach count stays the honest parameter.
+
 ## 4. The prototype series
 
 Branches of `repos/linux` on v7.3, exported as patches under `experiments/quick-suite/kernels/`;
