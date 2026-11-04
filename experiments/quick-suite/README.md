@@ -22,6 +22,7 @@ onto a v7.3 worktree.
 | `steer-wm/sweep` | 1 (on `steer-wm` 1–10, worktree `/raid/ziy/src/linux-steer10s`, branch `steer-wm-sweep`) | `steer10s` | patch 10's two constants as sysctls with patch 10's values as defaults: `vm.steer_wm_trigger` (pageblocks of free fragments a region needs before kcompactd works on it; 1) and `vm.steer_wm_defer_ms` (defer of a region after a pass that gained no block; 2000); header line gains `wm_trigger N wm_defer_ms N` | 18 |
 | `probe-debug` | 1 (on `steer-r5`) | `probe` | `lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()` — the 1 GiB probe fix | 13 |
 | `gigablock-2026-10-03` | 1–36 | `giga` | Rik van Riel's GigaBlocks prototype (branch `riel/gigablock-2026-10-03`, head 3848a6e73a44, 36 patches on v7.3-rc1) cherry-picked onto v7.3 without conflicts; on by default, `gigablocks=off` is the boot-time kill switch, no sysctl; observability in `/proc/vmstat` `gigablock_*`, `/proc/zoneinfo` `free_nonmovable`, debugfs `extfrag/gigablocks` and `extfrag/gigablock_contig` (see the series README) | 16 |
+| `gigablock-index` | 1–5 | `gigaidx` | on the `giga` tree (Rik's 36 patches on v7.3): patch 1 = exact per-gigablock, per-type, per-order free-buddy index (`zone->gigablock_free`, maintained at the sites of `steer-oct2026` patch 4, `/sys/kernel/debug/extfrag/gigablock_index`); patch 2 = the lookup replaces the budgeted scan in his claim path (`vm.gigablock_index`, default 1; counters `gigablock_claim_index_hit/_empty/_walk_miss/_stale`, `gigablock_index_walk_steps`); patch 3 = `vm.gigablock_claim_ahead` (his seeding, token `noseed` = 0); patch 4 = `vm.gigablock_movable_strict` (strict refusal of movable fallback onto the non-movable lists, arm stem `gigastrict`, counter `gigablock_movable_refused`); patch 5 = `vm.gigablock_release_gate` (`nonmovable_release_excess()` from the kcompactd poll, token `relgate`, counter `gigablock_release_gate`) | 17 |
 
 ## Arm names and tokens
 
@@ -50,6 +51,8 @@ from the arm name (`run-arm*.sh` strips them to find the kernel). Masks of `vm.s
 Production form of R5 (`findings/14` §5.1): `…rsv32wmstrict` on the `steer10` kernel = `vm.steer_nonmovable` 65545 (masks 1 + 8 + 65536; "bits 1 + 8 + 16" before 2026-11-03 mixed positions and masks), reserve 32, watermark 32.
 The GigaBlocks arms are `gigaagecap` and `gigapilotcap` (findings/16): the same mixes as `steer10agecaprsv32wmstrict` / `steer10pilotcaprsv32wmstrict` with no sysctl tokens, since Rik's design has none; run them with `host/run-arm-giga.sh` (guest suite `suite_giga.sh`).
 
+The index arms (findings/17) are `gigaidxagecap` / `gigaidxpilotcap` with the optional tokens `noseed` / `relgate`, and `gigastrictagecap` / `gigastrictpilotcap`, all on the `gigaidx` kernel; run them with `host/run-arm-gigaidx.sh` (guest suite `suite_gigaidx.sh`, which sets the four sysctls from the tokens and adds the `## giga index` dump to every snapshot). `host/gigaidx_batch.sh` runs one four-guest batch after waiting for host room (running + 4 ≤ 8 small-guest equivalents), `host/gigaidx_driver.sh` queues the four batches, `host/gigaidx_index_check.sh` is the back-to-back index-versus-`/proc/pagetypeinfo` test (`results/gigaidx-index-check/`).
+
 ## Scripts
 
 Host side (`host/`), run from `experiments/quick-suite` with the `kvm` group (`sg kvm -c '…'`):
@@ -61,6 +64,7 @@ run-arm5.sh ARM REP [SCALE]     # as run-arm.sh but the guest runs $SUITE (defau
 run-arm-wm.sh ARM REP [SCALE]   # as run-arm5.sh for suite_wm.sh; strips wm<N>/strict too (steer10agecaprsv32wmstrict -> linux-steer10);
                                 #   writes host-start.txt / host-end.txt (host/host_record.sh: host load, memory, THP settings, the QEMU process's RSS and AnonHugePages, the other guests)
 run-arm-giga.sh ARM REP [SCALE] # run-arm-wm.sh with guest/suite_giga.sh (gigablock capture + three-pass probe on every kernel); giga_batch.sh = the findings/16 batch (6 guests)
+run-arm-gigaidx.sh ARM REP [SCALE] # run-arm-giga.sh with guest/suite_gigaidx.sh; strips idx/strict/noseed/relgate too (gigaidxagecapnoseed -> linux-gigaidx); gigaidx_batch.sh BATCH = one four-guest batch of findings/17 (waits for host room), gigaidx_driver.sh queues them, gigaidx_index_check.sh = the back-to-back index check (17 §3.1), gigaidx_index_pairs.py its summary
 run-arm-bpf.sh ARM REP [SCALE]  # run-arm-wm.sh with guest/suite_bpf.sh; strips fixed/alt too (steerbpfagecaprsv32wmstrictfixed -> linux-steerbpf); bpf_batch.sh = the findings/21 batches, two guests at a time
 wm18_batch.sh BATCH ARM:REP:PORT:MAXT[:KERNEL[:SUITE]]..  # one host batch of findings/18: waits for room (other guests + batch <= 8), launches within a minute via run-arm-wm.sh
                                 #   (SUITE= picks the guest script, KERNEL= the build stem), steps a taken PORT by 100, logs results/logs/wm18-<batch>.log
@@ -81,6 +85,7 @@ wm18_extra.py results ARM.. [--sweep|--lat|--host]       # findings/18 tables: s
 wm18_tables.sh                  # regenerates findings/18-watermark-sweep-tables.md
 probe1g_table.py results [ARM_REGEX] [--tags ..] [--md]  # the corrected capability table: old probe, clean regions (page_owner), clean ZONE_NORMAL, content-free, three-pass probe with stop classes (13)
 giga_table.py results ARM.. [--main|--counters|--cost|--probe|--regions|--series]   # GigaBlocks comparison tables: his counters next to ours, breach proxy, probes (16); giga_tables.sh regenerates findings/16-gigablock-comparison-tables.md
+                                #   --index adds the index, strict-refusal and release-gate counters (17); gigaidx_tables.sh regenerates findings/17-gigablock-index-tables.md
 bpf_table.py results ARM.. [--hook|--series]          # eBPF hook tables: policy, containment counters, index check, churn work; per-callback hook calls, program calls, refusals, differs-from-built-in, latency percentiles from the kernel histogram (21)
 leak_analyze.py RESULTS/arm/runX > report.md             # for a run made with SUITE_ENV=LEAK=1: which non-movable pages sit in Movable-labelled blocks, migrated vs allocated in place
 residue_run.sh NAME PORT        # boot a guest for the residue study (optional second disk DISK2=), residue_steps.sh NAME PORT MODE = the removal steps over ssh (09)
@@ -99,6 +104,8 @@ suite_wm.sh                     # suite_pilot.sh + tokens wm[<N>] / strict (bit 
 suite_wm18.sh                   # suite_wm.sh + tokens lat / pc<N> / trig<N> / defer<N> (18); suite_wm.sh itself untouched
 suite_giga.sh                   # suite_wm.sh + Rik's gigablock_* vmstat counters, zoneinfo free_nonmovable, debugfs extfrag/gigablocks in every snapshot (snap/<tag>.giga.txt) and sample,
                                 #   extfrag/gigablock_contig gzipped per snapshot, probe_1g.sh at p0-boot / p5-before / p5-after-compact (16)
+suite_gigaidx.sh                # suite_giga.sh + tokens idx / noseed / relgate / strict -> vm.gigablock_{index,claim_ahead,release_gate,movable_strict}, the index dump in every snapshot (17);
+                                #   gigaidx_index_check.sh = guest side of the back-to-back index check
 suite_bpf.sh                    # suite_wm.sh + tokens fixed / alt (attach a steer_policy_ops program with bpf/build/steer_load), vm.steer_hook_timing, the program's own counters in every cost file and sample (21)
 snap.sh, probe.sh               # one snapshot / one THP + hugetlb probe (probe.sh unchanged so that the old column stays comparable)
 probe_1g.sh OUT TAG [N]         # the 1 GiB hugetlb probe with kprobes on the alloc_contig path, three passes (as is / after lru_add_drain_all / after a root-fs journal flush),
