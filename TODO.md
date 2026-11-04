@@ -48,7 +48,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 
 ## From the 1 GiB probe (`findings/13` §8, 2026-10-31)
 
-- [ ] **Full suite run on the `probe-debug` kernel** (`lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()`): confirm that
+- [x] **Full suite run on the `probe-debug` kernel** *(done 2026-11-04, `results/probeagecaprsv32strict/run1`, findings/13 §10: as is = after drain at both end-of-run tags, 1 / 3 each, same stopping class attempt by attempt — live page-cache pages of the background deletion, no stale anon page any more; after the journal flush class B on regions 4–6; end state identical to the steer9 strict runs, 5 / 8 clean, 3 / 5 Normal)* (`lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()`): confirm that
   the as-is pass of `probe_1g.sh` equals the drain pass at the end of a real run (checked so far on the debug guest after short
   loads, seven probes, and in one full pilot run, `probefixpilotcaprsv32strict/run1`, where live readers refilled the batches).
 - [x] **`host/summarize.py` headline column.** *(done 2026-11-04: the probe table's first columns are now clean 1G regions by page_owner (of all, and of the five `ZONE_NORMAL`), computed as `probe1g_table.py` does, with the hugetlb 1G got/asked kept after them as the old content-view metric; the per-run table carries clean p5-before / p5-after; the `summarize.py` sections of `06`, `08` and `12`'s table files were regenerated after checking that every existing number was unchanged — the only difference was the added columns; `steer-3g` in `06` left as it was, a sort tie between two zero rows.)* It still reports the old hugetlb "got / asked" (the kpageflags content view, `13` §5.1);

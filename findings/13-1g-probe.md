@@ -360,3 +360,37 @@ make -C /raid/ziy/src/linux-probe O=/raid/ziy/build/linux-probe ARCH=arm64 -j64 
 sg kvm -c 'KERNEL=/raid/ziy/build/linux-steer9/arch/arm64/boot/Image SUITE=suite_pilot.sh PORT=2292 ./host/run-arm5.sh steer9pilotcaprsv32strict 4'
 python3 -I host/probe1g_table.py results 'steer9' --md
 ```
+
+## 10. Addendum 2026-11-04: a full aged run on the `probe-debug` kernel — the as-is pass equals the drain pass
+
+Run `results/probeagecaprsv32strict/run1`: the protocol of §6.5 exactly (`suite_pilot.sh`, tokens `age cap rsv32 strict`;
+`env.txt`: `vm.steer_nonmovable 9`, `vm.steer_reserve 32`, `vm.steer_reserve_wm 1`, `vm.steer_reserve_strict 1`), kernel
+`probe-debug` (`steer-r5` patches 1–9 plus `kernels/probe-debug/0001-*.patch`, `7.3.0-kdev-00010-g59354f28fbf8`), one of
+eight guests on the host, 02:50–06:08. End state as in §6.5 and `11` §5: `nm_blocks 0 0 0 124 475` for regions 4–8,
+`claim_fresh 1` (`fresh_reserve_ok 1`, `fresh_reserve_miss 0`), `mov_breach 0`, clean regions **5 / 8** (1, 2, 4, 5, 6),
+clean `ZONE_NORMAL` **3 / 5**, old probe 1 / 3 at both end-of-run tags (`python3 -I host/probe1g_table.py results probeage --md`).
+
+| tag | as is | after drain | after flush | regions 4, 5, 6 stop on |
+|---|---|---|---|---|
+| `p0-boot` | 3 / 3 | 3 / 3 | 3 / 3 | region 4: `test_pages_isolated` on the mount's bdev buffer page (B), as in every boot probe |
+| `p5-before` | **1 / 3** | **1 / 3** | 1 / 3 | every attempt of every pass: `pfn_range_valid_contig` on a **file page, refcount 2, no `PG_lru`**, page_owner mask `0x152c4a` (`GFP_NOFS\|__GFP_MOVABLE\|__GFP_NORETRY\|…`, order 0: page-cache readahead), a different pfn at every scan, `kpageflags` empty a second later (a free buddy by then) |
+| `p5-after-compact` | **1 / 3** | **1 / 3** | 1 / 3 | as is / after drain: the same live file pages (one attempt per region reached the isolation step and was stopped there by the same class); after flush: all three candidates pass the scan, isolate and migrate, then fail `test_pages_isolated` on one ext4 bdev buffer page each (B, `0x148c48`; pfns `0x11cb60`, `0x15bbb1`, `0x1a7879`) |
+
+**Answer to the open item.** Yes: with `lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()` the as-is pass
+equals the drain pass at the end of a real run — the same count at both tags and the same stopping class, attempt by attempt
+(twelve candidate attempts over regions 4–6 at the two tags, none differing between the two passes). What the fix removes is
+visible by its absence: the *stale* half of class A (§4.1) — an anon page of an exited process held in an idle CPU's batch,
+the first obstacle of every `ZONE_NORMAL` candidate in §6.2 and §6.5 on the unfixed kernel — does not appear once. What
+remains is the *live* half (§6.3): the suite's background `rm -rf` of the phase-4 files and the probe's own interpreter
+allocate page cache during the scan, every new folio enters the allocating CPU's `lru_add` batch for up to 31 folios, and the
+free regions are where new folios come from. No drain inside the allocator can remove a page that is allocated after the
+drain, and the userspace drain of pass 2 cannot either, which is why the two passes agree. The journal flush of pass 3 then
+exposes class B exactly as in §6.5; in this run the deletion was still writing metadata at both tags, so the flush pass got
+no second page (§6.5's unfixed run got 2 / 3 and 3 / 3 after the flush because its deletion had finished by the second
+probe — a matter of when the probe fires, not of the kernel).
+
+So the one-line fix is confirmed as a correctness improvement for the allocator (it no longer refuses a range for a page
+that its own next step would have freed) and as making pass 2 of `probe_1g.sh` redundant; it does not change the headline,
+which stays the clean-region count (§5.2): a clean region yields a gigantic page when the guest is quiet, and the end of a
+suite run is not quiet. `summarize.py` now leads with that count (its hugetlb 1G column is the old content-view metric,
+kept as the secondary number; README). TODO item ticked.
