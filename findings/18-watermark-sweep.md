@@ -95,3 +95,72 @@ Reading for the defaults: nothing in this batch argues for moving `vm.steer_wm_b
 would save a sixth of kcompactd's CPU (≈ 0.3 % of one CPU over the churn) for a fallback count at the top of the control's
 range; 64 would buy fallbacks and stalls that are already at the 0.05 % level for a sixth more daemon CPU. The pilot mix
 (§5), where the zone lives below the watermark, is the test that could separate them.
+
+## 5. Batch P1 — the same sweep on the pilot mix (memory-full)
+
+Runs: `steer10pilotcaprsv32wm8strict/run1`, `…wm16strict/run1`, `…wm64strict/run1`, `steer10pilotcaprsv32wmstrict/run5`.
+Launched 2026-11-04 09:56–09:58 with 5–8 other guests on the host (the busiest batch of the set; 5–8 at the end); churn work
+15.4–16.2 k compiles (the control did 5 % less than wm 8). Full rows: tables file, "Batch P1".
+
+| point | fresh claims churn → end | regions tainted / clean of 8, end | breaches | strict refusals (M) | THP fallback / attempts churn | pgsteal direct churn (M) | allocstall run | kswapd CPU s churn | kcompactd CPU s churn | kcompactd wakes | wm passes ; no-progress | blocks tainted / cleaned |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wm 8  | 0 → 1 (forced) | 3 / 5 | 0 | 182 | 14.0 k / 608 k (2.30 %) | 65.3 | 346 k | 64.1 | **32.9** | 11140 | 3000 ; 44 % | 6169 / 7355 |
+| wm 16 | 0 → 1 (forced) | 3 / 5 | 0 | 140 | 13.7 k / 595 k (2.30 %) | 56.0 | 266 k | 64.6 | **38.5** | 7907 | 3497 ; 50 % | 4419 / 8203 |
+| wm 32 (control) | 0 → 1 (forced) | 3 / 5 | 0 | 155 | 13.6 k / 591 k (2.30 %) | 57.8 | 286 k | 67.1 | **37.3** | 9764 | 3197 ; 53 % | 4307 / 7476 |
+| wm 64 | 0 → 1 (forced) | 3 / 5 | 0 | 173 | 14.3 k / 596 k (2.40 %) | 65.6 | 360 k | 60.9 | **44.4** | 9580 | 3577 ; 50 % | 4835 / 10519 |
+
+* **Containment again does not depend on the watermark**: no fresh claim over the churn, the boot taints and five clean
+  regions at the end, no breach, at every point — on the mix that keeps the zone below the watermark for most of the churn.
+* **The requester side is flat.** THP fallback is 2.3–2.4 % of attempts at every point; the five strict `wm 32` pilot runs
+  to date span 1.86–2.60 %, so the sweep's whole spread is inside one arm's run-to-run spread. Direct reclaim (56–66 M
+  pages) and allocation stalls (266–360 k) have no order in the watermark (wm 16 lowest, wm 64 highest) and are likewise
+  inside the control arm's five-run range (51–68 M, 241–365 k). The memory-full mix is reclaim-bound: whatever the
+  watermark frees, the anon side takes.
+* **The daemon side is kswapd's, and the watermark does not move it.** kswapd 61–67 s at every point (the node is
+  "unbalanced" by the watermark for 201–378 k of its checks, but its work is the reclaim the mix demands anyway).
+  kcompactd is a third to a half of that and again monotonic in the setting at the ends: 32.9 s at wm 8 (−12 % against 32),
+  44.4 s at wm 64 (+19 %); 16 and 32 are the same within the batch (38.5 vs 37.3 s).
+* **wm 8 is the one point that behaves differently, not better.** Its kcompactd wakes are the most (11.1 k against 7.9–9.8 k):
+  with only 8 blocks to keep, the zone crosses the low mark on nearly every reclaim round, and the daemon's passes taint as
+  many blocks as they clean (6169 against 7355 — the inventory barely gains from them, where the other points clean 1.9–2.2
+  blocks per block tainted). Its direct-compaction stalls are also the most of the batch (175 k against 158–169 k).
+
+Reading for the defaults: as on the production mix, nothing argues for a change. 32 and 16 are indistinguishable here; 8
+trades a sixth of kcompactd's time for the most wakes and the worst clean-to-taint ratio; 64 costs a fifth more daemon CPU
+and buys nothing the requesters can see.
+
+## 6. Third runs
+
+### 6.1 Batch B — production mix: soft watermark, patch-9 strict, control
+
+Runs: `steer10agecaprsv32wm/run3`, `steer9agecaprsv32strict/run3`, `steer4agecap/run4`. Launched 2026-11-04 07:25–07:26
+with 6–8 other guests on the host (6–8 at the end); churn work 154–157 k compiles, within 2 %. Full rows: tables file, "Batch B".
+The containment columns of the earlier runs (`14`) are quoted for the third-run question; the cost columns are this batch's.
+
+| run | fresh claims churn → end | regions tainted / clean of 8, end | breaches ; soft fallbacks | THP fallback / attempts churn | pgsteal direct churn (M) | allocstall run | compact_stall / success run (k) | kswapd / kcompactd CPU s churn |
+|---|---|---|---|---|---|---|---|---|
+| soft watermark run1 / run2 (`14`) | 5 → 5 ; 10 → 11 | 3 / 5 ; 3 / 5 | 18053 ; 8362 | 0.03 % ; 0.03 % | | | | |
+| **soft watermark run3** | 10 → 11 | 3 / 5 | 9530 ; 362 k | 1.4 k / 5519 k (0.03 %) | 0.4 | 2199 | 17.8 / 15.6 | 0.3 / 183.4 |
+| patch-9 strict run1 / run2 (`14`) | 0 → 1 ; 0 → 1 | 3 / 5 ; 3 / 5 | 0 ; 0 | 12.1 % ; 13.0 % | | | | |
+| **patch-9 strict run3** | 0 → 1 (forced) | 3 / 5 | 0 ; — | 657.8 k / 4711 k (13.96 %) | 182.3 | 1040703 | 2685.1 / 1.5 | 0.0 / 0.1 |
+| control run1 / run2 / run3 | 11 ; 8 ; 11 | 6 / 2 ; 4 / 4 ; 4 / 4 | — | 0.06 % ; 0.05 % ; 0.05 % | | | | |
+| **control run4** | 20 → 20 | 3 / 5 | — | 2.5 k / 5452 k (0.05 %) | 1.7 | 7775 | 59.2 / 43.7 | 2.3 / 1.4 |
+
+The third runs repeat the first two in every column that matters:
+
+* **The soft watermark does not hold the bound**: 10 fresh claims over the churn and 9.5 k breaches of the reserve, as in
+  run2 (10 claims, 8.4 k breaches); the clean count at the end (5 of 8) is the same as the strict form's, but reached through
+  the breaches the strict form refuses. Its cost side is the strict form's: kcompactd 183 s over the churn, THP fallback
+  0.03 % — the lowest of the batch, as its 362 k soft fallbacks are the THP supply the strict form refuses.
+* **Patch-9 strict (no watermark) holds the bound and makes the requesters pay**: 14 % of THP attempts fall back (12–13 % in
+  runs 1–2), 182 M pages of direct reclaim, 1.04 M allocation stalls, 2.7 M direct-compaction stalls of which 1.5 k succeed;
+  kcompactd does not run (0.1 s). The watermark (patch 10) is what turns that into 0.05 % and 4–6 k stalls (`14` §5, §3 here).
+* **The control** opened 20 fresh regions this time (8–11 before) but ended with the same five content-free regions by
+  page_owner as the steered arms — its taint is transient (claimed, filled, emptied), which is the picture of `08`/`12`:
+  without steering the count of regions touched by non-movable content over 3 h is 2–3× the steered arms', and which of them
+  are clean at the end is luck. Its daemons cost 3.7 s; its requesters 7.8 k stalls and 0.05 % fallbacks — the same
+  requester side as the strict watermark at 1/50 of the daemon CPU, for no containment.
+
+With three runs each, the production-mix picture of `14` stands: strict watermark = containment at ≈ 190 s of kcompactd per
+3 h and no requester-visible cost; soft watermark = the same cost without the containment; patch-9 strict = the containment
+with a 13 % THP fallback rate; control = neither cost nor containment.
