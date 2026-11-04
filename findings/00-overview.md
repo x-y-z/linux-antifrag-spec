@@ -262,6 +262,21 @@ pay the breach term (`11` §3.2, `14` §4); tainted ≤ boot + fresh claims hold
 are `mov_breach` plus `fresh_reserve_miss` (rules (i) and (ii)); zero of both is what makes a strict run a
 `Rules.reserve` trace.
 
+### Extension, 2026-11-04 (`25-hierarchical-contract.md`): the contract at L nested levels — design and proof only, not part of the production form
+
+The one-level contract instantiated once per level of a nest (pages ⊂ 64 KiB ⊂ 2 MiB ⊂ 512 MiB, …), with the levels tied
+together only by the fact that one page change moves one child in one bin of each level's view. Nothing here was built or
+measured; the rows are kept apart from the table above so that the measured chain stays the measured chain.
+
+| module | theorems (bold = the ones `25` cites as results) |
+|---|---|
+| `Hierarchy` (`25`, added 2026-11-04) | `Tree`, `HState`, `view` (the one-level `MState` at level `j`: bins = level-`(j+1)` units, slots = their children), `view_total`, `view_nrTainted`, `live_add_mov_le`, `live_add_mov_lt`; the shape lemmas `live_next_*`, `mov_next_*`, `card_filter_swap`; `HStep` (one page change with the one-level side conditions at every level it is visible at), `ginv_allocNM`, `ginv_allocMov`, `ginv_freeMov`, `ginv_freeNM`, **`hstep_hinv`** (`Combined.GInv` at every level is inductive for the hierarchical step), `htrace_hinv`, `start_hinv`; **`taint_bound_level`** (tainted_{j+1} ≤ boot_{j+1} + ⌈peak tainted_j / r_j⌉ + misses_j + breaches_j at every level), **`peak_chain`** (the peaks nest), **`taint_bound_chain`**, `ceil_ceil`, `ceil_add_le`, **`taint_bound_product`** (no errors, no lower boot taint: tainted_L ≤ boot_L + ⌈peak pages / (r_0 ⋯ r_{L−1})⌉), **`taint_bound_closed`** (every lower-level unit of boot taint, miss or breach costs at most one unit at the top); `strict`, `reserve_mov_of_whollyFree_parent` (the level-`k` movable allocation is checked only above `k`), **`hstep_strict_breaches`**, `hstep_exact_misses`, **`taint_bound_strict_exact`**, **`taint_bound_strict_product`**; **`hstep_level0`** (at level 0 every `HStep` is one `GStep` with the same tags: `taint_bound_general` is the L = 1 instance); `PathOK`, `HAdmissible`, **`pathOK_step`** / `hadmissible_step` (every admissible choice is a step of the contract), `CandPathPolicy`, **`candPath_admissible`**, `hadmissible_choice`, `refuse_hadmissible`, `mcandidates`, `adm_index_iff`, **`pathOK_iff_candidates`** (the hook's candidate list is a list of paths, one per level); **`Two.miss_needed`**, **`Two.breach_needed`** (two-level counter-models, `decide`-checked: the level-2 miss term and breach term are each needed and tight) |
+
+`lake build` clean on 2026-11-04 with `Hierarchy` added; `#print axioms` of every theorem above: `propext`, `Classical.choice`,
+`Quot.sound` only. What the kernel would have to enforce per level ((i)–(v) of `25` §2) and the three design points where the
+composition is weak (`25` §6: the product of the reserves, the relabel as a movable landing, the pcp layer at the smallest
+level) are design statements, not results.
+
 ## Points of contact with the live review threads
 
 * The October 2026 objections (Weiner, Dev Jain) to "convert any movable block"

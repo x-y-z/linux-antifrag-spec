@@ -341,6 +341,18 @@ no worse than the control's; every default stays. What remains of them is filed 
     slow path can tell; the watermark pass still never runs (min `avail` 86 blocks). Rik's evacuation never runs on the large
     guest either (gate closed). Second runs queued (`19` §10).
 
+17. **The contract at several nested levels** (`25`, 2026-11-04; design and Lean only, nothing built): the one-level contract
+    instantiated per level of a nest (64 KiB ⊂ 2 MiB ⊂ 512 MiB), `Combined.GInv` inductive at every level for one hierarchical
+    step (`Hierarchy.hstep_hinv`), the per-level bound tainted_{j+1} ≤ boot_{j+1} + ⌈peak tainted_j / r_j⌉ + misses_j + breaches_j
+    (`taint_bound_level`), the peaks nesting (`peak_chain`) and the composed bound tainted_L ≤ boot_L + ⌈peak pages / (r_0 ⋯ r_{L−1})⌉
+    under strict reserves and exact indexes (`taint_bound_strict_product`), level 0 literally the one-level model (`hstep_level0`),
+    the hook's candidate list as a list of paths (`pathOK_iff_candidates`), two-level counter-models for each error term. The
+    design cost it exposes: the composed guarantee is the *product of the reserves*, so mixing movable content into tainted
+    units at a lower level divides the top-level guarantee by that level's fan-out over its reserve (today's label semantics
+    are the `r = K` corner at the lower levels); a relabel that leaves a parent at its reserve is a breach by a free; and the
+    pcp hazards of `20` §3.2 move to the smallest level at 32× the event rate. Open: liveness per level, the finer "clean and
+    within its own reserve" variant, anything measured (TODO).
+
 ## 9. Reproduce
 
 ```bash

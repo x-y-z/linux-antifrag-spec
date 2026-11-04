@@ -162,3 +162,26 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   (`0001-mm-page_alloc-drain-LRU-batches-before-scanning-for-.patch`, branch `contig-drain-first`, notes in
   `contig-drain-first-NOTES.md`; boot + post-churn probe on plain v7.3 in `results/p1g-contig/`). Nothing sent; the suite and Lean
   sources need a public URL before the reply goes out.
+
+## From the hierarchical contract (`findings/25`, 2026-11-04) — design only, nothing in the series yet
+
+- [ ] **Decide the per-level reserve profile before any code**: the composed bound is the product of the reserves (`25` §6.1); with
+  `r_0 = 4` of 16 and `r_1 = 4` of 32 a tainted 512 MiB unit is guaranteed only 2 MiB of non-movable peak against today's 64 MiB.
+  Pick which per-level bound each target workload needs (2 MiB THP: the level-1 bound; 1 GiB: the level-2 bound) and set the
+  lower reserves at `K` unless mixing below is wanted; the theorem says what each setting buys.
+- [ ] **A kernel prototype of the two-level form on v7.3** (pageblock = 64 KiB as the smallest level, the 2 MiB block as the middle
+  level, the 1 GiB region unchanged as the top): per-level `steer_nm[]` / wholly-free counters and a wholly-free-child bitmap per
+  tainted unit, the bottom-up entry-level search, whole-run relabelling of the chain a claim opens (Rik's rule, `25` §4.2), and the
+  up-chain movable check — riding on block ownership or on a cached per-unit flag (`25` §4.3). Measure the fast-path cost first,
+  with the one-level production form in the same batch; "redirect, not fail" (above) is a precondition.
+- [ ] **The relabel gate** (`25` §6.2): a tainted unit whose last non-movable content died stays labelled until its parent has slack
+  or its movable content is evacuated; count the refusals (the analogue of `viol` per level).
+- [ ] **The pcp layer at 64 KiB** (`25` §6.3): the stale-index hazard of `20` §3.2 at 32× the event rate — drain before relabel or a
+  label re-check on the pcp allocation path, as a patch of its own, before any level above it.
+- [ ] **Per-level watermarks** (`25` §4.5): `w_1` wholly free 64 KiB units per tainted block, `w_2` wholly free blocks per tainted top
+  unit, as fractions of `K_j` rather than counts (`19` §5); a level-1 pass must not take a block below the level-2 reserve.
+- [ ] **Lean follow-ups** (`25` §8): liveness per level (not proved at one level either); the "clean and within its own reserve" variant
+  of the free count (same theorems, `mixed` redefined, breaches of `11` §3.2 one level down); the converse lifting of a level-0
+  `GStep` to an `HStep`; zone-boundary units as boot taint per level.
+- [ ] **Per-level counters for the measurement rules**: `claim_fresh_j`, `walk_miss_j`, `fresh_reserve_miss_j`, `viol_j` per level, and
+  the clean-unit census by `page_owner` per level as the headline (regions opened, not residue, at every level).

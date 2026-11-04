@@ -12,3 +12,4 @@ import MMSpecs.BlockModel
 import MMSpecs.PcpHazard
 import MMSpecs.MovableDemand
 import MMSpecs.HookPolicy
+import MMSpecs.Hierarchy
