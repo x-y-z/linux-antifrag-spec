@@ -378,7 +378,9 @@ no worse than the control's; every default stays. What remains of them is filed 
     r set by the target's free blocks since his tree holds no reserve — and still ends 4 / 3 clean against his 7 / 0. Seeding
     off and the release path made reachable from the poll (it was unreachable by oversight: its only caller runs on claims,
     which a pool above high does not make) change nothing on the production mix (240 blocks returned in 23 k passes; the same
-    order-9 openings in the same seconds in every index run, the end state is his evacuation worker's timing). `16` §5.2's
+    order-9 openings in the same seconds in every index run, the end state is his evacuation worker's timing) and cost regions
+    memory-full, where the blocks his seeding converts ahead are the only reserve the tree has (48 → 56 → 77 exact empties,
+    4 / 5 → 5 / 6 → 7 / 8 regions with seeding, without it, with the release draining it). `16` §5.2's
     breach proxy corrected: his `movable_added_marked` is an LRU-add counter, page_owner's Movable-gfp pages in non-movable
     blocks is the measure. Open: route order ≥ pageblock_order requests through the index in his tree (one condition), the
     DMA spill of strict refusal, repeats of the single index runs (TODO).

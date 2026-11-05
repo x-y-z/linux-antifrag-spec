@@ -297,9 +297,59 @@ index alone, 1.7 % on ours), 1.7 M movable allocation stalls, 106 M pages reclai
 compaction stalls for 8.5 k successes, 78 M refusals. Both hybrids keep his cheap kcompactd (6–19 s against our 40 s per
 25 min) because his evacuation ran 5–7 times; what our kcompactd spends is the watermark work that gives the reserve.
 
-### 4.2 Batch D: seeding off, release from the poll
+### 4.2 Batch D: seeding off, release from the poll (pilot mix, same schedule as batch B)
 
-(to be filled from batch D)
+| | `gigapilotcap/run4` (his) | `gigaidxpilotcapnoseed/run1` (index, no seeding) | `gigaidxpilotcaprelgate/run1` (index, release on gate) | `steer10pilotcaprsv32wmstrict/run12` (ours) |
+|---|---|---|---|---|
+| regions tainted, label / page_owner: boot → after churn → end (of 8) | 1 / 2 → 6 / 7 → 6 / 7 | 1 / 2 → 5 / 6 → 5 / 6 | 1 / 2 → 7 / 8 → 7 / 8 | 3 / 2 → 3 / 2 → 4 / 3 |
+| clean regions by page_owner at the end: all / `ZONE_NORMAL` (which) | 1 / 0 (1) | 2 / 2 (6, 7) | 0 / 0 | 5 / 3 (1, 2, 4, 5, 6) |
+| regions opened beyond boot and still open at a snapshot (label view), run | 6 (1, 2, 5, 6, 7, 8) | 4 (1, 2, 5, 8) | 6 (1, 2, 5, 6, 7, 8) | 1 (7) |
+| regions beyond boot that took at least one claim in the trace, run | 7 | 7 | 7 | 1 |
+| his scan: partial sweeps / target tried → served | 140 / 272 → 182 | 0 / 393 → 344 | 0 / 370 → 312 | — |
+| index: hits / exact empties / walk misses / stale ; entries walked | — | 386 / **56** / 0 / 0 ; 59 k | 364 / **77** / 0 / 0 ; 50 k | — |
+| claims of movable memory by non-movable requests (trace), by request order | 278: o0 101 · o1 1 · o2 35 · o3 132 · o9 9 | 402: o0 142 · o1 2 · o2 112 · o3 134 · o7 1 · o9 11 | 380: o0 142 · o1 2 · o2 68 · o3 158 · o9 10 | 194: o0 64 · o1 1 · o2 15 · o3 114 · o9 0 |
+| movable requests taking whole free non-movable blocks ; blocks converted → movable | 128 ; 133 | 154 ; 167 | 147 ; 193 | strict: 0 |
+| seeded + refilled blocks ; released blocks ; release passes (churn → run) | 56 ; 0 ; (refill only) | 0 ; 0 ; 0 | 37 ; 35 ; 137 022 → 140 926 | — |
+| evacuation: requests ; blocks cleared ; pages migrated | 47 ; 110 ; 29 007 | 10 ; 175 ; 76 913 | 18 ; 109 ; 23 622 | — (wm passes 3 687) |
+| his gate: open / closed by watermark ; empty cycles | 47 / 35 ; 11 | 10 / 15 ; 2 | 18 / 42 ; 1 | — |
+| Movable-gfp pages in non-movable blocks at the end (page_owner) ; his `movable_added_marked` | 714 ; 10.3 M | 54 ; 14.5 M | 2 100 ; 18.0 M | 0 ; — |
+| THP fault fallback share in the churn | 2.55 % | 4.21 % | 3.51 % | 2.31 % |
+| pgsteal direct / kswapd in the churn (M pages) | 26.5 / 313.0 | 5.0 / 317.5 | 12.0 / 309.5 | 61.4 / 337.4 |
+| allocstall (movable), run | 79 319 | 75 312 | 75 747 | 258 770 |
+| compaction stalls / successes in the churn (k) | 140.7 / 51.8 | 110.5 / 48.0 | 117.2 / 48.7 | 182.9 / 48.7 |
+| kswapd / kcompactd CPU s, run | 71.1 / 16.9 | 101.9 / 20.0 | 98.2 / 23.2 | 65.8 / 39.7 |
+| churn work: compiles / cache passes / tree cycles | 17 678 / 2 337 / 473 | 17 187 / 2 184 / 473 | 17 354 / 2 199 / 458 | 17 740 / 2 299 / 457 |
+| THP probe p99 µs (`p5-before`) | 100 | 107 | 130 | 114 |
+| 1 GiB at the end: hugetlb got of 3, before / after compaction ; three-pass probe after compaction | 0 / 0 ; 0 / 0 / 0 | 0 / 0 ; 0 / 0 / 0 | 0 / 0 ; 0 / 0 / 0 | 1 / 3 ; 3 / 3 / 3 |
+
+(The batch ran next to two other guests, 07:27–08:13 UTC on 2026-11-05; the four runs are comparable with each other only.)
+
+**Seeding is the reserve his tree has, and memory-full it shows.** With seeding off the index arm ended one region worse than
+the seeded index arm of batch B (5 / 6 against 4 / 5 by label / page_owner, 2 clean regions against 3) and the exact empties
+rose from 48 to 56; with the release path draining the seeded blocks (35 of 37 returned) they rose to 77, every region opened
+and none was clean at the end — his unchanged tree in the same batch ended 6 / 7 with one clean region. The mechanism is the
+one §4.1 named: on a full guest the target gigablock holds no free movable buddy when the storm starts, so every claim that
+reaches the lookup finds it empty and the size-ordered search opens a region; what decides how many claims reach the lookup is
+how many whole blocks lie typed non-movable on the kernel-side lists, and the only source of those in his tree is the seeding
+(`gigablock_claim_ahead_blocks` 31 in batch B, 0 here, 37 − 35 with the release). The trace shows it as a first wave at the
+storm start in all three index runs (+24.7–29.1 s: regions 1, 2, 3, 5, 8 here, 1, 3, 5, 8 in batch B) and, with the release
+on, a second wave at +70.9–71.0 s that opened regions 5, 6 and 7 within 100 ms (order-0 `stress-ng-vm` and `stress-ng-fork`
+requests, target and mixed set both empty). Order-9 requests are a side term on this mix (9–11 claims, `thp_zero_page_alloc`
+7–12). In the bound's terms the index arm of batch B ran with r ≈ the seeded blocks, this batch with r ≈ 0: ⌈peak/r⌉ with the
+target's own leftovers as the only reserve, exactly as §4.1 read it, and ours forced one fresh claim with r = 32 again
+(`claim_fresh` 1 at +1 543 s, five clean regions, three gigantic pages after compaction).
+
+**The release path memory-full.** The watermark-closed verdict that triggers the pass is true at nearly every poll of a full
+zone, so the pass ran 140 926 times in 45 min (52 per second, each a `zone->lock` section) and returned 35 blocks — the seeded
+ones — after which 140 891 passes found nothing. It did more harm than the 240 blocks of §3.2: on the production mix the
+blocks it took were the zero folio's leftovers, here they were the reserve. A release that runs from the poll needs at least
+the rate limit his refill interval gave it and must leave the target's seeded blocks alone; as a mechanism it is the wrong
+direction for a full zone, where the bound asks for blocks to be held, not returned.
+
+**Cost.** The index arms' churn cost memory-full is his tree's within the spread of this mix (THP fallback 4.2 % / 3.5 % against
+his 2.6 % and ours 2.3 %, kswapd 310–318 M pages on all three of his, kcompactd 17–23 s), with the difference §4.1 showed again
+on the control: ours reclaims directly (61 M pages) and stalls more (259 k) to hold the reserve, and is the only kernel in the
+batch that produced a gigantic page.
 
 ## 5. Reading
 
@@ -323,7 +373,12 @@ said so at once, and the size-ordered search opened a new one. That is not a mis
 ⌈peak/r⌉ term with r set by whatever the target happened to have free, because his tree keeps no reserve of whole free blocks
 inside the tainted region. Ours forced one fresh claim in the same storm (`claim_fresh_forced` 1 = `claim_fresh` 1) because r = 32
 blocks were held back for exactly that moment. The index arm still ended 4 / 3 clean regions against his 7 / 0 and produced
-the first gigantic page his tree never produced on that mix; the gap to boot + 1 is the reserve, not the index.
+the first gigantic page his tree never produced on that mix; the gap to boot + 1 is the reserve, not the index. Batch D (§4.2)
+made the missing reserve visible from the other side: the only whole blocks his tree holds typed on the kernel side are the
+ones his seeding converts ahead, and memory-full every block taken out of that supply is one more claim that finds the target
+empty — 48 exact empties and 4 / 5 regions with seeding, 56 and 5 / 6 with seeding off, 77 and 7 / 8 with the release path
+handing the seeded blocks back. His seeding is an r of a few dozen blocks, chosen by the scan's needs rather than by the bound;
+it is what the index arm's result of §4.1 rested on.
 
 **5.3 The breaches term is the movable fallback, and strict refusal removes it — at a price the gate cannot pay.** With
 `vm.gigablock_movable_strict=1` no movable request took a non-movable free page (`gigablock_movable_claim_free` 923 → 0,
@@ -352,22 +407,26 @@ order-9 claim at all. The fix is one condition in `__rmqueue_gigablock` (route w
 knows the target's order-9 and order-10 movable buddies); it is filed, not run. Under strict refusal the term shrinks on its
 own (1 order-9 claim in 3 h), because the kernel-side lists keep their whole blocks.
 
-**5.5 Seeding and the release path.** Seeding off changed nothing but the breach count (519 against 739, fewer typed whole
-blocks lying free); `16` §5.1's worry that seeding would keep spreading the pool was not borne out, since with the index the
-seeding converts 47–65 blocks a run instead of 439–461. The release path (§2.4) was unreachable by oversight — its only caller
-runs on claims, which a pool above high does not make — and when run from the kcompactd poll it returned 240 blocks in 23 556
-passes, took its share of the freed whole blocks from the breaches and the worker, and moved neither the region count nor the
-gate. On these mixes the pool it was written to drain does not form: the zero folio and the breaches keep it empty.
+**5.5 Seeding and the release path.** With headroom, seeding off changed nothing but the breach count (519 against 739, fewer
+typed whole blocks lying free); `16` §5.1's worry that seeding would keep spreading the pool was not borne out, since with the
+index the seeding converts 31–65 blocks a run instead of 439–461. Memory-full it is the reserve (5.2): off, the index arm lost
+one region and one clean region to it. The release path (§2.4) was unreachable by oversight — its only caller runs on claims,
+which a pool above high does not make — and when run from the kcompactd poll it returned 240 blocks in 23 556 passes on the
+production mix, took its share of the freed whole blocks from the breaches and the worker, and moved neither the region count
+nor the gate; memory-full it ran 141 k passes for 35 blocks, the verdict that triggers it being true at every poll of a full
+zone, and the 35 blocks it returned were the seeded reserve — 77 exact empties, every region opened, no clean region left. The
+pool it was written to drain does not form on these mixes: with headroom the zero folio and the breaches keep it empty, and
+memory-full what it drains is the one thing holding his count down.
 
 **5.6 Against the expectation of `16` §5.1.** Right: the scan budget is the misses term, the index removes it, the first-seconds
 openings go with it, and the strict hybrid's cost falls on the movable side. Wrong or incomplete: the count does not come down
 towards boot + 1 by the index alone (an order-9 request his path does not place keeps opening regions, and memory-full the
 missing reserve does), the end state of his tree after the index is set by his evacuation worker's timing (two of three
-production index runs end with `ZONE_NORMAL` at boot + 1, one with a region still open), seeding did not spread the pool, and
-`16` §5.2's breach proxy was the wrong counter (its conclusion stands on page_owner's count). The reply to his series can
+production index runs end with `ZONE_NORMAL` at boot + 1, one with a region still open), seeding did not spread the pool (memory-full it is his only reserve, and
+dropping it costs regions), and `16` §5.2's breach proxy was the wrong counter (its conclusion stands on page_owner's count). The reply to his series can
 therefore say, with these runs behind it: the index is a drop-in replacement for the scan and costs nothing; the strict reserve
 needs a watermark on the movable side, which his gate is not; whole-block requests must go through the placement path; the
-release path needs a caller.
+release path needs a caller — and not one that drains the only reserve the tree has on a full zone.
 
 ## 6. What could not be compared
 
@@ -389,7 +448,8 @@ release path needs a caller.
 * **His pass unchanged.** `relgate` runs `nonmovable_release_excess()` as written (skips the target, at most 32 blocks per pass);
   a pass that also drains the target would be a different mechanism and was not tried. Strict refusal fails the request in the
   zone, as our patch 9 does; a refusal that redirects (TODO) was not tried on either tree.
-* **Batch D (pilot, seeding off and release) is pending host room at the time of writing; §4.2 is added when it lands.**
+* **The raw traces of the pilot runs** (`extfrag.raw.gz`, 217–537 MB for the batch D runs, `gigaidxpilotcap/run1` and
+  `gigapilotcap/run3`) are not committed; the claim-order histograms and first-open times derived from them are in §4.
 
 ## 7. Reproduce
 

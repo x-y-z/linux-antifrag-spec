@@ -157,12 +157,13 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   359 of 360 claims placed in the target gigablock, first-seconds openings 4 → 1, index exact against `/proc/pagetypeinfo`; the count
   stays above boot + 1 because order-9 huge-zero-folio requests bypass his placement path and his breaches strip the kernel-side
   whole blocks; memory-full 48 exact empties at the storm start open regions, still 4 / 3 clean against his 7 / 0; seeding off
-  (`noseed`) changes nothing)*
+  (`noseed`) changes nothing with headroom and costs a region memory-full, where his seeding is the only reserve the tree has)*
 - [x] **His release path never ran** (`gigablock_release_block` 0 / 2 in four runs with 2–3× the high watermark on the non-movable lists):
   check whether `nonmovable_release_excess()` is reachable outside the refill interval and whether that is intended. *(answered 2026-11-04, `17` §2.4 and §3.2: its only caller is `gigablock_refill_target()`, every 64th crossing claim with
   smaller-only buddies, and only when `claim_ahead_limit()` is 0 — an idle pool above high makes no claims, so the state its comment
   describes cannot reach it: an oversight. Run from the kcompactd poll instead (`relgate`, patch 5) it returned 240 blocks in
-  23 556 passes and moved neither the region count nor the gate)*
+  23 556 passes and moved neither the region count nor the gate with headroom; memory-full 141 k passes for 35 blocks, which were
+  the seeded reserve: every region opened, none clean)*
 - [ ] **Order ≥ pageblock_order through the index in his tree** (17 §3.1–3.2): `__rmqueue_gigablock` refuses `order >= pageblock_order`
   before any lookup, so the huge zero folio's reallocations (~160 per 3 h, the only order-9 non-movable request of the mixes) go to the
   size-ordered search and open regions at the same workload points in every index run; the index knows the target's order-9/10
