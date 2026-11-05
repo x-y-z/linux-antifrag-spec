@@ -1,6 +1,6 @@
 # 19 — Scaling: the production form, the control and Rik van Riel's tree on a 64 GiB / 16 vCPU guest
 
-Date: 2026-11-04. One run per arm and mix (§10); second runs queued.
+Date: 2026-11-04/05. Two runs per arm and mix (§10: the second batch reproduces every term; the pilot's second run adds the watermark pass and his evacuation gate opening).
 
 ## 1. The question
 
@@ -189,7 +189,7 @@ Cost figures within the batch only. Churn = the 10 828–10 839 s of phase A; th
 | kswapd reclaim in the churn (`pgsteal_kswapd`) | 0 | 0.42 M | 0.19 M | 3.9–4.7 M | 16–20 M / 18–20 M |
 | `allocstall_movable`, run | 12 728 | 170 | 135 | 4 835–5 571 | 6.4–8.6 k |
 | direct compaction in the churn: stalls / success / fail | 33.0 k / 0.8 k / **32.2 k** | 7.8 k / 7.0 k / 0.8 k | 7.0 k / 6.3 k / 0.7 k | 22.6–24.6 k / 17–18 k / 5.4–6.3 k | 46 k / 35 k / 11 k ; 59–62 k / 45 k / 14–16 k |
-| memcg OOM kills, run (all in phase 4's `fragcg`) | 17 | 1 | 1 | 10–11 | — / 1–17 |
+| memcg OOM kills, run (all in phase 4's `fragcg`) | 17 (run2: 1) | 1 (run2: 10) | 1 (run2: 10) | 10–11 | — / 1–17 |
 | kcompactd CPU in the churn ; share of the guest | **23.1 s ; 0.013 % of 16 vCPUs** | 14.9 s ; 0.009 % | 23.7 s ; 0.014 % | 189–191 s ; 0.22 % of 8 vCPUs | — / 1.2 s |
 | watermark passes (`wm_runs`) ; wakeups ; blocks compacted | **0** ; 5 128 ; 0 | — | — | thousands of passes (the whole 189 s) | — |
 | `compact_daemon_wake` in the churn | 0 | 4 | 6 | 80–99 | 377–407 / 514–607 |
@@ -228,7 +228,9 @@ balance pass in the whole run (`pageoutrun` 0; the control's ran 9 567 in the pi
 only the block the rule wanted was protected. It is reclaim of file pages that need not have been reclaimed. In pages it is 0.011 % of the churn's 25.9 G page allocations, in CPU it does not show in the daemons;
 but it is the requester paying for the reserve, and it should be a redirect to an unprotected block, not a slow-path round. That is
 a kernel-side item (§11), and the memcg kills — a 3 GiB cgroup whose anon working set is 90 % of its limit meets a refusal and
-cannot reclaim inside the cgroup — are its sharpest form (10–11 on 8 GiB, 17 here, against 1 for the others).
+cannot reclaim inside the cgroup — looked like its sharpest form (10–11 on 8 GiB, 17 here, against 1 for the others). The
+second batch withdrew that reading (§10): 1 kill on the production form against 10 on each of the others, so the kills are
+phase 4's cgroup at its limit on whichever arm, not the refusal's; the reclaim and the stalls remain the refusal's.
 
 ## 6. Rik's tree at 64 GiB
 
@@ -263,21 +265,21 @@ cannot reclaim inside the cgroup — are its sharpest form (10–11 on 8 GiB, 17
 |---|---|---|---|
 | `boot` term | 1 region of 5 (region 8, 232 blocks; his: region 4, 146) | 4 label / 3 page_owner of 61 on ours (61–64, 1 693 blocks, the top of the zone), 3 of 61 on his (4–6, 1 056 blocks, the bottom) | grows with RAM (struct pages, per-CPU and per-node tables), shrinks as a share; measured, not bounded; where it lands is the tree's placement rule |
 | `⌈peak/r⌉` term | 1, paid (region 7 opens in the storm) | 1, not paid (the storm fits region 61's free blocks) | per-region, independent of N, as the model says |
-| `misses` term, our trees | 0 on both (`walk_miss` 0; the control's fresh claims all forced) | **control 51 misses → 30 unforced opens in 2 s; production form 0** | the control's bounded free-list walk (`vm.steer_scan` 4096, absolute) fails on lists eight times longer; the reserve rule keeps the production form's walk short — the term is a property of the guest's size on the control and zero on the production form |
-| `misses` term, his tree | 4–5 regions opened in the first seconds (`partial_scan` 73–97) | 15 regions in the first 2 s of load (`partial_scan` 119); visit budget never binds (61 < 64), block budget never hit | the 4-walk budget misses once per claim of the first flurry, and the flurry is bigger (16 vCPUs, 16 GiB round); not a function of N as such |
-| `breaches` term | 0 on strict; his 12–17 M LRU adds | 0 on strict (536 k refusals); his 3.4 M LRU adds | zero by enforcement on strict; his term shrank with the pressure |
-| tainted at the end, Normal: production / control / his | 3 / 4–6 / 4–5 of 5 | 3 (page_owner) / 33 / 18 of 61 | the production form's taint is boot and nothing else at both sizes |
-| clean Normal regions by page_owner (headline) | 3 / 0–2 / 1 of 5 | 58 / 28 / 43 of 61 | |
+| `misses` term, our trees | 0 on both (`walk_miss` 0; the control's fresh claims all forced) | **control 49–51 misses → 30 unforced opens in the storm's first 3–4 s, both runs; production form 0 in both** | the control's bounded free-list walk (`vm.steer_scan` 4096, absolute) fails on lists eight times longer; the reserve rule keeps the production form's walk short — the term is a property of the guest's size on the control and zero on the production form |
+| `misses` term, his tree | 4–5 regions opened in the first seconds (`partial_scan` 73–97) | 15–16 regions in the first 2–3 s of load (`partial_scan` 115–119); visit budget never binds (61 < 64), block budget never hit | the 4-walk budget misses once per claim of the first flurry, and the flurry is bigger (16 vCPUs, 16 GiB round); not a function of N as such |
+| `breaches` term | 0 on strict; his 12–17 M LRU adds | 0 on strict (372–536 k refusals); his 2.9–3.4 M LRU adds | zero by enforcement on strict; his term shrank with the pressure |
+| tainted at the end, Normal: production / control / his | 3 / 4–6 / 4–5 of 5 | 3 (page_owner) / 33 / 14–18 of 61, both runs | the production form's taint is boot and nothing else at both sizes |
+| clean Normal regions by page_owner (headline) | 3 / 0–2 / 1 of 5 | 58 / 28 / 43–48 of 61 | |
 | reserve as share of `ZONE_NORMAL` blocks | 1.4–3.0 % (32–64 of 2 560) | 0.41 % nominal (128 of 31 232), 33 held | falls with N as expected; three boot regions have nothing to hold |
-| THP fallback share, production form | 0.052–0.059 % (control 0.05–0.06 %) | 0.026 % (control 0) | halved, not ÷7: it follows refusals per fault, not the reserve's share |
-| direct reclaim, production form vs control | 1.1–1.3 M vs 1.3–1.7 M pages (not attributable) | **2.96 M vs 0** (attributable: the refusal's slow path) | the refusal's requester cost, visible only when the control has none |
-| kcompactd, production form | 189–191 s per 3 h, 0.22 % of 8 vCPUs, watermark passes continuous | 23.1 s, 0.013 % of 16 vCPUs, **0 watermark passes** (control 14.9 s, his 23.7 s: proactive compaction) | the daemon costs nothing while the zone is above an absolute watermark of 32 blocks; grows with neither tainted regions nor zone size — with time spent at the watermark |
-| 1 GiB probe at the end (of MemTotal/2) | 3 / 0–2 / 0–1 of 3 | 31 / 22–28 / 31 of 31 | saturates below the clean-region count; the count is the measurement |
+| THP fallback share, production form | 0.052–0.059 % (control 0.05–0.06 %) | 0.008–0.026 % (control 0) | halved, not ÷7: it follows refusals per fault, not the reserve's share |
+| direct reclaim, production form vs control | 1.1–1.3 M vs 1.3–1.7 M pages (not attributable) | **2.9–3.0 M vs 0–0.01 M**, both runs (attributable: the refusal's slow path) | the refusal's requester cost, visible only when the control has none |
+| kcompactd, production form | 189–191 s per 3 h, 0.22 % of 8 vCPUs, watermark passes continuous | 22.9–23.1 s, 0.013 % of 16 vCPUs, **0 watermark passes** in both runs (control 14.9–22.7 s, his 23.7–28.5 s: proactive compaction) | the daemon costs nothing while the zone is above an absolute watermark of 32 blocks; grows with neither tainted regions nor zone size — with time spent at the watermark |
+| 1 GiB probe at the end (of MemTotal/2) | 3 / 0–2 / 0–1 of 3 | 31 / 19–28 / 31 of 31 | saturates below the clean-region count; the count is the measurement |
 | his evacuation | 24–93 requests per run, recovers blocks | 0 (gate closed: `evac_gate_wmark` 60) | gated on pressure the large guest never had |
-| his kswapd reclaim (`16`'s "4×") | 18–20 M pages | 0.19 M | the tight guest's number |
-| pilot (memory-full), tainted Normal at the end: production / control / his | 2 / 4–5 / 5 of 5 | 5 / 46 / 31 of 61 (clean 57 / 19 / 30) | boot + 1 for the production form at both sizes; the control pays forced claims *and* walk misses; his flurry is 36 regions in 18 s |
-| pilot, THP fallback: production vs control | 1.9–2.6 % vs 1.6–2.0 % | **3.37 % vs 0.51 %** | the refusal's slow path (direct reclaim 278 M pages, 1.14 M failed direct compactions, kswapd never woken) — the cost that scaled badly |
-| pilot, his evacuation | 97–122 requests | 0 (gate: wmark 187, share 3, epoch 2) | his worker's gate never opened on the large guest, memory-full or not |
+| his kswapd reclaim (`16`'s "4×") | 18–20 M pages | 0–0.19 M | the tight guest's number |
+| pilot (memory-full), tainted Normal at the end: production / control / his | 2 / 4–5 / 5 of 5 | 5 / 45–46 / 31–35 of 61 (clean 57 / 17–19 / 27–30) | boot + 1 for the production form at both sizes; the control pays forced claims *and* walk misses; his flurry is 36 regions in 18 s |
+| pilot, THP fallback: production vs control | 1.9–2.6 % vs 1.6–2.0 % | **3.4–3.8 % vs 0.44–0.51 %** | the refusal's slow path (direct reclaim 231–278 M pages, 1.02–1.14 M failed direct compactions, kswapd never woken) — the cost that scaled badly |
+| pilot, his evacuation | 97–122 requests | 0 in run1 (gate: wmark 187, share 3, epoch 2); 2 requests, 14.5 k pages in run2 | his worker runs for seconds at full memory and does not change the end state (§10) |
 
 Three things carry over from 8 GiB unchanged in kind: the production form's taint is its boot set; its THP cost is a refusal
 cost at the requester, now with the direct-reclaim side visible; his tree's taint is set in the first seconds and his
@@ -351,7 +353,9 @@ not fail the zone.
 
 * Runs: `results/steer10agecaprsv32wmstrict-64g/run1`, `results/steer4agecap-64g/run1`, `results/gigaagecap-64g/run1`
   (batch `big-aged`, host 15:31–18:54 UTC Nov 4, logs `results/logs/big-aged.log`, `results/logs/<arm>-run1.log`); pilots
-  `results/{steer10pilotcaprsv32wmstrict,steer4pilotcap,gigapilotcap}-64g/run1` (batch `big-pilot`, from 18:54 UTC); geometry
+  `results/{steer10pilotcaprsv32wmstrict,steer4pilotcap,gigapilotcap}-64g/run1` (batch `big-pilot`, from 18:54 UTC); second
+  runs `run2` of all six arms (batches `big-aged2` 23:03–02:26 UTC and `big-pilot2` 02:26–03:15 UTC Nov 4–5, logs
+  `results/logs/big-{aged2,pilot2}.log`, `results/logs/big-chain*.log`, `results/logs/<arm>-run2.log`); geometry
   records `results/steer10agecaprsv32wmstrict-64g/rungeom` (geometry.txt, boot snapshot and probe) and
   `results/gigaagecap-64g/runsmoke` (the suite at `SCALE 0.1`, 5-minute churn, not a data run). Guests and overlays removed after
   every run (`run-arm-big.sh`'s trap; `/raid/ziy/vmrun` checked).
@@ -372,14 +376,57 @@ not fail the zone.
 
 ## 10. Second runs
 
-One run per arm and mix at 64 GiB. The aged batch waited nine hours for host capacity (other sessions' guests), the pilot batch
-followed at once; second runs (`aged2`: `steer10agecaprsv32wmstrict-64g/run2`, `steer4agecap-64g/run2`, `gigaagecap-64g/run2`;
-`pilot2`: the three pilots' `run2`) are queued behind them under the same capacity rule and land in `results/` when the host
-has room; `host/scale_tables.sh` picks them up (every numbered run with a `DONE` file) and this section is to be filled from
-them. Until then the figures above are single runs; the arm differences they rest on are 10–100× or exact (0 vs 30 regions, 0 vs
-51 misses, 0 vs 9 567 kswapd passes), the cost figures (23 vs 15 vs 24 s kcompactd; 0.026 vs 0 % THP fallback) are within-batch
-and single-run.
+Both second batches have landed: `aged2` (host 23:03 UTC Nov 4 – 02:26 UTC Nov 5, the three aged arms' `run2`) and `pilot2`
+(02:26 – 03:15 UTC, the three pilots' `run2`), launched under the same capacity rule with two small-guest equivalents already
+running; `host/scale_tables.sh` has folded them into the tables. Every term of the bound and every cost reading of §4–§8
+reproduces; two things that did not happen in the first batch happened in the second, both on the pilot, and both are
+recorded below. Batch effect to keep in mind: six 8 GiB guests of other sessions ran alongside the second aged batch, and
+every arm did ≈ 25 % less churn work than in the first (compiles 148–150 k against 194–198 k; the pilots 20.1–20.7 k against
+22.7–23.5 k), which is why cost is compared within a batch only.
 
+Production mix, run1 → run2:
+
+| arm | tainted of 64 (label / page_owner), boot → end | regions opened beyond boot (when) | fresh claims (forced) ; `walk_miss` | strict refusals ; breaches | clean Normal of 61 | THP fallback share | direct / kswapd reclaim (M pages), `pageoutrun` | kcompactd s (wm passes) | probe before → after |
+|---|---|---|---|---|---|---|---|---|---|
+| production form | 6 / 4 → 6 / 4 ; **same** | 0 ; **0** | 2 (2) ; 0 → 2 (2) ; 0 | 536 k ; 0 → 372 k ; 0 | 58 → **58** | 0.026 % → 0.008 % | 2.96 / 0, 0 → 2.87 / 0, 0 | 23.1 (0) → 22.9 (0) | 31/31 → 31/31 |
+| control | 6 / 4 → 36 / 34 ; **same** | 30 (22+4+2 at the storm's first 3 s, 2 at +104 s) → **30** (11+15+2+2 at the storm's first 4 s) | 32 (2) ; 51 → 32 (2) ; 49 | — | 28 → **28** | 0 → 0 | 0 / 0.42, 0 → 0.01 / 0.58, 14 | 14.9 → 22.7 | 22→28 → 19→28 |
+| his tree | 3 / 4 → 18 / 19 → 3 / 4 → 13 / 14 | 15 (uptime 70–72 s) → 16 (uptime 68–71 s, one more at 10 548 s whose content was released again) | — | LRU adds 3.40 M → 2.93 M ; `partial_scan` 119 → 115 ; evacuation 0 → 0 (gate wmark 60 → 35) | 43 → 48 | 0 → 0 | 0 / 0.19, 0 → 0.15 / 0, 0 | 23.7 → 28.5 | 31/31 → 31/31 |
+
+Memory-full pilot, run1 → run2:
+
+| arm | tainted (label / page_owner), end | opened (when) | fresh (forced) ; `walk_miss` | clean Normal | THP fallback share | direct / kswapd reclaim (M), `pageoutrun` | allocstall ; failed direct compactions (k) | kcompactd s (wm passes) | probe before → after |
+|---|---|---|---|---|---|---|---|---|---|
+| production form | 7 / 5 → **7 / 5** | 1 (region 60, forced) → **1 (region 60, forced)** | 3 (3) ; 0 → 3 (3) ; 0 | 57 → **57** | 3.37 % → 3.78 % | 278 / 0, 0 → 231 / 0, 0 | 854.5 k ; 1 140.5 → 809.9 k ; 1 023.5 | 50.2 (0) → 21.3 (**11**) | 31/31 → 31/31 |
+| control | 42 / 43 → 46 / 45 | 46 (33 in the churn) → 45 (20 in the churn; 6 at 170 s, 22 in the last anon round at 1 603–1 605 s, the rest in phases 1–4) | 88 (46) ; 59 → 59 (17) ; 67 | 19 → 17 | 0.51 % → 0.44 % | 26.8 / 388, 9 567 → 23.9 / 323, 7 945 | 56.5 k ; 108.4 → 50.0 k ; 96.5 | 13.1 → 12.3 | 14→19 → 16→17 |
+| his tree | 31 / 32 → 34 / 35 | 36 (uptime 67–85 s) + 2 → 37 (38 touched at 68–87 s, 5 more at 450–1 336 s, some released) | — ; `partial_scan` 305 → 324 | 30 → 27 | 0.85 % → 0.47 % | 41.4 / 338, 15 061 → 25.5 / 322, 11 656 | 86.1 k ; 160.8 → 53.1 k ; 97.4 | 18.4 → 16.0 | 11→29 → 18→26 |
+
+What the second runs add:
+
+* **The bound's terms are the same numbers twice.** The production form's taint is its boot set in both aged runs and boot + 1
+  in both pilots, with zero misses and zero breaches each time; the control opens 30 regions in the first seconds of the storm
+  in both aged runs (49–51 misses), and its pilot pays forced claims *and* 42 unforced ones in both; his tree's taint is set
+  in the first anon round in all four of his runs. The clean-region headline is 58 / 28 / 43–48 (aged) and 57 / 17–19 / 27–30
+  (pilot) of 61. Nothing in §4, §6 or §8 rests on a single run any more.
+* **The watermark pass ran once at 64 GiB** — the production pilot's second run: 10 passes by the 247 s census and an eleventh
+  by 556 s, all in the first anon rounds, 151 blocks compacted on the tainted side (region 60 and the boot regions), 0 on the
+  clean side, one no-progress pass, 86 830 wakeups, 5 153 kswapd-unbalanced reports. So the absolute floor of 32 whole blocks
+  *is* reached at full memory on a 64 GiB guest, in the worst minutes; it refilled the reserve and stopped. Its cost is
+  invisible: kcompactd took 21 s in this run against 50 s in the first (proactive compaction, not the pass), and THP fallback
+  was 3.78 % against 3.37 % — within the two runs' spread of the control (0.44–0.51 %) and his tree (0.47–0.85 %). §5's reading
+  stands: the daemon's cost tracks time at the watermark, and that time is minutes per 25-minute pilot, zero per 3 h aged run.
+* **His evacuation gate opened twice**, also in the pilot's second run and also in the first anon rounds: 2 requests, 64 blocks
+  scanned, 2 cleared, 14 510 pages migrated, then shut for the rest of the run (gate wmark 171, share 12, epoch 4). It took
+  back nothing visible (34 label / 35 page_owner tainted at the end against 31 / 32 in the first run, 27 clean against 30);
+  §6's "never runs on the large guest" becomes "runs for seconds at full memory and does not change the end state".
+* **The strict refusal's slow-path cost reproduces** in kind and size: aged 2.87 M directly reclaimed pages against the
+  control's 0.01 M and kswapd never woken (`pageoutrun` 0 in all four production runs); pilot 231 M against 23.9 M, 810 k
+  allocation stalls against 50 k, 1.02 M failed direct compactions against 97 k. The memcg kills of §5 did not: 1 in the second
+  aged run against 17 in the first (the control and his tree had 10 each this time, 1 each the first time), so the kills are
+  phase 4's memcg at its limit, not the refusal's — §5's attribution of the kills is withdrawn; the reclaim and the stalls are
+  the refusal's.
+* **Probe and churn-work noise**: the control's aged probe was 22 → 28 then 19 → 28, the pilots' 14 → 19 then 16 → 17 (control)
+  and 11 → 29 then 18 → 26 (his); the production form's 31 / 31 in all four. The probe is bounded above by the clean-region
+  count and reaches it only on the production form.
 
 ## 11. Follow-ups
 
@@ -387,8 +434,8 @@ and single-run.
   the list length, keep the indexed region's buddies reachable (a per-region free list, or the reserve rule's list placement
   made explicit), or accept that the control is a control. The production form does not need it, but the *reason* it does not
   should be pinned down: a `walk_steps` histogram per pick (new counter) on both kernels in one batch.
-* **Strict refusal should redirect, not fail**: 2.96 M directly reclaimed pages, 32 k failed direct compactions and 17 memcg
-  kills in 3 h with 16 GiB free (§5), and at full memory 3.37 % THP fallback against the control's 0.51 %, 278 M pages reclaimed
+* **Strict refusal should redirect, not fail**: 2.9–3.0 M directly reclaimed pages and 16–32 k failed direct compactions
+  in 3 h with 16 GiB free (§5), and at full memory 3.4–3.8 % THP fallback against the control's 0.44–0.51 %, 231–278 M pages reclaimed
   directly and kswapd never woken (§8), are the refusal's slow-path cost: `steer_mov_pick` returns `-ENOMEM` and the zone is
   "balanced" as far as the slow path can tell. The rule has what it needs to pick an unprotected buddy of
   the same order from a clean region instead of returning NULL from the fast path; the fix is a kernel patch and a same-batch
@@ -399,4 +446,5 @@ and single-run.
 * **His visit budget**: untestable below 65 gigablocks per zone; a 128 GiB guest (two equivalents more) would do it.
 * **The 8 GiB readers**: `wm_table.py`, `giga_table.py`, `r5_table.py`, `claim_regions.py` assume eight regions; `scale_table.py`
   replaces the first three for any N; `claim_regions.py` (fresh opens from the trace, with timings) still needs the port.
-* **Second runs** (§10) before any of the above changes a default.
+* **Second runs are in** (§10) and change no reading. A third pilot run would tell whether the watermark pass firing and his
+  evacuation gate opening are the rule or the exception at full memory; neither changes a default.
