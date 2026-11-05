@@ -47,6 +47,8 @@ from the arm name (`run-arm*.sh` strips them to find the kernel). Masks of `vm.s
 | `pc<N>` | `suite_wm18.sh`, pilot: phase A's page-cache set is four files of N/8 of RAM in all (read in turn) instead of one 3/8-of-RAM file — page cache to lose for kswapd | 18 |
 | `trig<N>` / `defer<N>` | `suite_wm18.sh` on the `steer10s` kernel: `vm.steer_wm_trigger = N` / `vm.steer_wm_defer_ms = N` | 18 |
 | `evac[<N>]` | `suite_wm23.sh` on the `steer14` kernel: `vm.steer_evacuate = N` (bare `evac` = 8); the census in samples and snapshots is `region_movable23.py` (movable split into THP / anon / file+buffers / file) | 23 |
+| `long` | `suite_wm24.sh`: phase A runs `LONG_T` (86 400 s) instead of 10 800 s, sampled every 900 s; the sampler adds per sample the THP fault counters around the `thp_probe.py 0.25` probe (mix fallback share over the interval), `/proc/pagetypeinfo`, `blockscan.py` (pageblocks with any non-movable page by kpageflags), PSI, the live residents and the load average | 24 |
+| `creep<N>` | `suite_wm24.sh`: during phase A, N (bare `creep` = 60) residents per hour (`creep_resident.c`: 512 MiB mapped and touched once per 2 MiB = 256 PTE pages, 400 small files kept open, 4 idle threads, lifetime uniform 1–5 h) — the slow non-movable creep of long uptime, Rik's buildup pattern at ≈ 1 % of blocks per hour; snapshot `pA-aged-live` before the residents are killed; env `CREEP_PERIOD`, `CREEP_MAP_MB`, `CREEP_FILES`, `CREEP_THREADS`, `CREEP_LIFE_MIN/MAX` | 24 |
 | `fixed` / `alt` | `suite_bpf.sh` on a `steerbpf` kernel: attach `bpf/build/steer_policy.bpf.o` (the fixed policy as a program) / `bpf/build/steer_alt.bpf.o` (least-tainted first, never open a clean region, tainted regions first for movable content) before phase 0; `vm.steer_hook_timing = 1` on every `steerbpf` arm | 21 |
 
 Production form of R5 (`findings/14` §5.1): `…rsv32wmstrict` on the `steer10` kernel = `vm.steer_nonmovable` 65545 (masks 1 + 8 + 65536; "bits 1 + 8 + 16" before 2026-11-03 mixed positions and masks), reserve 32, watermark 32.
@@ -72,6 +74,8 @@ wm18_batch.sh BATCH ARM:REP:PORT:MAXT[:KERNEL[:SUITE]]..  # one host batch of fi
 wm18_plan.sh                    # the batch plan of findings/18 (B, C | P1, P2, P3, then the alone run D when the host is empty)
 evac_batch.sh BATCH ARM:REP:PORT:MAXT[:KERNEL[:SUITE]]..  # wm18_batch.sh for findings/23: counts running guests with `pgrep -c -f '^qemu-system-aarch64 '` and a 64 GiB guest as two,
                                 #   default SUITE=suite_wm23.sh; evac_plan.sh = the two batches of findings/23 (A: 3 h aged mix, P: memory-full pilot), run23 of the steer10 arms as the control
+thp24_batch.sh BATCH ARM:REP:PORT:MAXT[:KERNEL[:SUITE]]..  # evac_batch.sh with default SUITE=suite_wm24.sh and a host line (load, free memory, guests) every 15 min in
+                                #   results/logs/thp24-host.log; thp24_plan.sh = the plan of findings/24: a 20-min smoke with an automatic sampler check, then the 24 h pair
 summarize.py results [glob]     # markdown tables (medians per arm/phase, probes, extfrag, page_owner, per-run spread); headline capability = clean 1G regions by page_owner
                                 #   (as probe1g_table.py; since 2026-11-04), the hugetlb 1G got/asked column is the old content-view metric (13), kept as the secondary number
 taint_table.py results ARM..    # per-1 GiB-region taint per run and snapshot (snap/<tag>.taint.json)
@@ -92,6 +96,9 @@ giga_table.py results ARM.. [--main|--counters|--cost|--probe|--regions|--series
                                 #   --index adds the index, strict-refusal and release-gate counters (17); gigaidx_tables.sh regenerates findings/17-gigablock-index-tables.md
 evac_table.py results ARM[/runN].. [--main|--evac|--series|--census]   # evacuation tables (23): containment with the census of movable pages inside the tainted regions, the evac_* counters and
                                 #   kcompactd cost per block / per evacuated page, the sampler series, the end-of-run census per region; ARM/runN selects one run
+thp24_table.py results ARM[/runN].. [--series|--cost|--csv|--creep] [--every N]   # long-horizon tables (24): per hour (or every N samples) the mix's THP fallback share, the probe's
+                                #   success and latency, polluted pageblocks by page_owner / kpageflags / content, regions tainted, free order-9/10 supply, fresh claims; --cost the direct
+                                #   compaction and reclaim, daemon CPU, watermark passes, residents and kernel memory per hour; --creep the resident population
 bpf_table.py results ARM.. [--hook|--series]          # eBPF hook tables: policy, containment counters, index check, churn work; per-callback hook calls, program calls, refusals, differs-from-built-in, latency percentiles from the kernel histogram (21)
 leak_analyze.py RESULTS/arm/runX > report.md             # for a run made with SUITE_ENV=LEAK=1: which non-movable pages sit in Movable-labelled blocks, migrated vs allocated in place
 residue_run.sh NAME PORT        # boot a guest for the residue study (optional second disk DISK2=), residue_steps.sh NAME PORT MODE = the removal steps over ssh (09)
@@ -113,6 +120,7 @@ suite_giga.sh                   # suite_wm.sh + Rik's gigablock_* vmstat counter
 suite_gigaidx.sh                # suite_giga.sh + tokens idx / noseed / relgate / strict -> vm.gigablock_{index,claim_ahead,release_gate,movable_strict}, the index dump in every snapshot (17);
                                 #   gigaidx_index_check.sh = guest side of the back-to-back index check
 suite_wm23.sh                   # suite_wm.sh + token evac[<N>] (vm.steer_evacuate) and the census region_movable23.py in every sample and snapshot (23)
+suite_wm24.sh                   # suite_wm.sh + tokens long / creep<N> and the extended sampler (24); creep_resident.c is the resident it spawns (compiled in the guest)
 suite_bpf.sh                    # suite_wm.sh + tokens fixed / alt (attach a steer_policy_ops program with bpf/build/steer_load), vm.steer_hook_timing, the program's own counters in every cost file and sample (21)
 snap.sh, probe.sh               # one snapshot / one THP + hugetlb probe (probe.sh unchanged so that the old column stays comparable)
 probe_1g.sh OUT TAG [N]         # the 1 GiB hugetlb probe with kprobes on the alloc_contig path, three passes (as is / after lru_add_drain_all / after a root-fs journal flush),

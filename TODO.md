@@ -223,3 +223,12 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   `GStep` to an `HStep`; zone-boundary units as boot taint per level.
 - [ ] **Per-level counters for the measurement rules**: `claim_fresh_j`, `walk_miss_j`, `fresh_reserve_miss_j`, `viol_j` per level, and
   the clean-unit census by `page_owner` per level as the headline (regions opened, not residue, at every level).
+- [ ] **The unsteered control under the long creep** (`24` §4 item 6): `base` (v7.3 unpatched) with the same `longcreep60` tokens, 24 h,
+  in one batch with `steer4` — does pageblock pollution grow without bound when no steering packs it, and at what level does the
+  THP rate fall (Rik's 74 % → 42 % comparison)? `24` could not separate the arms' THP rates because both carry steering.
+- [ ] **A growing creep** (`24` §5): lifetimes of days or a rising arrival rate, so that the live non-movable volume keeps growing
+  past one region's claimable capacity several times — the volume term taken repeatedly, and the production form's step cost per
+  tainted region (`24` §3.5) measured at 3, 4, 5 regions.
+- [ ] **The strict refusal's THP bursts** (`24` §3.2): one probe of 129 `MADV_HUGEPAGE` faults got 0 THPs with 2.6 GiB free; count
+  such refusals per hour (`mov_refused_strict` is per attempt, not per fault) and decide whether a refused THP fault should fall to
+  direct compaction before falling back.

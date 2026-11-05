@@ -385,6 +385,20 @@ no worse than the control's; every default stays. What remains of them is filed 
     blocks is the measure. Open: route order ≥ pageblock_order requests through the index in his tree (one condition), the
     DMA spill of strict refusal, repeats of the single index runs (TODO).
 
+10. **Does the THP rate decay over a long horizon?** (2026-11-05, `24-thp-decay.md`): the production mix for 24 h with a slow
+    non-movable creep mimicking long uptime (60 residents/h with 1–5 h lives: page tables, open small files, idle threads — Rik's
+    buildup slowed down), control `steer4` and the production form side by side. **Neither arm's THP rate decayed and the curves
+    did not separate**: the mix's fallback share stayed at 0.06–0.09 % (control) and 0.05–0.13 % (production form) in every hour.
+    Pageblock pollution saturated at 9.5 % of blocks on both arms once the resident population plateaued and did not grow under 18 h
+    of turnover: steering with the exact index, present in both arms, packs the creep densely at block granularity, so the reserve,
+    the refusal and the watermark change nothing a 2 MiB fault sees. The region count separated in the first hour (control 8 forced
+    opens, 6 of 8 tainted, 2 clean by page_owner at the end; production form 1 open at h 12.9 when region 8 was full to the reserve,
+    3 of 8 tainted, 5 clean, 0 breaches, 0 misses). kcompactd 70 → 55 s per hour (constant in time; 1.7 % of a CPU); the
+    requester-side cost is flat in time but stepped ×3.3 (direct reclaim) when the tainted count went 2 → 3; the control's direct
+    compaction grew +15 % stalls per hour over the day at constant success. The THP-rate case for the production form over a
+    steered control cannot be made from this mix at 8 GiB; the capability is the region census. Open: the same creep on an
+    unsteered `base` kernel (the comparison Rik's 74 % vs 42 % was).
+
 ## 9. Reproduce
 
 ```bash
