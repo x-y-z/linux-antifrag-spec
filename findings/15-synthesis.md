@@ -268,6 +268,13 @@ no worse than the control's; every default stays. What remains of them is filed 
 4. **Evacuation was never prototyped.** `MStep.evacuate` keeps every invariant; patch 10's
    intra-region passes produce a tainted region's blocks from its own fragments, which is not the
    same as moving its movable content out. Its liveness is also not stated in Lean.
+   *(2026-11-05: prototyped — `23-evacuation.md`: `steer-wm` patch 14, kcompactd's inverted scanner pair under the obligations of
+   10 §3b, `vm.steer_evacuate` off by default. It keeps the tainted region's Movable-labelled blocks wholly free between storms and
+   lets the storm pack 50 more blocks into it, but the count stays boot + 1 on both mixes, the strict refusal's requester-side cost is
+   not measurably reduced (pilot THP fallback 2.46 % vs 2.68 %, inside the arm's spread; on a full machine every freed block is retaken
+   by a THP fault), soft + evacuation loses the count on the pilot (80 opens, 6–7 of 8 tainted, THP fallback 8.2 %), and it costs
+   +30–35 % kcompactd CPU (1.9 ms per block of inventory vs patch 10's 1.5). Liveness is stated from the counters, not in Lean: the gate
+   cannot see movable pages inside non-movable-labelled blocks, which is all of the residue; 11 % of sweeps are stuck. Default stays off.)*
 5. **Block granularity and the pcp layer** are still outside the model (04 §8 items 2–3); 11 §5.2
    found the block-granularity gap empirically (K must be counted in whole free pageblocks because a
    claim under `ALLOC_NOFRAGMENT` takes order-≥ 9 buddies only).

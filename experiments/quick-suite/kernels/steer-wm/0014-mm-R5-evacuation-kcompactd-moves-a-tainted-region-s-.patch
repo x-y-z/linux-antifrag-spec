@@ -1,0 +1,1067 @@
+From dd4d5f88dda3d34a8a395780bbd2093b598ab08a Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 4 Nov 2026 18:59:21 +0000
+Subject: [PATCH] =?UTF-8?q?mm:=20R5=20evacuation=20=E2=80=94=20kcompactd?=
+ =?UTF-8?q?=20moves=20a=20tainted=20region's=20movable=20content=20into=20?=
+ =?UTF-8?q?a=20clean=20region=20(steer-wm=20patch=2014)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+vm.steer_evacuate = N (default 0 = off; MM-specs 04 §3.4, findings/23): with
+the reserve on, kcompactd runs an inverted scanner pair whenever a tainted
+region holds at least N pageblocks' worth of movable content — the used
+pages of its Movable blocks by patch 3's per-block free counts, less the
+reserved pages they held at boot — and a clean region of the zone has room:
+the migrate scanner over the tainted source region from a per-region cursor,
+the free scanner over the clean target region, order -1, MIGRATE_SYNC_LIGHT,
+no skip hints. The inverse of patch 10's intra-region pass, which assembles a
+tainted region's blocks from its own fragments but leaves its movable
+content inside. This is the liveness side of R5 (ModelGaps.MStep.evacuate,
+proved to keep every invariant); it never changes a label.
+
+Per pass: at most 4 pageblocks of isolated pages, 8 passes per wake; a pass
+ends when the source is swept (cursor reset, sweep epoch +1), the target has
+no free page left, the budget is spent, or the target got tainted. Targets:
+the clean region's fragments, or its whole free blocks only while it keeps
+more than r + 2 of them and the zone stays above vm.steer_wm_blocks (the
+split guard; obligation (ii) of 10 §3b stays satisfiable). Under the same
+guard folios of pageblock order (THP) are isolated too; larger ones never.
+A block whose isolated pages all fail to migrate is skipped for 4 sweeps
+(one byte per pageblock: epoch + 1; Rik van Riel's resistance record with a
+cheaper key); a sweep that migrated nothing defers the region 30 s; no
+source / no target backs the zone off 0.5 s .. 4 s.
+
+While evacuation is on, two of the three channels that refill a tainted
+region with movable content are closed: ordinary compaction places no
+migration target inside a tainted region (its free scanner starts at the
+top of the zone, in the boot-tainted region), and steer_mov_pick() prefers a
+clean region's buddy — at this order after a bounded walk, or at a higher
+order (defer) — when the head is a tainted region's block above its
+reserve. Order-0 movable allocations into the tainted region's fragments
+stay open. The watermark pass prefers clean regions while evacuation is on.
+The strict refusal is untouched: it fires in the same situation as before.
+
+Counters evac_* in /sys/kernel/debug/steer (passes, sweeps and stuck sweeps,
+pages isolated / migrated / failed, whole blocks the source gained, no
+target, target exhausted / split / tainted, ordinary targets refused inside
+tainted regions, resistance marks and skips, clean-first picks) and a
+per-zone line with the per-region movable estimate in pageblocks, cursors,
+epochs and fresh resistance marks.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  18 ++
+ mm/compaction.c        | 197 +++++++++++++++++--
+ mm/internal.h          |  72 +++++++
+ mm/mm_init.c           |   9 +
+ mm/page_alloc.c        | 431 ++++++++++++++++++++++++++++++++++++++++-
+ 5 files changed, 703 insertions(+), 24 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 3057a1c633db..933ea672c5d5 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1147,6 +1147,24 @@ struct zone {
+ 	unsigned long		steer_wm_backoff;
+ 	unsigned long		steer_wm_last_wake;
+ 	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
++	/*
++	 * R5 evacuation (patch 14, MM-specs findings/23): kcompactd moves the
++	 * movable content of a tainted region into a clean region when the
++	 * region holds at least vm.steer_evacuate pageblocks' worth of it.
++	 * steer_evac_cursor: pfn where the last pass over the region stopped
++	 * (0 = region start); steer_evac_epoch: sweeps completed (mod 256);
++	 * steer_evac_resist: per pageblock, epoch + 1 when a migration round
++	 * out of it failed every page (0 = none); steer_evac_rsv: reserved
++	 * pages inside Movable blocks at boot (not movable content).
++	 */
++	unsigned long		steer_evac_next;
++	unsigned long		steer_evac_backoff;
++	unsigned long		steer_evac_cursor[STEER_MAX_REGIONS];
++	unsigned long		steer_evac_region_next[STEER_MAX_REGIONS];
++	unsigned long		steer_evac_sweep_pages[STEER_MAX_REGIONS];
++	unsigned int		steer_evac_rsv[STEER_MAX_REGIONS];
++	u8			steer_evac_epoch[STEER_MAX_REGIONS];
++	u8			*steer_evac_resist;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/mm/compaction.c b/mm/compaction.c
+index cb62b2310614..54a05bfdf9e5 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -1065,7 +1065,8 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 			const unsigned int order = compound_order(page);
+ 
+ 			/* Skip based on page order and compaction target order. */
+-			if (skip_isolation_on_order(order, cc->order)) {
++			if (skip_isolation_on_order(order, cc->order) &&
++			    !(cc->steer_evac && cc->evac_thp && order == pageblock_order)) {
+ 				if (order <= MAX_PAGE_ORDER) {
+ 					low_pfn += (1UL << order) - 1;
+ 					nr_scanned += (1UL << order) - 1;
+@@ -1214,7 +1215,9 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 			 */
+ 			if (unlikely(skip_isolation_on_order(folio_order(folio),
+ 							     cc->order) &&
+-				     !cc->alloc_contig)) {
++				     !cc->alloc_contig &&
++				     !(cc->steer_evac && cc->evac_thp &&
++				       folio_order(folio) == pageblock_order))) {
+ 				low_pfn += folio_nr_pages(folio) - 1;
+ 				nr_scanned += folio_nr_pages(folio) - 1;
+ 				folio_set_lru(folio);
+@@ -1450,10 +1453,22 @@ static bool suitable_migration_target(struct compact_control *cc,
+ 		 * the only small danger is that we skip a potentially suitable
+ 		 * pageblock, so it's not worth to check order for valid range.
+ 		 */
+-		if (buddy_order_unsafe(page) >= order)
+-			return false;
++		if (buddy_order_unsafe(page) >= order) {
++			/*
++			 * Evacuation pass: a whole free block of the clean target
++			 * region may be split for targets under the split guard
++			 * (findings/23 §1.2).
++			 */
++			if (!cc->steer_evac || !steer_evac_split_ok(cc->zone, cc->evac_dst))
++				return false;
++			steer_evac_add(STEER_EVAC_TARGET_SPLIT, 1);
++		}
+ 	}
+ 
++	/* Evacuation on: no ordinary compaction target inside a tainted region */
++	if (!cc->steer_wm && !steer_evac_target_ok(cc->zone, page_to_pfn(page)))
++		return false;
++
+ 	/*
+ 	 * R5: migration targets may not eat into a tainted region's reserve,
+ 	 * whatever the compaction priority (ignore_block_suitable is about
+@@ -1637,7 +1652,8 @@ static void fast_isolate_freepages(struct compact_control *cc)
+ 			pfn = page_to_pfn(freepage);
+ 
+ 			/* R5: not a target if it would take a tainted region below its reserve */
+-			if (!steer_compact_target_ok(cc->zone, pfn, order)) {
++			if (!steer_compact_target_ok(cc->zone, pfn, order) ||
++			    !steer_evac_target_ok(cc->zone, pfn)) {
+ 				if (order_scanned >= limit)
+ 					break;
+ 				continue;
+@@ -1782,7 +1798,8 @@ static void isolate_freepages(struct compact_control *cc)
+ 	block_start_pfn = pageblock_start_pfn(isolate_start_pfn);
+ 	block_end_pfn = min(block_start_pfn + pageblock_nr_pages,
+ 						zone_end_pfn(zone));
+-	low_pfn = pageblock_end_pfn(cc->migrate_pfn);
++	/* Evacuation pass: the free scanner is pinned to the clean target region */
++	low_pfn = cc->steer_evac ? cc->evac_dst_lo : pageblock_end_pfn(cc->migrate_pfn);
+ 	stride = cc->mode == MIGRATE_ASYNC ? COMPACT_CLUSTER_MAX : 1;
+ 
+ 	/*
+@@ -1866,6 +1883,9 @@ static void isolate_freepages(struct compact_control *cc)
+ 	 * and the loop terminated due to isolate_start_pfn < low_pfn
+ 	 */
+ 	cc->free_pfn = isolate_start_pfn;
++	/* Evacuation pass: the target region has nothing more for us */
++	if (cc->steer_evac && block_start_pfn < low_pfn)
++		cc->evac_free_done = true;
+ }
+ 
+ /*
+@@ -2122,7 +2142,7 @@ static isolate_migrate_t isolate_migratepages(struct compact_control *cc)
+ {
+ 	unsigned long block_start_pfn;
+ 	unsigned long block_end_pfn;
+-	unsigned long low_pfn;
++	unsigned long low_pfn, limit_pfn;
+ 	struct page *page;
+ 	const isolate_mode_t isolate_mode =
+ 		(sysctl_compact_unevictable_allowed ? ISOLATE_UNEVICTABLE : 0) |
+@@ -2149,11 +2169,14 @@ static isolate_migrate_t isolate_migratepages(struct compact_control *cc)
+ 	/* Only scan within a pageblock boundary */
+ 	block_end_pfn = pageblock_end_pfn(low_pfn);
+ 
++	/* Evacuation pass: the migrate scanner is pinned to the tainted source region */
++	limit_pfn = cc->steer_evac ? cc->steer_hi : cc->free_pfn;
++
+ 	/*
+ 	 * Iterate over whole pageblocks until we find the first suitable.
+ 	 * Do not cross the free scanner.
+ 	 */
+-	for (; block_end_pfn <= cc->free_pfn;
++	for (; block_end_pfn <= limit_pfn;
+ 			fast_find_block = false,
+ 			cc->migrate_pfn = low_pfn = block_end_pfn,
+ 			block_start_pfn = block_end_pfn,
+@@ -2174,10 +2197,15 @@ static isolate_migrate_t isolate_migratepages(struct compact_control *cc)
+ 
+ 			next_pfn = skip_offline_sections(block_start_pfn);
+ 			if (next_pfn)
+-				block_end_pfn = min(next_pfn, cc->free_pfn);
++				block_end_pfn = min(next_pfn, limit_pfn);
+ 			continue;
+ 		}
+ 
++		/* Evacuation pass: a block whose pages all failed to migrate recently */
++		if (cc->steer_evac && pageblock_aligned(low_pfn) &&
++		    steer_evac_block_resists(cc->zone, low_pfn))
++			continue;
++
+ 		/*
+ 		 * If isolation recently failed, do not retry. Only check the
+ 		 * pageblock once. COMPACT_CLUSTER_MAX causes a pageblock
+@@ -2313,6 +2341,24 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 	const int migratetype = cc->migratetype;
+ 	int ret;
+ 
++	/*
++	 * R5 evacuation pass: the scanners run over two regions, so the pfn
++	 * test below does not apply. Complete when the migrate scanner has
++	 * swept the source region; partial when the target is exhausted, the
++	 * per-pass budget is spent, or the target region got tainted.
++	 */
++	if (cc->steer_evac) {
++		if (cc->migrate_pfn >= cc->steer_hi)
++			return COMPACT_COMPLETE;
++		if (cc->evac_free_done || cc->evac_isolated >= STEER_EVAC_PASS_PAGES)
++			return COMPACT_PARTIAL_SKIPPED;
++		if (READ_ONCE(cc->zone->steer_nm[cc->evac_dst])) {
++			cc->evac_target_tainted = true;
++			return COMPACT_PARTIAL_SKIPPED;
++		}
++		return COMPACT_CONTINUE;
++	}
++
+ 	/* Compaction run completes if the migrate and free scanner meet */
+ 	if (compact_scanners_met(cc)) {
+ 		/* Let the next compaction start anew. */
+@@ -2666,7 +2712,11 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 	 * by ensuring the values are within zone boundaries.
+ 	 */
+ 	cc->fast_start_pfn = 0;
+-	if (cc->steer_wm) {
++	if (cc->steer_evac) {
++		/* R5 evacuation pass: source region from its cursor, target region from its top */
++		cc->migrate_pfn = cc->evac_cursor;
++		cc->free_pfn = pageblock_start_pfn(cc->evac_dst_hi - 1);
++	} else if (cc->steer_wm) {
+ 		/* R5 watermark pass: both scanners stay inside one 1 GiB region */
+ 		cc->migrate_pfn = cc->steer_lo;
+ 		cc->free_pfn = pageblock_start_pfn(cc->steer_hi - 1);
+@@ -2763,6 +2813,16 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 
+ 		trace_mm_compaction_migratepages(nr_migratepages, nr_succeeded);
+ 
++		if (cc->steer_evac) {
++			unsigned int ok = min(nr_succeeded, nr_migratepages);
++
++			cc->evac_isolated += nr_migratepages;
++			cc->evac_migrated += ok;
++			cc->evac_failed += nr_migratepages - ok;
++			steer_evac_note_block(cc->zone, pageblock_start_pfn(cc->migrate_pfn - 1),
++					      nr_migratepages, ok);
++		}
++
+ 		/* All pages were either migrated or will be released */
+ 		cc->nr_migratepages = 0;
+ 		if (err) {
+@@ -2771,9 +2831,14 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 			 * migrate_pages() may return -ENOMEM when scanners meet
+ 			 * and we want compact_finished() to detect it
+ 			 */
+-			if (err == -ENOMEM && !compact_scanners_met(cc)) {
+-				ret = COMPACT_CONTENDED;
+-				goto out;
++			if (err == -ENOMEM) {
++				if (cc->steer_evac) {
++					/* no target page for a folio: the pass ends as target-exhausted */
++					cc->evac_free_done = true;
++				} else if (!compact_scanners_met(cc)) {
++					ret = COMPACT_CONTENDED;
++					goto out;
++				}
+ 			}
+ 			/*
+ 			 * If an ASYNC or SYNC_LIGHT fails to migrate a page
+@@ -3114,7 +3179,8 @@ void compaction_unregister_node(struct node *node)
+ static inline bool kcompactd_work_requested(pg_data_t *pgdat)
+ {
+ 	return pgdat->kcompactd_max_order > 0 || kthread_should_stop() ||
+-		pgdat->proactive_compact_trigger || steer_node_blocks_low(pgdat);
++		pgdat->proactive_compact_trigger || steer_node_blocks_low(pgdat) ||
++		steer_node_evac_due(pgdat);
+ }
+ 
+ /*
+@@ -3188,6 +3254,98 @@ void steer_wm_kcompactd(pg_data_t *pgdat)
+ 	}
+ }
+ 
++/*
++ * R5 evacuation (MM-specs patch 14, findings/23): while a tainted region
++ * holds at least vm.steer_evacuate pageblocks' worth of movable content and
++ * a clean region of the zone has room, run the inverted scanner pair — the
++ * migrate scanner over the tainted region from its cursor, the free scanner
++ * over the clean region — for at most STEER_EVAC_PASS_PAGES isolated pages
++ * per pass and 8 passes per wake. The watermark pass above keeps the first
++ * claim on the daemon; this is the liveness side of R5 (04 §3.4,
++ * MStep.evacuate), it never changes a label.
++ */
++void steer_evac_kcompactd(pg_data_t *pgdat)
++{
++	int zoneid;
++
++	for (zoneid = 0; zoneid < MAX_NR_ZONES; zoneid++) {
++		struct zone *zone = &pgdat->node_zones[zoneid];
++		int passes = 0;
++
++		if (!populated_zone(zone) || !steer_evac_on(zone) ||
++		    time_before(jiffies, READ_ONCE(zone->steer_evac_next)))
++			continue;
++		if (!__compaction_suitable(zone, pageblock_order, min_wmark_pages(zone),
++					   zoneid, zone_page_state(zone, NR_FREE_PAGES))) {
++			steer_evac_zone_backoff(zone, false);
++			continue;
++		}
++		while (passes < 8 && !kthread_should_stop()) {
++			struct compact_control cc = {
++				.order = -1,
++				.search_order = -1,
++				.highest_zoneidx = zoneid,
++				.mode = MIGRATE_SYNC_LIGHT,
++				.ignore_skip_hint = true,
++				.no_set_skip_hint = true,
++				.gfp_mask = GFP_KERNEL,
++				.alloc_flags = ALLOC_WMARK_MIN,
++				.steer_evac = true,
++			};
++			unsigned long cursor;
++			long before, after, mov;
++			int src, dst;
++			bool sweep_done;
++
++			src = steer_evac_pick(zone, &dst, &mov);
++			if (src < 0) {
++				steer_evac_add(STEER_EVAC_NO_SOURCE, 1);
++				steer_evac_zone_backoff(zone, false);
++				break;
++			}
++			if (dst < 0) {
++				steer_evac_add(STEER_EVAC_NO_TARGET, 1);
++				steer_evac_zone_backoff(zone, false);
++				break;
++			}
++			cc.zone = zone;
++			cc.evac_src = src;
++			cc.evac_dst = dst;
++			steer_region_pfns(zone, src, &cc.steer_lo, &cc.steer_hi);
++			steer_region_pfns(zone, dst, &cc.evac_dst_lo, &cc.evac_dst_hi);
++			cursor = READ_ONCE(zone->steer_evac_cursor[src]);
++			if (cursor < cc.steer_lo || cursor >= cc.steer_hi)
++				cursor = cc.steer_lo;
++			cc.evac_cursor = cursor;
++			cc.evac_thp = steer_evac_split_ok(zone, dst);
++			before = READ_ONCE(zone->steer_free_blocks[src]);
++			compact_zone(&cc, NULL);
++			/* freed source pages sit on the pcp lists until drained; let them coalesce */
++			drain_all_pages(zone);
++			after = READ_ONCE(zone->steer_free_blocks[src]);
++			sweep_done = cc.migrate_pfn >= cc.steer_hi;
++			steer_evac_pass_done(zone, src, after - before, cc.evac_migrated,
++					     sweep_done, cc.migrate_pfn);
++			if (cc.evac_free_done)
++				steer_evac_add(STEER_EVAC_TARGET_EXHAUSTED, 1);
++			if (cc.evac_target_tainted)
++				steer_evac_add(STEER_EVAC_TARGET_TAINTED, 1);
++			steer_evac_add(STEER_EVAC_ISOLATED, cc.evac_isolated);
++			steer_evac_add(STEER_EVAC_MIGRATED, cc.evac_migrated);
++			steer_evac_add(STEER_EVAC_FAILED, cc.evac_failed);
++			steer_evac_add(STEER_EVAC_MIGRATE_SCANNED, cc.total_migrate_scanned);
++			steer_evac_add(STEER_EVAC_FREE_SCANNED, cc.total_free_scanned);
++			count_compact_events(KCOMPACTD_MIGRATE_SCANNED, cc.total_migrate_scanned);
++			count_compact_events(KCOMPACTD_FREE_SCANNED, cc.total_free_scanned);
++			steer_evac_zone_backoff(zone, cc.evac_migrated > 0 || after > before);
++			passes++;
++			cond_resched();
++			if (!cc.evac_migrated && after <= before)
++				break;
++		}
++	}
++}
++
+ static bool kcompactd_node_suitable(pg_data_t *pgdat)
+ {
+ 	int zoneid;
+@@ -3349,7 +3507,8 @@ static int kcompactd(void *p)
+ 		 * R5 watermark: a zone that backed off is retried when the
+ 		 * back-off expires, which nothing else wakes us for; poll.
+ 		 */
+-		if (steer_node_wm_on(pgdat) && timeout > default_timeout)
++		if ((steer_node_wm_on(pgdat) || steer_node_evac_on(pgdat)) &&
++		    timeout > default_timeout)
+ 			timeout = default_timeout;
+ 		trace_mm_compaction_kcompactd_sleep(pgdat->node_id);
+ 		if (wait_event_freezable_timeout(pgdat->kcompactd_wait,
+@@ -3362,6 +3521,9 @@ static int kcompactd(void *p)
+ 			/* R5 watermark: keep whole blocks outside the reserve */
+ 			if (steer_node_blocks_low(pgdat))
+ 				steer_wm_kcompactd(pgdat);
++			/* R5 evacuation: move a tainted region's movable content out */
++			if (steer_node_evac_due(pgdat))
++				steer_evac_kcompactd(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 			/*
+ 			 * Reset the timeout value. The defer timeout from
+@@ -3384,6 +3546,11 @@ static int kcompactd(void *p)
+ 			steer_wm_kcompactd(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 		}
++		if (steer_node_evac_due(pgdat)) {
++			psi_memstall_enter(&pflags);
++			steer_evac_kcompactd(pgdat);
++			psi_memstall_leave(&pflags);
++		}
+ 		if (should_proactive_compact_node(pgdat)) {
+ 			unsigned int prev_score, score;
+ 
+diff --git a/mm/internal.h b/mm/internal.h
+index a3da24c27a7e..1fa8229cefb2 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -861,6 +861,23 @@ struct compact_control {
+ 	bool steer_wm;			/* R5 watermark pass of kcompactd over [steer_lo, steer_hi) */
+ 	unsigned long steer_lo;
+ 	unsigned long steer_hi;
++	/*
++	 * R5 evacuation pass (patch 14): migrate scanner over the tainted
++	 * source region [steer_lo, steer_hi) from evac_cursor, free scanner over
++	 * the clean target region [evac_dst_lo, evac_dst_hi).
++	 */
++	bool steer_evac;
++	bool evac_thp;			/* may isolate pageblock_order folios (whole-block targets under the split guard) */
++	bool evac_free_done;		/* the target region has no free page left for us */
++	bool evac_target_tainted;	/* the target region was tainted during the pass */
++	int evac_src;
++	int evac_dst;
++	unsigned long evac_dst_lo;
++	unsigned long evac_dst_hi;
++	unsigned long evac_cursor;
++	unsigned long evac_isolated;	/* pages isolated by the migrate scanner in this pass */
++	unsigned long evac_migrated;
++	unsigned long evac_failed;
+ };
+ 
+ /*
+@@ -1696,4 +1713,59 @@ enum steer_wm_stat {
+ };
+ void steer_wm_add(enum steer_wm_stat s, long n);
+ 
++/*
++ * R5 evacuation (patch 14, findings/23): the movable content of a tainted
++ * region moved into a clean region by kcompactd, the inverse of the
++ * watermark pass. steer_evac_on: vm.steer_evacuate > 0 with the reserve on.
++ */
++#define STEER_EVAC_PASS_PAGES	(4UL * pageblock_nr_pages)	/* isolated pages per pass at most */
++bool steer_evac_on(struct zone *zone);
++bool steer_node_evac_on(pg_data_t *pgdat);
++bool steer_node_evac_due(pg_data_t *pgdat);
++long steer_region_mov_est(struct zone *zone, int r);
++int steer_evac_pick(struct zone *zone, int *dst, long *mov_pages);
++void steer_evac_pass_done(struct zone *zone, int src, long gained, unsigned long migrated,
++			  bool sweep_done, unsigned long cursor);
++void steer_evac_zone_backoff(struct zone *zone, bool progress);
++bool steer_evac_split_ok(struct zone *zone, int r);
++bool steer_evac_target_ok(struct zone *zone, unsigned long pfn);
++bool steer_evac_block_resists(struct zone *zone, unsigned long pfn);
++void steer_evac_note_block(struct zone *zone, unsigned long pfn, unsigned long isolated,
++			   unsigned long migrated);
++void steer_evac_kcompactd(pg_data_t *pgdat);
++static inline void steer_region_pfns(struct zone *zone, int r, unsigned long *lo,
++				     unsigned long *hi)
++{
++	*lo = max(zone->zone_start_pfn,
++		  (zone->steer_first_region + r) << STEER_REGION_ORDER);
++	*hi = min(zone_end_pfn(zone),
++		  (zone->steer_first_region + r + 1) << STEER_REGION_ORDER);
++}
++enum steer_evac_stat {
++	STEER_EVAC_PASSES,		/* kcompactd evacuation passes */
++	STEER_EVAC_SWEEPS,		/* passes whose migrate scanner reached the source region's end */
++	STEER_EVAC_SWEEPS_STUCK,	/* sweeps that migrated no page at all */
++	STEER_EVAC_ISOLATED,		/* pages isolated from the source */
++	STEER_EVAC_MIGRATED,		/* ... migrated into the target */
++	STEER_EVAC_FAILED,		/* ... put back (migration failed) */
++	STEER_EVAC_BLOCKS_FREED,	/* whole free blocks the source gained over passes (inventory delta) */
++	STEER_EVAC_NOPROGRESS,		/* passes with no page migrated and no block gained */
++	STEER_EVAC_BACKOFF,		/* zone-level back-offs */
++	STEER_EVAC_NO_SOURCE,		/* due by the poll, no source by the pick */
++	STEER_EVAC_NO_TARGET,		/* a source but no clean region with room */
++	STEER_EVAC_TARGET_EXHAUSTED,	/* passes that ran the target out of free pages */
++	STEER_EVAC_TARGET_SPLIT,	/* whole free blocks of the target offered to the free scanner (split guard) */
++	STEER_EVAC_TARGET_TAINTED,	/* passes stopped because the target got tainted */
++	STEER_EVAC_TARGET_REFUSED,	/* ordinary compaction targets refused inside tainted regions */
++	STEER_EVAC_RESIST_MARKED,	/* blocks marked: a round isolated pages and migrated none */
++	STEER_EVAC_RESIST_SKIPPED,	/* blocks skipped by the migrate scanner for a fresh mark */
++	STEER_EVAC_PICK_CLEAN,		/* movable picks redirected from a tainted head to a clean buddy */
++	STEER_EVAC_PICK_CLEAN_DEFER,	/* ... deferred to a higher order with a clean buddy */
++	STEER_EVAC_PICK_CLEAN_MISS,	/* ... walk missed, tainted head taken */
++	STEER_EVAC_MIGRATE_SCANNED,
++	STEER_EVAC_FREE_SCANNED,
++	NR_STEER_EVAC_STATS,
++};
++void steer_evac_add(enum steer_evac_stat s, long n);
++
+ #endif	/* __MM_INTERNAL_H */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 500d49e3fcc6..6f46486b1057 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1418,11 +1418,20 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	zone->steer_wm_next = 0;
+ 	zone->steer_wm_backoff = 0;
+ 	zone->steer_wm_last_wake = 0;
++	memset(zone->steer_evac_cursor, 0, sizeof(zone->steer_evac_cursor));
++	memset(zone->steer_evac_region_next, 0, sizeof(zone->steer_evac_region_next));
++	memset(zone->steer_evac_sweep_pages, 0, sizeof(zone->steer_evac_sweep_pages));
++	memset(zone->steer_evac_rsv, 0, sizeof(zone->steer_evac_rsv));
++	memset(zone->steer_evac_epoch, 0, sizeof(zone->steer_evac_epoch));
++	zone->steer_evac_next = 0;
++	zone->steer_evac_backoff = 0;
+ 	zone->block_free_base = pageblock_start_pfn(zone_start_pfn);
+ 	zone->block_free_n = size ? ((zone_start_pfn + size - 1) >> pageblock_order)
+ 				    - (zone->block_free_base >> pageblock_order) + 1 : 0;
+ 	zone->block_free = zone->block_free_n ?
+ 		steer_zone_alloc(zone->block_free_n * sizeof(unsigned short)) : NULL;
++	zone->steer_evac_resist = zone->block_free_n ?
++		steer_zone_alloc(zone->block_free_n * sizeof(u8)) : NULL;
+ 	zone->steer_free = zone->steer_nregions ?
+ 		steer_zone_alloc((size_t)zone->steer_nregions * MIGRATE_TYPES *
+ 				 NR_PAGE_ORDERS * sizeof(unsigned int)) : NULL;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 42f2bfc27b13..1c3a47bc53bd 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -621,6 +621,34 @@ int steer_wm_blocks __read_mostly;
+  * (fresh_reserve_miss, walk_miss) cannot produce a placement.
+  */
+ int steer_r4 __read_mostly = 1;
++/*
++ * vm.steer_evacuate (default 0 = off): R5 evacuation (MM-specs 04 §3.4,
++ * findings/23). With the reserve on, kcompactd moves the movable content of
++ * a tainted region into a clean region of the same zone — the inverse of
++ * patch 10's intra-region pass — whenever a tainted region holds at least
++ * this many pageblocks' worth of movable content (as the per-block free
++ * counts estimate it) and a clean region has room. Targets are the clean
++ * region's fragments, or its whole free blocks while it keeps more than
++ * r + 2 of them and the zone stays above the watermark. While it is on,
++ * ordinary compaction places no target inside a tainted region and the
++ * movable pick prefers a clean region's buddy over a tainted region's
++ * (above r), so that the content stays out.
++ */
++int steer_evacuate __read_mostly;
++#define STEER_EVAC_RESIST_DEFER		(30 * HZ)
++#define STEER_EVAC_RESIST_SWEEPS	4
++static atomic_long_t steer_evac_stat[NR_STEER_EVAC_STATS];
++static const char * const steer_evac_stat_name[NR_STEER_EVAC_STATS] = {
++	"evac_passes", "evac_sweeps", "evac_sweeps_stuck", "evac_isolated", "evac_migrated",
++	"evac_failed", "evac_blocks_freed", "evac_noprogress", "evac_backoff", "evac_no_source",
++	"evac_no_target", "evac_target_exhausted", "evac_target_split", "evac_target_tainted",
++	"evac_target_refused", "evac_resist_marked", "evac_resist_skipped", "evac_pick_clean",
++	"evac_pick_clean_defer", "evac_pick_clean_miss", "evac_migrate_scanned", "evac_free_scanned" };
++
++void steer_evac_add(enum steer_evac_stat s, long n)
++{
++	atomic_long_add(n, &steer_evac_stat[s]);
++}
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -920,7 +948,7 @@ int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi
+ {
+ 	int r, best = -1;
+ 	long best_frag = 0;
+-	bool best_tainted = false;
++	bool best_tainted = false, best_pref = false;
+ 	unsigned long flags;
+ 
+ 	if (!steer_wm_on(zone))
+@@ -930,15 +958,22 @@ int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi
+ 		long frag = (long)zone->steer_free_pages[r] -
+ 			    ((long)zone->steer_free_blocks[r] << pageblock_order);
+ 		bool t = zone->steer_nm[r] != 0;
++		/*
++		 * Tainted first (produce a block inside a tainted region); with
++		 * evacuation on, clean first — the evacuation pass makes the
++		 * tainted region's blocks and moves its content out (23 §1.3).
++		 */
++		bool pref = steer_evacuate > 0 ? !t : t;
+ 
+ 		if (frag < (long)pageblock_nr_pages ||
+ 		    time_before(jiffies, zone->steer_wm_region_next[r]))
+ 			continue;
+-		if (best < 0 || (t && !best_tainted) ||
+-		    (t == best_tainted && frag > best_frag)) {
++		if (best < 0 || (pref && !best_pref) ||
++		    (pref == best_pref && frag > best_frag)) {
+ 			best = r;
+ 			best_frag = frag;
+ 			best_tainted = t;
++			best_pref = pref;
+ 		}
+ 	}
+ 	spin_unlock_irqrestore(&zone->lock, flags);
+@@ -977,6 +1012,252 @@ void steer_wm_zone_backoff(struct zone *zone, bool progress)
+ 	steer_wm_add(STEER_WM_BACKOFF, 1);
+ }
+ 
++/* ---- R5 evacuation (patch 14, findings/23) ---- */
++
++bool steer_evac_on(struct zone *zone)
++{
++	return steer_evacuate > 0 && steer_reserve_on(zone) && zone->block_free;
++}
++
++bool steer_node_evac_on(pg_data_t *pgdat)
++{
++	int i;
++
++	for (i = 0; i < MAX_NR_ZONES; i++)
++		if (populated_zone(&pgdat->node_zones[i]) && steer_evac_on(&pgdat->node_zones[i]))
++			return true;
++	return false;
++}
++
++/*
++ * Movable content of region r as the kernel can estimate it without walking
++ * pages: the used pages of its Movable/CMA-labelled blocks (patch 3's exact
++ * per-block free counts), less the reserved pages such blocks held at boot.
++ * A lower bound on the model's mov i: movable pages inside non-movable-
++ * labelled blocks are not in it. Read without zone->lock; advisory.
++ */
++long steer_region_mov_est(struct zone *zone, int r)
++{
++	unsigned long pfn, lo, hi;
++	long sum = 0;
++
++	if (!zone->block_free || r < 0 || r >= zone->steer_nregions)
++		return 0;
++	steer_region_pfns(zone, r, &lo, &hi);
++	for (pfn = pageblock_start_pfn(lo); pfn < hi; pfn += pageblock_nr_pages) {
++		unsigned short *p = block_free_slot(zone, pfn);
++		unsigned int f;
++
++		if (!p || !pfn_valid(pfn))
++			continue;
++		if (!is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++			continue;
++		f = READ_ONCE(*p);
++		if (f < pageblock_nr_pages)
++			sum += pageblock_nr_pages - f;
++	}
++	sum -= zone->steer_evac_rsv[r];
++	return sum > 0 ? sum : 0;
++}
++
++static inline long steer_evac_threshold(void)
++{
++	return (long)steer_evacuate << pageblock_order;
++}
++
++static bool steer_zone_evac_due(struct zone *zone)
++{
++	int r;
++
++	if (!steer_evac_on(zone) || time_before(jiffies, READ_ONCE(zone->steer_evac_next)))
++		return false;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		if (!READ_ONCE(zone->steer_nm[r]) ||
++		    time_before(jiffies, READ_ONCE(zone->steer_evac_region_next[r])))
++			continue;
++		if (steer_region_mov_est(zone, r) >= steer_evac_threshold())
++			return true;
++	}
++	return false;
++}
++
++bool steer_node_evac_due(pg_data_t *pgdat)
++{
++	int i;
++
++	for (i = 0; i < MAX_NR_ZONES; i++)
++		if (populated_zone(&pgdat->node_zones[i]) && steer_zone_evac_due(&pgdat->node_zones[i]))
++			return true;
++	return false;
++}
++
++/*
++ * The split guard: may the free scanner split a whole free block of clean
++ * region r for evacuation targets? Only while the region keeps more than
++ * r + 2 whole free blocks (a fresh claim can still open it under rule (ii))
++ * and, with the watermark on, the zone stays above it. Lockless, advisory.
++ */
++bool steer_evac_split_ok(struct zone *zone, int r)
++{
++	if (r < 0 || r >= zone->steer_nregions || READ_ONCE(zone->steer_nm[r]))
++		return false;
++	if (READ_ONCE(zone->steer_free_blocks[r]) <= (unsigned int)steer_reserve + 2)
++		return false;
++	if (steer_wm_on(zone) && steer_avail_blocks(zone) <= steer_wm_blocks + 1)
++		return false;
++	return true;
++}
++
++/*
++ * While evacuation is on, an ordinary compaction pass places no migration
++ * target inside a tainted region (channel 2 of findings/23 §1.1: ordinary
++ * compaction's free scanner starts at the top of the zone, in the
++ * boot-tainted region). The watermark pass over a tainted region is exempt
++ * (its caller does not ask).
++ */
++bool steer_evac_target_ok(struct zone *zone, unsigned long pfn)
++{
++	int r;
++
++	if (!steer_evac_on(zone))
++		return true;
++	r = steer_region_of(zone, pfn);
++	if (r < 0 || !READ_ONCE(zone->steer_nm[r]))
++		return true;
++	steer_evac_add(STEER_EVAC_TARGET_REFUSED, 1);
++	return false;
++}
++
++/*
++ * Source and target of the next pass: the tainted region with the most
++ * movable content (>= vm.steer_evacuate pageblocks, not deferred), and the
++ * clean region with the most free pages the pass may use (fragments, plus
++ * whole blocks above the split guard). Returns the source or -1; *dst = -1
++ * when there is a source but no target.
++ */
++int steer_evac_pick(struct zone *zone, int *dst, long *mov_pages)
++{
++	int r, src = -1, best_dst = -1;
++	long best_mov = 0, best_room = 0;
++
++	*dst = -1;
++	*mov_pages = 0;
++	if (!steer_evac_on(zone))
++		return -1;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		long mov;
++
++		if (!READ_ONCE(zone->steer_nm[r]) ||
++		    time_before(jiffies, READ_ONCE(zone->steer_evac_region_next[r])))
++			continue;
++		mov = steer_region_mov_est(zone, r);
++		if (mov >= steer_evac_threshold() && mov > best_mov) {
++			best_mov = mov;
++			src = r;
++		}
++	}
++	if (src < 0)
++		return -1;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		long fb, room;
++
++		if (r == src || READ_ONCE(zone->steer_nm[r]))
++			continue;
++		fb = READ_ONCE(zone->steer_free_blocks[r]);
++		room = (long)READ_ONCE(zone->steer_free_pages[r]) - (fb << pageblock_order);
++		if (steer_evac_split_ok(zone, r))
++			room += (fb - steer_reserve - 2) << pageblock_order;
++		if (room >= (long)pageblock_nr_pages && room > best_room) {
++			best_room = room;
++			best_dst = r;
++		}
++	}
++	*dst = best_dst;
++	*mov_pages = best_mov;
++	return src;
++}
++
++void steer_evac_pass_done(struct zone *zone, int src, long gained, unsigned long migrated,
++			  bool sweep_done, unsigned long cursor)
++{
++	steer_evac_add(STEER_EVAC_PASSES, 1);
++	if (gained > 0)
++		steer_evac_add(STEER_EVAC_BLOCKS_FREED, gained);
++	zone->steer_evac_sweep_pages[src] += migrated;
++	if (sweep_done) {
++		steer_evac_add(STEER_EVAC_SWEEPS, 1);
++		zone->steer_evac_epoch[src]++;
++		if (!zone->steer_evac_sweep_pages[src]) {
++			/* nothing in the region moved in a whole sweep: leave it alone for a while */
++			steer_evac_add(STEER_EVAC_SWEEPS_STUCK, 1);
++			WRITE_ONCE(zone->steer_evac_region_next[src], jiffies + STEER_EVAC_RESIST_DEFER);
++		}
++		zone->steer_evac_sweep_pages[src] = 0;
++		cursor = 0;
++	} else if (!migrated && gained <= 0) {
++		steer_evac_add(STEER_EVAC_NOPROGRESS, 1);
++		WRITE_ONCE(zone->steer_evac_region_next[src], jiffies + STEER_WM_REGION_DEFER);
++	}
++	WRITE_ONCE(zone->steer_evac_cursor[src], cursor);
++}
++
++void steer_evac_zone_backoff(struct zone *zone, bool progress)
++{
++	if (progress) {
++		zone->steer_evac_backoff = 0;
++		return;
++	}
++	zone->steer_evac_backoff = zone->steer_evac_backoff ?
++		min_t(unsigned long, zone->steer_evac_backoff * 2, STEER_WM_BACKOFF_MAX) :
++		STEER_WM_BACKOFF_MIN;
++	WRITE_ONCE(zone->steer_evac_next, jiffies + zone->steer_evac_backoff);
++	steer_evac_add(STEER_EVAC_BACKOFF, 1);
++}
++
++/* Resistance record: one byte per pageblock, the region's sweep epoch + 1 at the mark. */
++static inline u8 *steer_evac_resist_slot(struct zone *zone, unsigned long pfn)
++{
++	unsigned long b = (pfn - zone->block_free_base) >> pageblock_order;
++
++	return (zone->steer_evac_resist && b < zone->block_free_n) ?
++	       &zone->steer_evac_resist[b] : NULL;
++}
++
++static inline bool steer_evac_mark_fresh(struct zone *zone, int r, u8 m)
++{
++	return m && (u8)(zone->steer_evac_epoch[r] - (u8)(m - 1)) < STEER_EVAC_RESIST_SWEEPS;
++}
++
++/* The migrate scanner skips a block whose isolated pages all failed within the last 4 sweeps. */
++bool steer_evac_block_resists(struct zone *zone, unsigned long pfn)
++{
++	u8 *p = steer_evac_resist_slot(zone, pfn);
++	int r = steer_region_of(zone, pfn);
++
++	if (!p || r < 0 || !steer_evac_mark_fresh(zone, r, READ_ONCE(*p)))
++		return false;
++	steer_evac_add(STEER_EVAC_RESIST_SKIPPED, 1);
++	return true;
++}
++
++/* After a migration round out of the block at pfn: all isolated pages failed -> mark; any success -> clear. */
++void steer_evac_note_block(struct zone *zone, unsigned long pfn, unsigned long isolated,
++			   unsigned long migrated)
++{
++	u8 *p = steer_evac_resist_slot(zone, pfn);
++	int r = steer_region_of(zone, pfn);
++
++	if (!p || r < 0 || !isolated)
++		return;
++	if (migrated) {
++		WRITE_ONCE(*p, 0);
++		return;
++	}
++	if (!steer_evac_mark_fresh(zone, r, READ_ONCE(*p)))
++		steer_evac_add(STEER_EVAC_RESIST_MARKED, 1);
++	WRITE_ONCE(*p, (u8)(zone->steer_evac_epoch[r] + 1));
++}
++
+ /* Must be called after current_gfp_context() which can change gfp_mask */
+ static inline unsigned int alloc_flags_steer(gfp_t gfp_mask)
+ {
+@@ -1020,16 +1301,26 @@ void __init steer_init_reserved(void)
+ 		     pfn += pageblock_nr_pages) {
+ 			unsigned long p, bend = min(pfn + pageblock_nr_pages, end);
+ 			int r = steer_region_of(zone, pfn);
++			unsigned int n = 0;
+ 
+ 			if (r < 0)
+ 				continue;
+ 			for (p = max(pfn, zone->zone_start_pfn); p < bend; p++) {
+ 				if (pfn_valid(p) && page_zone(pfn_to_page(p)) == zone &&
+-				    PageReserved(pfn_to_page(p))) {
+-					zone->steer_nm[r]++;
+-					break;
+-				}
++				    PageReserved(pfn_to_page(p)))
++					n++;
+ 			}
++			if (!n)
++				continue;
++			zone->steer_nm[r]++;
++			/*
++			 * Evacuation (patch 14) estimates a region's movable content
++			 * from the used pages of its Movable blocks; reserved pages
++			 * are used but not movable content, so remember them.
++			 */
++			if (pfn_valid(pfn) &&
++			    is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++				zone->steer_evac_rsv[r] += n;
+ 		}
+ 	}
+ }
+@@ -2475,6 +2766,73 @@ static struct page *steer_walk_region(struct zone *zone, struct list_head *list,
+ 	return found;
+ }
+ 
++/* As steer_walk_region, for a buddy in any clean region (evacuation's clean-first pick). */
++static struct page *steer_walk_clean(struct zone *zone, struct list_head *list)
++{
++	struct list_head *f = list->next, *b = list->prev;
++	struct page *found = NULL;
++	bool fwd = true;
++	int steps = 0;
++
++	while (f != list && b != list && steps < steer_scan) {
++		struct page *page = list_entry(fwd ? f : b, struct page, buddy_list);
++		int r = steer_region_of(zone, page_to_pfn(page));
++
++		steps++;
++		if (r >= 0 && !zone->steer_nm[r]) {
++			found = page;
++			break;
++		}
++		if (f == b)
++			break;
++		if (fwd)
++			f = f->next;
++		else
++			b = b->prev;
++		fwd = !fwd;
++	}
++	atomic_long_add(steps, &steer_stat[STEER_MOV_WALK_STEPS]);
++	return found;
++}
++
++/*
++ * Evacuation's clean-first pick (findings/23 §1.4, channel 1): the head is a
++ * whole block of a tainted region above its reserve, which the reserve rule
++ * allows; while kcompactd is moving movable content out of tainted regions,
++ * prefer a clean region's buddy at this order (redirect) or at a higher one
++ * (defer: return NULL), else take the head.
++ */
++static struct page *steer_evac_pick_clean(struct zone *zone, struct free_area *area,
++					  unsigned int buddy_order, struct page *head)
++{
++	unsigned int o;
++	int r;
++	bool at_order = false;
++
++	for (r = 0; r < zone->steer_nregions; r++)
++		if (!zone->steer_nm[r] && *steer_free_slot(zone, r, MIGRATE_MOVABLE, buddy_order)) {
++			at_order = true;
++			break;
++		}
++	if (at_order) {
++		struct page *page = steer_walk_clean(zone, &area->free_list[MIGRATE_MOVABLE]);
++
++		if (page) {
++			steer_evac_add(STEER_EVAC_PICK_CLEAN, 1);
++			return page;
++		}
++		steer_evac_add(STEER_EVAC_PICK_CLEAN_MISS, 1);
++		return head;
++	}
++	for (o = buddy_order + 1; o < NR_PAGE_ORDERS; o++)
++		for (r = 0; r < zone->steer_nregions; r++)
++			if (!zone->steer_nm[r] && *steer_free_slot(zone, r, MIGRATE_MOVABLE, o)) {
++				steer_evac_add(STEER_EVAC_PICK_CLEAN_DEFER, 1);
++				return NULL;
++			}
++	return head;
++}
++
+ /*
+  * A movable allocation about to take tainted region r from >= reserve whole
+  * free blocks to below it: one breach in the sense of ModelGaps.Combined
+@@ -2518,6 +2876,11 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 	if (r < 0)
+ 		return head;
+ 	if (steer_mov_ok(zone, r, order, buddy_order)) {
++		if (zone->steer_nm[r] && steer_evac_on(zone)) {
++			page = steer_evac_pick_clean(zone, area, buddy_order, head);
++			if (page != head)
++				return page;
++		}
+ 		atomic_long_inc(&steer_stat[zone->steer_nm[r] ?
+ 			STEER_MOV_HEAD_TAINTED : STEER_MOV_HEAD_CLEAN]);
+ 		return head;
+@@ -8048,6 +8411,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_evacuate",
++		.data		= &steer_evacuate,
++		.maxlen		= sizeof(steer_evacuate),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -9159,16 +9531,19 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d evacuate %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict(), steer_r4);
++		   steer_strict(), steer_r4, steer_evacuate);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+ 	for (i = 0; i < NR_STEER_WM_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_wm_stat_name[i],
+ 			   atomic_long_read(&steer_wm_stat[i]));
++	for (i = 0; i < NR_STEER_EVAC_STATS; i++)
++		seq_printf(m, "%s %ld\n", steer_evac_stat_name[i],
++			   atomic_long_read(&steer_evac_stat[i]));
+ 	for_each_populated_zone(zone) {
+ 		unsigned long flags;
+ 
+@@ -9201,6 +9576,44 @@ static int steer_show(struct seq_file *m, void *v)
+ 				   jiffies_to_msecs(zone->steer_wm_backoff),
+ 				   time_after(zone->steer_wm_next, jiffies) ?
+ 				   (long)jiffies_to_msecs(zone->steer_wm_next - jiffies) : 0L);
++			/*
++			 * Evacuation (patch 14): per region the movable content estimate in
++			 * pageblocks, the migrate scanner's cursor in blocks from the region
++			 * start (0 = idle / start), the sweep epoch, and how many blocks
++			 * currently carry a fresh resistance mark.
++			 */
++			seq_printf(m, "zone %s evac: on %d threshold %d backoff_ms %u next_in_ms %ld mov_blocks:",
++				   zone->name, steer_evac_on(zone), steer_evacuate,
++				   jiffies_to_msecs(zone->steer_evac_backoff),
++				   time_after(zone->steer_evac_next, jiffies) ?
++				   (long)jiffies_to_msecs(zone->steer_evac_next - jiffies) : 0L);
++			for (i = 0; i < zone->steer_nregions; i++)
++				seq_printf(m, " %ld", steer_region_mov_est(zone, i) >> pageblock_order);
++			seq_puts(m, " cursor_blocks:");
++			for (i = 0; i < zone->steer_nregions; i++) {
++				unsigned long lo, hi, c = READ_ONCE(zone->steer_evac_cursor[i]);
++
++				steer_region_pfns(zone, i, &lo, &hi);
++				seq_printf(m, " %lu", c > lo && c < hi ? (c - lo) >> pageblock_order : 0UL);
++			}
++			seq_puts(m, " epoch:");
++			for (i = 0; i < zone->steer_nregions; i++)
++				seq_printf(m, " %u", zone->steer_evac_epoch[i]);
++			if (zone->steer_evac_resist) {
++				unsigned long nres = 0, pfn;
++				unsigned int b;
++
++				for (b = 0; b < zone->block_free_n; b++) {
++					int r;
++
++					pfn = zone->block_free_base + ((unsigned long)b << pageblock_order);
++					r = steer_region_of(zone, pfn);
++					if (r >= 0 && steer_evac_mark_fresh(zone, r, READ_ONCE(zone->steer_evac_resist[b])))
++						nres++;
++				}
++				seq_printf(m, " resist_blocks %lu", nres);
++			}
++			seq_putc(m, '\n');
+ 		}
+ 		if (zone->block_free) {
+ 			/* non-movable-labelled blocks by free pages: 0 | 1-127 | 128-255 | 256-383 | 384-511 | 512 */
+-- 
+2.43.0
+

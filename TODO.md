@@ -75,9 +75,24 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   control's kswapd reclaim at 25 % headroom, twice the control's when memory is full. Not isolated; a mix with page cache to
   lose could pay more. Daemon cost from `/proc/<pid>/schedstat` (`suite_wm.sh` records it), not from `pgsteal_*` (inflated by
   large folios).
-- [ ] **Evacuation (`MStep.evacuate`) never prototyped.** Patch 10's intra-region passes assemble a tainted region's blocks from its own
-  fragments; moving the tainted region's *movable* pages out into clean regions (04 §3.4) would need an inverted scanner pair and
-  was not built. The model says it keeps every invariant; liveness is not stated in Lean (`10` §4).
+- [x] **Evacuation (`MStep.evacuate`) never prototyped** (→ `23`, 2026-11-05: `steer-wm` patch 14, kcompactd's inverted scanner pair under
+  10 §3b's obligations, `vm.steer_evacuate` off by default; one batch per mix. Aged: tainted region's Movable-labelled blocks wholly free at
+  the quiet points, storm packs 50 more blocks, still boot + 1, strict refusals identical, kcompactd +35 %; pilot: a treadmill, requester
+  side inside the arm's spread; soft + evacuation loses the count on the pilot. Default stays off.) Patch 10's intra-region passes assemble
+  a tainted region's blocks from its own fragments; moving the tainted region's *movable* pages out into clean regions (04 §3.4) needed
+  an inverted scanner pair. The model says it keeps every invariant; liveness is still not stated in Lean (`10` §4, `23` §5).
+- [ ] **Evacuation's migrate scanner walks the whole source region** (`23` §3.5): 1.67 G pfns scanned for 15.3 M pages moved (≈ 90 per
+  page), 6 778 sweeps × 512 blocks. The per-block index (patch 3's `block_free[]`, the labels) knows which blocks are Movable-labelled
+  and not wholly free; walk only those.
+- [ ] **The evacuation gate cannot see movable pages inside non-movable-labelled blocks** (`23` §5): the movable estimate counts used
+  pages of Movable/CMA-labelled blocks only, and at the end of every run that is all of the tainted region's movable residue (1.8 k
+  pages at the quiet point, 25–30 k after phase 4). Harmless for the bound (the region is tainted anyway); needed only if a tainted
+  region is ever to be made clean. Count them from the per-block free counts and the label, or give up on cleaning regions.
+- [ ] **A liveness statement for `MStep.evacuate`** (`23` §5–§6): in Lean, a `Live` predicate (progress under the gate's preconditions —
+  a source with movable content and a clean target with room — in bounded sweeps unless pinned); in the kernel, a per-page resistance
+  record (Rik's, research §B.3.4) or the page_owner migration trace of `13` to say *which* pages never move. The counters show 11 % stuck
+  sweeps and 107 k resistance marks per 3 h, not the pages behind them; kpageflags' PRIVATE bit reads 0 on this kernel, so the census
+  cannot separate bdev buffer pages from plain page cache.
 - [x] **Scaling** (→ `19`, 2026-11-04: 64 GiB / 16 vCPU, 61 Normal regions; reserve 0.4 % of the zone, THP fallback 0.026 %, watermark pass never runs, refusal's direct reclaim attributable, the control's walk misses at scale). Was: Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
   same rule reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that finds no clean whole
   block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
