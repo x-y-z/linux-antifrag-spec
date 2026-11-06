@@ -423,6 +423,11 @@ no worse than the control's; every default stays. What remains of them is filed 
     than the rule states, the redirect only the rule. Not in the production form; a relabel threshold above r and a boot-region-only
     redirect are filed. The guard's counter read 0 on the run that can read it: the production form's `mov_breach 0` was the truth
     on this mix, not only the counter's view.
+    At 64 GiB, where the boot region idles 164–172 unreachable whole free blocks and the control's third run reads THP fallback 4.80 %
+    with 312 M pages reclaimed directly and no kswapd or watermark pass, the redirect converts ≈ 250 of those blocks, the background
+    machinery starts for the first time on that geometry and the bill falls tenfold (both parts: stalls 0.013×, direct reclaim 0.02×)
+    at the same 59 clean regions and no R4 refusal; the accounting alone there — predicted to do the same without spending the boot
+    region — is the run that decides whether a redirect is needed on large guests.
 
 ## 9. Reproduce
 

@@ -193,7 +193,9 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   the slow path sees a balanced zone. Kernel patch + same-batch A/B on the 64 GiB guest. **First item before any default changes.**
 - [ ] **Make the accounting the default** (`26` §7, 2026-11-06): a second same-batch pilot and one aged batch with
   `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1` against the production form, then `acct` joins the `…rsv32wmstrict` production
-  arm (`14` §5.1, README). The 64 GiB pilot of `26` §6 is the first of those runs.
+  arm (`14` §5.1, README). **The accounting alone on the 64 GiB pilot** is the run that matters most: `26` §6 ran only the redirect
+  arms there (capacity), and the prediction that the accounting engages kswapd and the watermark pass without converting the boot
+  region's blocks (the control's third run: THP fallback 4.80 %, 312 M pages reclaimed directly, 0 passes) is unverified.
 - [ ] **A redirect that keeps the non-movable side's pool** (`26` §7 item 3): at a refusal the only unprotected blocks are a tainted
   region's whole free non-movable blocks above r; `26`'s redirect takes them down to r and the non-movable side opens the next region
   early. Two one-line variants of `steer_mov_fallback_pick()` to run in one batch against `26`'s arms: a relabel threshold `r_relabel`
