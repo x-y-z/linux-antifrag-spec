@@ -286,7 +286,12 @@ no worse than the control's; every default stays. What remains of them is filed 
    16 vCPU guest with 61 `ZONE_NORMAL` regions: the reserve is 0.4 % of the zone, the THP fallback share halves (0.026 %) rather
    than falling sevenfold, the watermark pass never runs (an absolute floor of 32 blocks), and the refusal's direct reclaim
    becomes attributable; the control's free-list walk is the sampled oracle and misses at scale (51 misses, 30 regions opened),
-   the production form does not. Still single node, two zones, 4 K pages, arm64.
+   the production form does not. Still single node, two zones, 4 K pages, arm64. → `peak` itself measured in `22` (2026-11-06) under
+   four datacenter-like arms: 1.3–9.1 % of RAM on 8 GiB (web 4.6, kv 1.3, build 9.1, mix 1.6), 87 % of a build host's peak reclaimable
+   cache; ⌈peak/K⌉ = 1 everywhere; extrapolated to 765 GiB the K bound leaves 661 of 765 capable at Rik's 13.1 % while r = 32 is
+   vacuous — the reserve that keeps ⅛ free is ≈ 77 blocks (15 % of a region) at any size, so r should be a fraction of the region;
+   a 32 GiB point (peak ∝ RAM^0.25) says the 13 % is accumulation, not a per-RAM property; the production form under the web arm
+   opened 0 regions in 70 min (`base`: 8 of 8 tainted), under the build arm 4 with `fresh_reserve_miss` = 3 (the miss term, as predicted).
 8. **The eBPF hook surface is not built**: the prototype's policy is fixed C. From the series, the
    hook `pick_tainted` would receive the per-region index (free buddies per region, migratetype and
    order — `zone->steer_free`), the per-region taint counts (`steer_nm`) and whole-free-block counts

@@ -141,8 +141,11 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   the kernel around it must enforce 10 §3b (i)–(iii). `15` §8 item 8.
 - [x] **A bound that charges movable demand directly** instead of the breach count (10 §4) *(done 2026-11-04, `MovableDemand.lean`, `findings/20` §4: `taint_bound_total_demand` (true, vacuous at full memory), `taint_bound_escape_demand` (β = 0 below the threshold), `movable_peak_not_determining` (above it the breach count is the parameter, as expected))*: was not written; the breach count is the honest
   parameter since the same movable peak breaches 0 or many regions depending on when frees happen.
-- [ ] **Quantify `peak` under DCPerf-like workloads** (04 §8 item 4) to turn the bound into an expected number of 1 GB ranges per
-  machine size. Untouched.
+- [x] **Quantify `peak` under DCPerf-like workloads** (04 §8 item 4) to turn the bound into an expected number of 1 GB ranges per
+  machine size *(done 2026-11-06, `findings/22`: web 4.6 % / kv 1.3 % / build 9.1 % / mix 1.6 % of RAM on 8 GiB, 87 % of the build peak
+  reclaimable; ⌈peak/K⌉ = 1 everywhere; at 765 GiB the K bound leaves 661 of 765 capable at Rik's 13.1 % and r = 32 is vacuous — r* ≈ 77
+  blocks (15 % of a region) keeps ⅛ free; open from it: the reserve as a fraction of the region, a reclaim-before-claim step before
+  `claim_fresh`, R4 on the non-movable side (`fresh_reserve_miss` = 3 in the strict build run), networking on a real NIC)*.
 
 ## From the GigaBlocks comparison (`findings/16`, 2026-11-03)
 

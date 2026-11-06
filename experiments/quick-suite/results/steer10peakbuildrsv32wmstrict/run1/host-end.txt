@@ -1,0 +1,24 @@
+date 2026-11-06T20:43:11Z host pmgb300ws-0622 nproc 72
+loadavg 22.51 35.75 40.09 21/2536 3579520
+free:                total        used        free      shared  buff/cache   available
+free: Mem:          506370       96765      258087          71      186046      409605
+free: Swap:              0           0           0
+thp/enabled: always [madvise] never
+thp/defrag: always defer defer+madvise [madvise] never
+thp/khugepaged/defrag: 1
+qemu_pid 3502982
+qemu smaps_rollup: Rss:             8585344 kB
+qemu smaps_rollup: Pss:             8558405 kB
+qemu smaps_rollup: AnonHugePages:   7864320 kB
+qemu smaps_rollup: Shared_Hugetlb:        0 kB
+qemu smaps_rollup: Private_Hugetlb:       0 kB
+qemu status: VmHWM:	 8585344 kB
+qemu status: VmRSS:	 8585344 kB
+qemu status: Threads:	15
+guests running (6):
+3482430 /bin/bash -c source /home/ziy/.claude/shell-snapshots/snapshot-bash-1793760204978-47m6sb.sh 2>/dev/null || true && shopt -u extglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval 'cd ~/workspace1/repos/MM-specs/experiments/quick-suite && until [ -f results/basepeakbuild-32g/run1/DONE ] && [ ! -e /raid/ziy/vmrun/basepeakbuild-32g-run1.qcow2 ]; do sleep 30; done; echo "32g done $(date +%T)"; while [ $(( $(pgrep -fa qemu-system-aarch64 | grep -v pgrep | wc -l) + 2 )) -gt 8 ]; do echo "waiting for host capacity $(date +%T)"; sleep 600; done; echo "launching steer10 web+build $(date +%T); other guests: $(pgrep -fa qemu-system-aarch64 | grep -v pgrep | wc -l)"; (PORT=2381 SUITE_ENV="PEAK_T=4200 TAIL_T=300 SAMPLE=10 CENSUS=120" sg kvm -c '"'"'bash host/run-arm-peak.sh steer10peakwebrsv32wmstrict 1'"'"' > /raid/ziy/vmrun/peak22/run-steer10peakweb.log 2>&1) & P1=$!; sleep 20; (PORT=2382 SUITE_ENV="PEAK_T=4200 TAIL_T=300 SAMPLE=10 CENSUS=120" sg kvm -c '"'"'bash host/run-arm-peak.sh steer10peakbuildrsv32wmstrict 1'"'"' > /raid/ziy/vmrun/peak22/run-steer10peakbuild.log 2>&1) & P2=$!; sleep 240; tail -4 /raid/ziy/vmrun/peak22/run-steer10peakweb.log /raid/ziy/vmrun/peak22/run-steer10peakbuild.log; wait $P1 $P2; echo "steer10 runners exited $(date +%T)"; tail -3 results/steer10peakwebrsv32wmstrict/run1/suite.log results/steer10peakbuildrsv32wmstrict/run1/suite.log' < /dev/null && pwd -P >| /tmp/claude-5638-cwd
+3502982 qemu-system-aarch64 -accel kvm -cpu host -machine virt,gic-version=host -smp 8 -m 8G -nographic -no-reboot -kernel /raid/ziy/build/linux-steer10/arch/arm64/boot/Image
+3566735 qemu-system-aarch64 -accel kvm -cpu host -machine virt,gic-version=host -smp 8 -m 8G -nographic -no-reboot -kernel /raid/ziy/build/linux-steer10/arch/arm64/boot/Image
+3567301 qemu-system-aarch64 -accel kvm -cpu host -machine virt,gic-version=host -smp 8 -m 8G -nographic -no-reboot -kernel /raid/ziy/build/linux-steer10rd/arch/arm64/boot/Image
+3567896 qemu-system-aarch64 -accel kvm -cpu host -machine virt,gic-version=host -smp 8 -m 8G -nographic -no-reboot -kernel /raid/ziy/build/linux-steer10rd/arch/arm64/boot/Image
+3568221 qemu-system-aarch64 -accel kvm -cpu host -machine virt,gic-version=host -smp 8 -m 8G -nographic -no-reboot -kernel /raid/ziy/build/linux-steer10rd/arch/arm64/boot/Image
