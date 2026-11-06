@@ -404,6 +404,26 @@ no worse than the control's; every default stays. What remains of them is filed 
     steered control cannot be made from this mix at 8 GiB; the capability is the region census. Open: the same creep on an
     unsteered `base` kernel (the comparison Rik's 74 % vs 42 % was).
 
+19. **The strict refusal redirects instead of failing the zone** (`26`, 2026-11-06; `steer-wm` patch 15 on the production form,
+    kernel `steer10rd`, one same-batch memory-full pilot of four 8 GiB guests, the 64 GiB pilot in `26` §6). Item 16's fix, in two
+    parts behind sysctls that default to 0. The **accounting** (`vm.steer_wm_account` + `vm.steer_refuse_kswapd`: a movable caller's
+    watermark order check, kswapd's balance test and compaction's tests count only whole blocks it may take — the kernel's CMA /
+    highatomic discount, Johannes's `defrag_mode` pattern) keeps the production form's containment and dynamics exactly (0 opens in
+    the churn, region 7 at the storm, 5 clean regions, 0 breaches) and removes about forty per cent of the requester's bill (THP
+    fallback 2.73 → 1.70 %, direct reclaim 0.60×, stalls 0.59×, failed direct compactions 0.55×) at the control's daemon CPU:
+    **it should join the production form** (one run; a second batch before the default moves). The **redirect** (`vm.steer_redirect`:
+    a refused request goes on into the kernel's typed fallback under the reserve rule, with the same guard on the fallback path that
+    `Refinement.lean` had to assume covered) is correct — 0 breaches, every claim a `relabel` step of `KRules.strict` — and buys the
+    most relief (both parts: THP fallback 1.23 %, direct reclaim 0.24×, stalls 0.15×), but the only unprotected blocks at a refusal
+    are a tainted region's whole free non-movable blocks above r, and taking them for movable content is what the strict refusal
+    had, de facto, been preventing: the non-movable side loses its pool, crosses the reserve (allowed), is refused 12–13 k times by
+    R4, claims 1 400–1 700 blocks instead of 55 and opens the next region at +121 s instead of +1 516 s. Same end state on this mix
+    only because the pilot's non-movable volume exceeds a region; on a mix that fits one, the redirect pays ⌈peak/r⌉ where the
+    production form pays nothing (`24` §3). The inverted density invariant of `03`, measured: the refusal enforces a stronger packing
+    than the rule states, the redirect only the rule. Not in the production form; a relabel threshold above r and a boot-region-only
+    redirect are filed. The guard's counter read 0 on the run that can read it: the production form's `mov_breach 0` was the truth
+    on this mix, not only the counter's view.
+
 ## 9. Reproduce
 
 ```bash

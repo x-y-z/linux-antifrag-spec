@@ -186,11 +186,20 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   watermark of `14` is what makes strict refusal affordable)*
 - [x] **Scale** (→ `19`, 2026-11-04: 64 GiB guest, 61 gigablocks per zone — his visit budget of 64 cannot bind below 65 gigablocks; he opens 15 regions in the first 2 s, evacuation never runs): both trees on a larger guest (32–64 GiB, more gigablocks per zone) so that his gigablock-visit budget and our r = 32 are
   exercised as they would be on his 256 GiB hosts.
-- [ ] **Strict refusal should redirect, not fail** (19 §5, 2026-11-04): on the 64 GiB guest the production form reclaims 2.96 M pages
+- [x] **Strict refusal should redirect, not fail** *(done 2026-11-06, `26`: patch 15 on the production form, kernel `steer10rd`; one same-batch memory-full pilot of four 8 GiB guests and the 64 GiB pilot. The accounting half — `vm.steer_wm_account` + `vm.steer_refuse_kswapd`, a movable caller's watermark order check and kswapd's balance test count only whole blocks it may take — keeps containment and dynamics exactly and cuts THP fallback 2.73 → 1.70 %, direct reclaim 0.60×, stalls 0.59× at the control's daemon CPU → recommended for the production form. The redirect half — a refused request goes on into the typed fallback under the reserve rule — is correct (0 breaches) and cuts more (with the accounting: THP fallback 1.23 %, direct reclaim 0.24×, stalls 0.15×) but spends the tainted region's non-movable whole blocks on movable content down to r: the non-movable side crosses the reserve, is refused 12–13 k times by R4, claims 30× more blocks and opens the next region at +121 s instead of at the storm; not in the production form in this form.)* Was: (19 §5, 2026-11-04): on the 64 GiB guest the production form reclaims 2.96 M pages
   directly, fails 32 k direct compactions and takes 17 memcg kills in 3 h with 16 GiB free, the control none; memory-full (19 §8): THP
   fallback 3.37 % vs 0.51 %, 278 M pages reclaimed directly, 1.14 M failed direct compactions, kswapd never woken (`pageoutrun` 0) — the
   refusal returns -ENOMEM from the fast path (`steer_mov_pick`, patch 9) instead of picking an unprotected buddy from a clean region, and
   the slow path sees a balanced zone. Kernel patch + same-batch A/B on the 64 GiB guest. **First item before any default changes.**
+- [ ] **Make the accounting the default** (`26` §7, 2026-11-06): a second same-batch pilot and one aged batch with
+  `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1` against the production form, then `acct` joins the `…rsv32wmstrict` production
+  arm (`14` §5.1, README). The 64 GiB pilot of `26` §6 is the first of those runs.
+- [ ] **A redirect that keeps the non-movable side's pool** (`26` §7 item 3): at a refusal the only unprotected blocks are a tainted
+  region's whole free non-movable blocks above r; `26`'s redirect takes them down to r and the non-movable side opens the next region
+  early. Two one-line variants of `steer_mov_fallback_pick()` to run in one batch against `26`'s arms: a relabel threshold `r_relabel`
+  above r (take only above 3r — the 64 GiB boot region idled 129–166 such blocks, the 8 GiB region never held more than ≈ 40), and a
+  redirect confined to regions whose non-movable content is boot-reserved (never freed, never claimed back). Also split
+  `mov_guard_refused` from the pcp bulk refill's claim / steal continuation (a `*mode == RMQUEUE_NORMAL` test at entry).
 - [ ] **The control's walk cap** (19 §4): `vm.steer_scan` = 4096 is an absolute scan budget over free lists that grow with the zone;
   51 misses → 30 unforced opens in 2 s at 64 GiB (0 at 8 GiB). Pin down why the production form's walk stays short (87 vs 383 steps:
   a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
