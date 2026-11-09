@@ -1,7 +1,7 @@
 # 26 — The strict refusal redirects instead of failing the zone (steer-wm patch 15)
 
-Date: 2026-11-06. One host batch of four 8 GiB guests on the memory-full pilot mix (§3–§5), one batch of three 64 GiB guests on
-the same mix (§6); a boot smoke run of the new kernel (§2.4). Tables: `26-refusal-redirect-tables.md`. Kernel: `experiments/quick-suite/kernels/steer-rd/` (patch 15 on the
+Date: 2026-11-06, §6.1 on 2026-11-09. One host batch of four 8 GiB guests on the memory-full pilot mix (§3–§5), two batches of three
+64 GiB guests on the same mix (§6, §6.1); a boot smoke run of the new kernel (§2.4). Tables: `26-refusal-redirect-tables.md`. Kernel: `experiments/quick-suite/kernels/steer-rd/` (patch 15 on the
 production form, patches 1–12 of `steer-wm`; build stem `steer10rd`).
 
 ## 1. The question
@@ -258,11 +258,48 @@ and there are more of them because kswapd turned 472–572 M pages of page cache
 after-compaction pass is 31 everywhere. The headline (clean regions) is unchanged; the probe says, as in `13`, that a region clean by
 page_owner is usable once the journal is flushed.
 
-**What this batch cannot say.** Whether the accounting alone engages the background machinery on this geometry without touching
-region 58. The prediction is yes: with the redirect off, `steer_order_avail()` counts only Movable-list buddies for a movable
-caller, so region 58's blocks do not satisfy the order check, `pgdat_balanced()` is false for a whole-block request while the clean
-regions are at 0, and kswapd and kcompactd run — without converting a block. That is the arm that decides whether the redirect is
-needed at all on large guests, and it is the next run (`TODO.md`).
+**What this batch could not say** was whether the accounting alone engages the background machinery on this geometry without
+touching region 58. §6.1 ran it.
+
+### 6.1 The accounting alone at 64 GiB (batch P26b, 2026-11-09)
+
+Three large guests again, on an otherwise empty host (21:55–22:43 UTC, within 40 s of each other): the production form's fourth run
+(`run4`), the accounting alone (`steer10rdpilotcaprsv32wmstrictacct-64g/run1`), and both parts a second time (`run2`) as the same-batch
+reference.
+
+| | control (`steer10`, run4) | **accounting alone** | both (run2) | §6's batch: control run3 / redirect / both run1 |
+|---|---|---|---|---|
+| fresh claims (forced) ; regions label / page_owner, end ; clean regions (of 64) ; breaches ; R4 refusals | 3 (3) ; 7 / 5 ; **59** ; 0 ; 0 | 3 (3) ; 7 / 5 ; **59** ; 0 ; **0** | 3 (3) ; 7 / 5 ; **59** ; 0 ; 0 | the same on all three |
+| the boot region 58: `nm_blocks` after the churn → end ; its whole free blocks at the samples | 512 → 512 ; 141–187 | **512 → 512 ; 167–223, untouched** | 237 → 351 ; 32–67 | 512 ; 264 → 358 ; 317 → 347 |
+| strict refusals ; redirect claims | 23.4 M ; — | **6.1 M** ; — | 9.2 M ; 329 | 17.2 M ; 10.9 M (267) ; 8.2 M (125) |
+| THP faults in the churn: fallback / allocated = share | 135.3 k / 3.12 M = **4.15 %** | 1.2 k / 3.71 M = **0.03 %** | 1.7 k / 3.76 M = 0.05 % | 4.80 % / 0.08 % / 0.09 % |
+| reclaim in the churn: direct / kswapd (M) ; `pageoutrun`, run | **300.9 / 0 ; 0** | **3.2** / 608.1 ; 14.4 k | 4.5 / 557.8 ; 12.6 k | 312 / 0 ; 71.5 / 472 ; 6.1 / 572 |
+| `allocstall`, run | **1.03 M** | **7.3 k (0.007×)** | 10.1 k (0.010×) | 1.10 M ; 143 k ; 14.0 k |
+| direct compaction in the churn: stalls / successes / failures (k) | 1 286 / **5.0** / 1 281 | 123 / **108** / 15 | 136 / 114 / 22 | 1 412 / 5.7 / 1 407 ; 371 / 93 / 277 ; 157 / 127 / 29 |
+| kswapd / kcompactd CPU s in the churn ; kcompactd wakes | 0.0 / 31.5 ; 0 | 61.0 / **10.1** ; **11 566** | 60.0 / 13.7 ; 2 044 | 0 / 43 ; 47 / 20 ; 59 / 15 |
+| watermark passes ; kswapd held unbalanced by the watermark ; denied by the accounting ; wakes from refusals | 3 ; 18 ; — ; — | **4 ; 4 ; 783 k ; 19.7 k** | 1 076 ; 37.1 k ; 799 k ; 22.3 k | 0 ; 0 — 1 610 ; 165 k — 1 334 ; 42 k |
+| churn work: compiles / cache passes / tree cycles / anon rounds | 24 878 / 360 / 89 / 31 | 25 139 / 396 / 81 / 32 | 25 098 / 400 / 86 / 32 | — |
+| THP probe p99 at the end ; 1 GiB probe got of 31: as is / drain / flush | 65 µs ; 31 / 31 / 31 | 64 µs ; **31 / 31 / 31** | 67 µs ; 31 / 31 / 31 | 126 ; 31 — 62 ; 11 / 11 / 31 — 62 ; 21 / 21 / 31 |
+
+**The prediction held, and the accounting alone is the whole fix on this geometry.** Region 58 keeps all 512 of its non-movable
+labels and its 167–223 idle whole free blocks are never touched; not one non-movable request is refused; and the requester's bill is
+gone: THP fault fallback 4.15 → 0.03 % (the control's fourth run reproduces its third: 4.80 % → 4.15 %, 301 M pages reclaimed
+directly, 1.03 M stalls, 5.0 k of 1.29 M direct compactions successful, kswapd never run), direct reclaim 0.011×, allocation stalls
+0.007×, direct compactions 123 k with 108 k successes, strict refusals 23.4 → 6.1 M (the fast path finds whole blocks because
+somebody made them), THP probe p99 65 → 64 µs, churn throughput +1–10 %. The machinery it engages is not the watermark pass — 4
+passes, `avail` never low, since region 58's blocks still count as available to `steer_avail_blocks()` — but the kernel's own:
+783 k watermark checks denied, kswapd woken 19.7 k times from refusals and otherwise by the slow path, 608 M pages reclaimed by
+kswapd in 14.4 k balance passes at 61 s of CPU, and kcompactd woken **11 566** times for order-9 work (the control: 0) at 10.1 s —
+a third of the control's 31.5 s of proactive compaction, and half of the redirect arms' watermark-pass CPU. This is exactly
+Johannes's `defrag_mode` loop on the reserve's per-order view: reclaim a compaction gap, hand the whole-block problem to kcompactd,
+sleep. The 1 GiB probe's as-is pass is 31 of 31 (the redirect arms' 11 and 21 of §6 do not recur on the *both* arm's second run
+either: 31 / 31 / 31).
+
+**Both parts a second time** reproduces §6's first run within a few per cent on every counter (THP fallback 0.05 %, direct reclaim
+4.5 M, stalls 10.1 k, 329 redirected claims converting 275 of region 58's blocks, 1 076 watermark passes) and is not better than the
+accounting alone on any requester-side number here — it is slightly worse on each, and it spends the boot region. So on the
+geometry where the redirect has targets, the redirect is not what removes the cost; the accounting is, and it does so without
+touching a tainted region's blocks.
 
 ## 7. Reading and recommendation
 
@@ -273,7 +310,11 @@ needed at all on large guests, and it is the next run (`TODO.md`).
    check now looks the way it looks to the pick. Its lineage is the kernel's own CMA / highatomic discount and Johannes Weiner's
    `defrag_mode` balance pattern; it adds no rule to the contract and nothing to the model (§8). One run; `14` §8.2's rule that a
    ratio wants a second run before it is quoted with confidence applies, but the direction is the one every counter agrees on and
-   the mechanism is the one the data of `19` §8 named.
+   the mechanism is the one the data of `19` §8 named. §6.1 adds the large-guest run: on 64 GiB the accounting alone turns the
+   production form's worst reading (THP fallback 4.15–4.80 %, 300 M pages reclaimed directly, kswapd and kcompactd never woken)
+   into THP fallback 0.03 %, direct reclaim 0.011× and stalls 0.007×, with the boot region's labels untouched, no non-movable
+   request refused, and kcompactd at a third of the control's CPU — a second batch on that geometry, the same direction on every
+   counter.
 2. **The redirect does not, in this form.** It is correct — zero breaches, every redirected claim admissible under `KRules.strict`,
    the index exact — and it buys the most requester-side relief of the four arms, but it changes what the mechanism does to a
    tainted region: it spends the region's whole free non-movable blocks on movable content down to r, where the refusal had kept all
@@ -284,8 +325,8 @@ needed at all on large guests, and it is the next run (`TODO.md`).
    it stays far inside the bound, and the redirect gives that up for a cost the accounting removes more cheaply. At 64 GiB (§6)
    the redirect is what first lets the background machinery see the zone as it is — it converts the boot region's idle blocks,
    `avail` falls, the watermark pass and kswapd start, and the requester's bill falls by an order of magnitude at no region cost on
-   that guest — but the accounting is predicted to reach the same state without spending the boot region, and that run has not
-   been made.
+   that guest — and §6.1 shows the accounting alone reaching a better state without spending the boot region: on the geometry
+   where the redirect has targets, it is not what removes the cost.
 3. **What a redirect would have to be.** At a refusal there is, by construction, no whole free Movable block in a clean region
    (the pick would have taken it); the only unprotected blocks are a tainted region's, above its reserve, on the non-movable lists.
    A redirect that takes them is therefore always a trade against the non-movable side's packing. The variants worth a batch, filed
@@ -323,9 +364,10 @@ needed at all on large guests, and it is the next run (`TODO.md`).
 
 * One run per arm, one host batch of four 8 GiB guests with three other guests on the host at launch; the cost ratios are same-batch
   and want a second batch before any is quoted with confidence (the containment readings are exact counts and do not).
-* The 8 GiB geometry is the one where the redirect has almost no target (§2.1); §6 is the 64 GiB pilot, where it has ≈ 170, one
-  batch of three large guests without the accounting-alone arm (host capacity), one run each.
-* The accounting alone was not run at 64 GiB (§6); its prediction there is a prediction.
+* The 8 GiB geometry is the one where the redirect has almost no target (§2.1); §6 and §6.1 are the 64 GiB pilot, two batches of
+  three large guests: the control twice, both parts twice, the redirect alone and the accounting alone once each.
+* The accounting alone has one run per geometry (§5, §6.1), both against a same-batch control; the 8 GiB second batch has not been
+  run.
 * The production (aged, 25 % headroom) mix was not run: the refusal's cost there is at the control's level at 8 GiB (`14` §3.2) and
   attributable only at 64 GiB (`19` §5), which would need two large-guest batches more than the host had room for today.
 * `mov_guard_refused` cannot separate the plain path from a redirected pcp refill's continuation (§5); the accounting arm's 0 is
@@ -346,7 +388,9 @@ cd experiments/quick-suite
 python3 -I host/rd26_table.py results steer10pilotcaprsv32wmstrict/run26 steer10rdpilotcaprsv32wmstrictredir steer10rdpilotcaprsv32wmstrictacct steer10rdpilotcaprsv32wmstrictrediracct [--pick|--series]
 ./host/big_batch.sh P26 steer10pilotcaprsv32wmstrict-64g:3:2395:7200:steer10:suite_big26.sh \
   steer10rdpilotcaprsv32wmstrictredir-64g:1:2396:7200:steer10rd:suite_big26.sh steer10rdpilotcaprsv32wmstrictrediracct-64g:1:2397:7200:steer10rd:suite_big26.sh   # §6
-python3 -I host/rd26_table.py results steer10pilotcaprsv32wmstrict-64g/run3 steer10rdpilotcaprsv32wmstrictredir-64g/run1 steer10rdpilotcaprsv32wmstrictrediracct-64g/run1
+./host/big_batch.sh P26b steer10pilotcaprsv32wmstrict-64g:4:2395:7200:steer10:suite_big26.sh \
+  steer10rdpilotcaprsv32wmstrictacct-64g:1:2396:7200:steer10rd:suite_big26.sh steer10rdpilotcaprsv32wmstrictrediracct-64g:2:2397:7200:steer10rd:suite_big26.sh   # §6.1
+python3 -I host/rd26_table.py results steer10pilotcaprsv32wmstrict-64g steer10rdpilotcaprsv32wmstrictredir-64g steer10rdpilotcaprsv32wmstrictacct-64g steer10rdpilotcaprsv32wmstrictrediracct-64g
 python3 -I host/scale_table.py results <the three 64 GiB runs> --probe   # the three-pass 1 GiB probe
 ./host/rd26_tables.sh      # regenerates 26-refusal-redirect-tables.md
 # smoke: SUITE=suite_wm26.sh KERNEL=steer10rd PORT=2399 MAXT=1800 SUITE_ENV="AGE_T=300 AGE_SAMPLE=60" sg kvm -c './host/run-arm-wm.sh steer10rdpilotcaprsv32wmstrictrediracct smoke 0.1'

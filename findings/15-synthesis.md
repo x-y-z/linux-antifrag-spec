@@ -426,8 +426,11 @@ no worse than the control's; every default stays. What remains of them is filed 
     At 64 GiB, where the boot region idles 164–172 unreachable whole free blocks and the control's third run reads THP fallback 4.80 %
     with 312 M pages reclaimed directly and no kswapd or watermark pass, the redirect converts ≈ 250 of those blocks, the background
     machinery starts for the first time on that geometry and the bill falls tenfold (both parts: stalls 0.013×, direct reclaim 0.02×)
-    at the same 59 clean regions and no R4 refusal; the accounting alone there — predicted to do the same without spending the boot
-    region — is the run that decides whether a redirect is needed on large guests.
+    at the same 59 clean regions and no R4 refusal. The accounting alone there (second batch, 2026-11-09, `26` §6.1) does better
+    without spending the boot region: THP fallback 0.03 % against the control's 4.15 %, direct reclaim 0.011×, stalls 0.007×,
+    kcompactd woken 11.6 k times for order-9 work at a third of the control's CPU, the boot region's 512 labels untouched, 0 R4
+    refusals — Johannes's `defrag_mode` loop on the reserve's per-order view. The accounting is the fix at both sizes; the redirect
+    is not needed where it has targets and costs packing where it has few.
 
 ## 9. Reproduce
 

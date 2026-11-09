@@ -3,7 +3,7 @@
 # host/taint_table.py for the per-region taint after the churn and at the end)
 cd "$(dirname "$0")/.."
 RUNS=${RUNS:-"steer10pilotcaprsv32wmstrict/run26 steer10rdpilotcaprsv32wmstrictredir/run1 steer10rdpilotcaprsv32wmstrictacct/run1 steer10rdpilotcaprsv32wmstrictrediracct/run1"}
-BIG=${BIG:-"steer10pilotcaprsv32wmstrict-64g/run3 steer10rdpilotcaprsv32wmstrictredir-64g/run1 steer10rdpilotcaprsv32wmstrictrediracct-64g/run1"}
+BIG=${BIG:-"steer10pilotcaprsv32wmstrict-64g/run3 steer10pilotcaprsv32wmstrict-64g/run4 steer10rdpilotcaprsv32wmstrictredir-64g/run1 steer10rdpilotcaprsv32wmstrictacct-64g/run1 steer10rdpilotcaprsv32wmstrictrediracct-64g/run1 steer10rdpilotcaprsv32wmstrictrediracct-64g/run2"}
 OUT=${1:-../../findings/26-refusal-redirect-tables.md}
 {
   echo "# 26 — The strict refusal redirects instead of failing the zone: full tables"
@@ -17,7 +17,7 @@ OUT=${1:-../../findings/26-refusal-redirect-tables.md}
   python3 -I host/rd26_table.py results $RUNS --pick
   echo; echo "## Phase-A sampler series"
   python3 -I host/rd26_table.py results $RUNS --series
-  echo; echo "## 64 GiB pilot (three large guests, batch P26), one row per run"; echo
+  echo; echo "## 64 GiB pilot (batches P26 and P26b, three large guests each), one row per run"; echo
   python3 -I host/rd26_table.py results $BIG
   echo; echo "### Where the whole-block picks went (end of the churn)"; echo
   python3 -I host/rd26_table.py results $BIG --pick
