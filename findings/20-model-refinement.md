@@ -212,6 +212,14 @@ threshold that makes β vanish (and the total-demand bound as the rule-free fall
 | Movable-demand bound (10 §4) | done: true in the total-demand form, zero-breach threshold under escape, pair counter-model above it; the breach count stays the parameter |
 | Still open | liveness of evacuation and of the watermark; a lifetime-driven free gate; the kernel's `mov_breach` condition should become `viol` (free_after < r) if the escape kernel is measured again; the `relabel` clause of `KRules.strict` to be checked in the kernel |
 
+*Note, 2026-11-09.* The last item of the "still open" row is closed by code, not by proof: `Refinement.lean`'s docstring of
+`KRules.strict` says that whether the strict kernel's refusal in `__rmqueue()` also covers the typed fallback path of a movable
+request (the `relabel` clause) "is an assumption this file makes explicit, not a fact it proves". `steer-wm` patch 15 (`26` §2.2,
+§8; `kernels/steer-rd/`) puts the reserve guard on every movable fallback — the plain path that ran unguarded when the Movable lists
+were empty at every order, and the redirected path — so on the patch-15 kernel, which is the production form v2 of `27`, the clause is
+a property of the code (`mov_guard_refused` counts its refusals; 0 on the accounting arm's runs, `26` §5, `27`). The Lean sources are
+unchanged: the file still states the assumption, and it now holds by construction for the kernel the findings measure.
+
 ## 6. `#print axioms`
 
 ```

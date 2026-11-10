@@ -45,10 +45,13 @@ What "formalized, specified, bounded" means here:
 
 - Entry point: `repos/MM-specs/findings/15-synthesis.md`; index with proof-status table:
   `findings/00-overview.md`; the proposal: `findings/04-proposed-algorithm.md`.
-- Kernel series (patches 1–14 on v7.3, branches of `repos/linux`): exported under
-  `repos/MM-specs/experiments/quick-suite/kernels/`; production form = patches 1–12 with
-  steering, exact index, reserve 32 whole pageblocks per tainted region, strict refusal,
-  kcompactd watermark.
+- Kernel series (patches 1–15 on v7.3, branches of `repos/linux`): exported under
+  `repos/MM-specs/experiments/quick-suite/kernels/`; production form (v2, 2026-11-09,
+  `findings/27`) = patches 1–12 plus patch 15 (`kernels/steer-rd/`, on the patch-12 tip; 13–14
+  are not part of the form) with steering, exact index, reserve 32 whole pageblocks per tainted
+  region, strict refusal, kcompactd watermark, and patch 15's watermark accounting on
+  (`vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1`; the redirect off). The first form
+  (patches 1–12, `findings/14` §5.1) is its control.
 - Experiments: `repos/MM-specs/experiments/quick-suite/` (README has arm tokens and pitfalls);
   one numbered finding per experiment; same-batch comparisons only for cost.
 - Open items: `repos/MM-specs/TODO.md`. Upstream drafts: `repos/MM-specs/drafts/linux-mm/`.

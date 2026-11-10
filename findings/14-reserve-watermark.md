@@ -209,6 +209,15 @@ What the two arms did:
    memory is full), and the bound carries the breach term of 10 §3b: on the pilot the soft arm opened 122 regions against the
    controls' 64–77 and ended where the control ends. The production form of R5 is therefore **refusal + watermark**
    (`vm.steer_nonmovable` bit 8 + bit 16 or `vm.steer_reserve_strict=1`, `vm.steer_reserve=32`, `vm.steer_wm_blocks=32`).
+   *Addendum 2026-11-09 (`27`): production form v2.* Zi adopted patch 15's watermark accounting into the form: **v2 = patches 1–12 +
+   `steer-rd` patch 15 with `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1`, `vm.steer_redirect = 0`**, every other sysctl as
+   above (patch 15 on the patch-12 tip, patches 13–14 not part of the form; kernel stem `steer10rd`, arms `steer10rd…acct`). A
+   movable caller's high-order watermark check, kswapd's balance test and compaction's tests count only whole free blocks the caller
+   may take — the kernel's CMA / highatomic discount, Johannes Weiner's `defrag_mode` balance pattern — so the zone that refused in the
+   fast path no longer looks balanced to the slow path. Re-baselined against the form above in four same-batch pairs (both mixes, 8 and
+   64 GiB): containment identical in every view; the requester's remaining bill 0.49–0.75× on the 8 GiB pilot, ≈ 0.01× at 64 GiB on
+   both mixes, stalls 0.35× and THP fallback 0.12× on the 8 GiB production mix, at kcompactd CPU unchanged and kswapd doing the
+   reclaim the requesters did. The form stated above is the first form and is v2's control.
 2. **Why the soft arm is mix-dependent.** `clean_full_movable_demand` (10 §3c) says a breach can happen only when every
    clean region is full and a movable request arrives. At 25 % headroom that state is rare and short — kcompactd refills clean
    whole blocks (69–92 k per run) faster than the churn's bursts drain them, so the soft arm's breaches are few enough to cost

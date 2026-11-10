@@ -191,12 +191,18 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   fallback 3.37 % vs 0.51 %, 278 M pages reclaimed directly, 1.14 M failed direct compactions, kswapd never woken (`pageoutrun` 0) — the
   refusal returns -ENOMEM from the fast path (`steer_mov_pick`, patch 9) instead of picking an unprotected buddy from a clean region, and
   the slow path sees a balanced zone. Kernel patch + same-batch A/B on the 64 GiB guest. **First item before any default changes.**
-- [ ] **Make the accounting the default** (`26` §7, 2026-11-06): a second same-batch pilot and one aged batch with
+- [x] **Make the accounting the default** (`26` §7, 2026-11-06) *(done 2026-11-09, `27`: production form v2 = patches 1–12 + patch 15 with `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1`, redirect off; re-baselined against the first form in four same-batch pairs — 8 GiB pilot second run 0.49–0.75×, 64 GiB pilot ≈ 0.01×, 8 GiB production mix stalls 0.35× / THP fallback 0.12×, 64 GiB production mix ≈ 0.01× — containment identical on all, kcompactd CPU unchanged; restated in `14` §5, `15` §4 / §6, `00`, `AGENTS.md`, README, `kernels/steer-rd/SERIES.md`)*. Was: a second same-batch pilot and one aged batch with
   `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1` against the production form, then `acct` joins the `…rsv32wmstrict` production
   arm (`14` §5.1, README). *(2026-11-09: the accounting alone on the 64 GiB pilot is done, `26` §6.1 — THP fallback 0.03 % against the
   control's 4.15 %, direct reclaim 0.011×, stalls 0.007×, kcompactd at a third of the control's CPU, the boot region untouched, 0 R4
   refusals; both parts' second run reproduces the first. What remains before the default moves: a second 8 GiB pilot batch and one aged
   batch with `acct`.)*
+- [ ] **Second runs of v2's production-mix pairs** (`27` §6, §10, 2026-11-10): V27A and A27 are one run each. The 8 GiB production
+  mix's kswapd reclaim 4.4× (4.0 → 17.8 M pages in 3 h at 2.2 s of CPU, 2 355 balance passes against 561) and its 17 against 10 memcg
+  kills in phase 4 are single readings on counters with a wide spread; one more same-batch pair of each (`rd26_batch.sh`, `big_batch.sh`
+  with `KERNEL=steer10rd`) before either is quoted. Also worth a line: the redirect + accounting arm's second 64 GiB pilot run read
+  `walk_miss` 35 = `nm_walk_refused` 35 (`27` §5), the first non-zero walk miss on a strict arm, every miss refused by R4 — the relabels
+  reshuffle the non-movable lists; v2 and the first form read 0.
 - [ ] **A redirect that keeps the non-movable side's pool** (`26` §7 item 3): at a refusal the only unprotected blocks are a tainted
   region's whole free non-movable blocks above r; `26`'s redirect takes them down to r and the non-movable side opens the next region
   early. Two one-line variants of `steer_mov_fallback_pick()` to run in one batch against `26`'s arms: a relabel threshold `r_relabel`
@@ -207,7 +213,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   51 misses → 30 unforced opens in 2 s at 64 GiB (0 at 8 GiB). Pin down why the production form's walk stays short (87 vs 383 steps:
   a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
 - [ ] **The watermark's unit** (19 §5): 32 whole free blocks is never reached on a 61-region zone with 25 % headroom (0 passes, 23 s
-  kcompactd vs 189 s on 8 GiB); decide whether kcompactd should also keep a share of the zone whole, with the 64 GiB pilot as the data.
+  kcompactd vs 189 s on 8 GiB); decide whether kcompactd should also keep a share of the zone whole, with the 64 GiB pilot as the data. *(2026-11-09, `27` §7: with v2's accounting the kernel's balance test carries the reserve's per-order view where the pass's unit is never crossed — on the 64 GiB production mix the pass still runs once, `avail` ≈ 28.8 k of 29.8 k blocks, and the requester's bill is at the control's anyway; what is left of this item is whether kcompactd should keep a share of a large zone whole proactively, a daemon-budget question.)*
 - [ ] **His visit budget at > 64 gigablocks**: a 128 GiB guest (two more equivalents) is the smallest that can bind it.
 - [ ] **linux-mm drafts for Zi to review and send** (2026-11-04, `drafts/linux-mm/`): the reply to Rik's claiming RFC, answering
   Johannes's "explode the unmovable blocks" on patch 3 with the breach/miss/cost numbers (`2026-11-reply-rik-claiming-series.md`, with

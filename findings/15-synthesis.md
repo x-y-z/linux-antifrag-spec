@@ -114,6 +114,7 @@ arm names select the kernel build and the tokens set the sysctls (`experiments/q
 | 7–8 | the reserve counted in *whole free pageblocks*; compaction's migration targets respect it | stem `steer7` | walk cost 10⁹ → 10⁵–10⁷ steps; region count still the control's (2–6 k breaches) | 11 |
 | 9 | strict: a movable request whose only candidates are reserve blocks is refused in `__rmqueue()` | stem `steer9`, `strict` | fresh opens during the churn 8–11 → **0** in both mixes, end 4 / 3 of 8; THP fallback 0.05 % → 14 % and direct reclaim 100× (production mix) | 11 |
 | 10 (`steer-wm`) | the reserve as a per-zone high-order watermark that kcompactd keeps by compacting one region at a time, tainted first; kswapd's balance test sees it; the movable pick is soft unless strict | stem `steer10`, `wm[N]` | with strict: THP fallback back to the control's 0.05 %, direct reclaim at the control's, containment unchanged; cost moves to kcompactd, 190–213 s CPU per 3 h | 14 |
+| 15 (`steer-rd`, on the patch-12 tip; 13–14 not in the form) | for a movable caller, `__zone_watermark_ok()`'s high-order loop — hence kswapd's balance test and compaction's suitability and finish tests — counts only whole free blocks the caller may take (the kernel's CMA / highatomic discount, Johannes's `defrag_mode` pattern); kswapd woken from a refusal; the reserve guard on every movable fallback path; an optional redirect into the typed fallback, off | stem `steer10rd`, `acct`, `kwake`, `redir` | containment unchanged in four same-batch pairs; the requester's bill 0.49–0.75× on the 8 GiB pilot, ≈ 0.01× at 64 GiB on both mixes, stalls 0.35× on the 8 GiB production mix, kcompactd CPU unchanged — **production form v2** (2026-11-09) | 26, 27 *(row added 2026-11-09)* |
 | `probe-debug` (one patch) | `lru_add_drain_all()` at the top of `alloc_contig_frozen_pages()` | — | class-A refusals of the 1 GiB probe 14 of 14 → 0 of 7 on the debug guest | 13 §5.2 |
 
 ## 5. The aged runs across kernels
@@ -204,6 +205,17 @@ with the strict arms doing the most work — a statement about refusal *with* th
 having no refusal-only arm (14 §3, §5.6; (corrected 2026-11-03) from "less than 1.5 %"). And the escape forms' "tie" is not noise: it is
 the breach term of `taint_bound_general`, thousands of breaches per run once movable demand exceeds
 the clean capacity, exactly as 10 §3b predicted before the kernel was built.
+
+*Addendum 2026-11-09 (`27`): production form v2.* The form above is the first form. Zi adopted patch 15's watermark accounting
+on 2026-11-09: **v2 = patches 1–12 + `steer-rd` patch 15, `vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1`,
+`vm.steer_redirect = 0`**, every other sysctl as above; patch 15 sits on the patch-12 tip and patches 13 and 14 are not part of
+the form (kernel `steer10rd`, arms `steer10rd…acct`). Re-baselined against the first form in four same-batch pairs: identical
+containment (regions opened, when and by whom; label, page_owner and clean counts; 0 breaches; `index_check ok`) and the
+requester's remaining bill mostly gone — memory-full pilot at 8 GiB THP fallback 2.42 → 1.81 %, direct reclaim 0.57×, stalls
+0.66×; at 64 GiB 4.15 → 0.03 %, 0.011×, 0.007×; production mix at 8 GiB 0.048 → 0.006 %, stalls 0.35×; at 64 GiB 0.028 → 0.00004 %,
+direct reclaim 0.010×, stalls 0.008× (the cost `19` §5 had made attributable). What the daemons pay: kcompactd CPU unchanged or
+lower on every pair; kswapd does the reclaim the requesters did (8 GiB pilot 1.15×; 8 GiB production mix 4.0 → 17.8 M pages in
+3 h at 2.2 s of CPU; 64 GiB from none to 608 M / 5.9 M pages at 61 / 2.5 s). The first form is v2's control from here on.
 
 ## 7. Two lessons about measurement
 
@@ -430,7 +442,10 @@ no worse than the control's; every default stays. What remains of them is filed 
     without spending the boot region: THP fallback 0.03 % against the control's 4.15 %, direct reclaim 0.011×, stalls 0.007×,
     kcompactd woken 11.6 k times for order-9 work at a third of the control's CPU, the boot region's 512 labels untouched, 0 R4
     refusals — Johannes's `defrag_mode` loop on the reserve's per-order view. The accounting is the fix at both sizes; the redirect
-    is not needed where it has targets and costs packing where it has few.
+    is not needed where it has targets and costs packing where it has few. **Adopted 2026-11-09 as production form v2 (`27`)**: re-baselined against the first
+    form in four same-batch pairs (both mixes, 8 and 64 GiB) — containment identical on all, the requester's bill 0.49–0.75× on
+    the 8 GiB pilot, ≈ 0.01× at 64 GiB on both mixes, stalls 0.35× and THP fallback 0.12× on the 8 GiB production mix, kcompactd
+    CPU unchanged, kswapd doing the reclaim; the redirect stays off.
 
 ## 9. Reproduce
 
