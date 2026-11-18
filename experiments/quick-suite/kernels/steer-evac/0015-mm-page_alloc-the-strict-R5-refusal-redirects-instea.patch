@@ -1,0 +1,629 @@
+From b1d4f3c42b76acd48db2d61d4352311738956374 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Fri, 6 Nov 2026 20:07:30 +0000
+Subject: [PATCH 15/16] mm/page_alloc: the strict R5 refusal redirects instead
+ of failing the zone (steer-wm patch 15)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The strict reserve of patch 9 returns -ENOMEM from steer_mov_pick() when a
+movable request's only candidates on the Movable free lists are reserve
+blocks, and __rmqueue() then skips the typed fallback. Two things were
+wrong with that, both measured on the 64 GiB guest (MM-specs findings/19
+§5, §8) and in the 24 h run (findings/24 §3.5):
+
+ * The refusal fails requests that have an admissible block. A tainted
+   region's whole free blocks above the reserve are admissible for a
+   movable request (Rules.reserve lets a movable take leave r blocks), but
+   a boot-tainted region's whole free blocks sit on the Unmovable and
+   Reclaimable lists, where the pick never looks. Mid-churn in the 64 GiB
+   pilot every clean region was at 0 whole free blocks while region 61
+   held 129-166 of them above its reserve, and 16.7 M refusals failed the
+   zone with "avail" never below 86 blocks: the watermark pass never ran,
+   kswapd never ran, and the requesters reclaimed 278 M pages directly.
+
+ * The failed request enters the slow path with a zone that looks
+   balanced: free pages are above the watermarks, and the high-order part
+   of __zone_watermark_ok() is satisfied by the reserve blocks themselves.
+   So pgdat_balanced() keeps kswapd asleep (pageoutrun 0 over 3 h), direct
+   compaction declares success on blocks the pick will refuse (1.14 M
+   stalls, 4 k successes), and the requester pays the whole bill.
+
+Three sysctls, all default 0 (the production form of findings/14 §5.1 is
+unchanged until they are set):
+
+ * vm.steer_redirect: a refused movable request goes on into the typed
+   fallback -- __rmqueue_claim() / __rmqueue_steal() -- under the reserve
+   rule. steer_mov_fallback_pick() keeps a fragment (no reserve cost) and
+   a whole free buddy whose tainted region keeps r whole blocks after it
+   (claimed for MOVABLE: type follows content, Rik van Riel's rule, and the
+   model's `relabel` event under KRules.strict, which admits it when
+   r <= free); when the head's region is below its reserve the exact index
+   names another region with such a buddy on the list and the walk finds
+   it. Nothing admissible: the strict rule refuses as before. Counters
+   mov_redirect_claim / _steal / _fail.
+
+ * The guard runs on every movable fallback, redirected or not
+   (mov_guard_refused). Until now the fallback ran with no reserve check
+   whenever the Movable lists were empty at every order >= the request's --
+   a path that could take a reserve block without mov_breach seeing it;
+   Refinement.lean made the assumption that the refusal covers this path
+   explicit, and this patch makes it true.
+
+ * vm.steer_wm_account: a caller that is not non-movable (no ALLOC_STEER_NM)
+   passes the high-order loop of __zone_watermark_ok() only on a whole free
+   buddy it may take -- in a clean region, or in a tainted region above the
+   reserve -- as CMA and highatomic buddies count only for callers that may
+   use them. pgdat_balanced() and compaction_suit_allocation_order() call
+   the same function, so a zone whose whole blocks are all reserve blocks is
+   unbalanced for a whole-block request: kswapd reclaims a compaction gap
+   and wakes kcompactd, the defrag_mode pattern of Johannes Weiner's 6.15
+   series, instead of the requester reclaiming while kswapd sleeps.
+   __compact_finished() applies the same per-order test, so a pass is not
+   finished on a block the caller may not take. With vm.steer_redirect off
+   only Movable-list buddies count, since the pick is all a refused request
+   gets. Counter wm_account_denied.
+
+ * vm.steer_refuse_kswapd: a refusal that found no redirect target wakes
+   kswapd from rmqueue(), once per jiffy per zone (refuse_kswapd_wakes).
+   wakeup_kswapd() keeps its own balance test, so this does something only
+   together with the accounting.
+
+The contract is unchanged: no reserve block is ever taken by a movable
+request (mov_breach stays 0, now on every path), and the non-movable side
+(patches 4, 12) is untouched.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   5 +
+ mm/compaction.c        |  12 ++
+ mm/internal.h          |   8 +
+ mm/page_alloc.c        | 323 +++++++++++++++++++++++++++++++++++++----
+ 4 files changed, 318 insertions(+), 30 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 933ea672c5d5..377979a8a96a 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1146,6 +1146,7 @@ struct zone {
+ 	unsigned long		steer_wm_next;
+ 	unsigned long		steer_wm_backoff;
+ 	unsigned long		steer_wm_last_wake;
++	unsigned long		steer_rd_last_wake;	/* patch 15: rate limit of the refusal's kswapd wake */
+ 	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
+ 	/*
+ 	 * R5 evacuation (patch 14, MM-specs findings/23): kcompactd moves the
+@@ -1247,6 +1248,10 @@ enum zone_flags {
+ 					 * wake kcompactd once the zone lock is
+ 					 * dropped (rmqueue).
+ 					 */
++	ZONE_STEER_REFUSED,		/* patch 15: a strict refusal found no
++					 * redirect target; wake kswapd once the
++					 * zone lock is dropped (rmqueue).
++					 */
+ };
+ 
+ static inline unsigned long wmark_pages(const struct zone *z,
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 54a05bfdf9e5..f4af78aa9635 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2441,6 +2441,18 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 		steer_wm_add(STEER_WM_FINISH_CONTINUE, 1);
+ 		return COMPACT_CONTINUE;
+ 	}
++	/*
++	 * Patch 15 accounting: the same test per order and per list type — the
++	 * watermark check the caller will run (zone_watermark_ok with the
++	 * accounting) passes only on a whole block the movable caller may take,
++	 * so a pass that has not produced one is not finished.
++	 */
++	if (cc->order >= pageblock_order &&
++	    (!cc->direct_compaction || cc->migratetype == MIGRATE_MOVABLE) &&
++	    steer_wm_account && !steer_account_avail(cc->zone, cc->order)) {
++		steer_wm_add(STEER_WM_FINISH_CONTINUE, 1);
++		return COMPACT_CONTINUE;
++	}
+ 
+ 	/* Direct compactor: Is a suitable page free? */
+ 	ret = COMPACT_NO_SUITABLE_PAGE;
+diff --git a/mm/internal.h b/mm/internal.h
+index 1fa8229cefb2..565bcb1174ff 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1696,6 +1696,14 @@ void steer_wm_zone_backoff(struct zone *zone, bool progress);
+ void steer_wm_kcompactd(pg_data_t *pgdat);
+ bool steer_node_blocks_low(pg_data_t *pgdat);
+ bool steer_node_wm_on(pg_data_t *pgdat);
++/*
++ * Patch 15 accounting (vm.steer_wm_account): does the zone hold, at some order
++ * >= order, a whole free buddy that a movable request of that order may take
++ * (a clean region's, or a tainted region's above the reserve)? Advisory, read
++ * without zone->lock; false whenever the accounting is off.
++ */
++extern int steer_wm_account;
++bool steer_account_avail(struct zone *zone, unsigned int order);
+ enum steer_wm_stat {
+ 	STEER_WM_WAKEUPS,		/* allocator wakes of kcompactd (rate-limited) */
+ 	STEER_WM_RUNS,			/* kcompactd region passes */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 1c3a47bc53bd..651deb9a0d6c 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -649,6 +649,47 @@ void steer_evac_add(enum steer_evac_stat s, long n)
+ {
+ 	atomic_long_add(n, &steer_evac_stat[s]);
+ }
++/*
++ * Patch 15 (MM-specs findings/26): the strict refusal redirects instead of
++ * failing the zone. The three sysctls default to 0 (the production form of
++ * findings/14 §5.1 is unchanged until they are set).
++ *
++ * vm.steer_redirect: a movable request that the strict pick refused — the
++ * only candidates on the Movable lists are reserve blocks — goes on into the
++ * typed fallback, the claim or steal of a Reclaimable / Unmovable buddy,
++ * under the same rule (steer_mov_fallback_pick): a whole free block of a
++ * tainted region is claimed for MOVABLE (type follows content) only if r
++ * whole blocks stay, a fragment costs nothing. A clean region holds no buddy
++ * on a non-movable list, so the redirect's targets are the tainted regions'
++ * whole free blocks above the reserve, which the pick cannot see because
++ * they sit on the non-movable lists (findings/19 §8: 150 such blocks in
++ * one region while 16.7 M refusals failed the zone). Until this patch the
++ * fallback was skipped after a refusal, and when the Movable lists were
++ * empty at every order it ran with no reserve check at all — a breach path
++ * mov_breach could not count; it is now guarded whatever vm.steer_redirect
++ * says (mov_guard_refused), so that the strict rule is the rule on every
++ * path a movable whole-block take has.
++ *
++ * vm.steer_wm_account: a request that is not non-movable (no ALLOC_STEER_NM)
++ * passes the high-order part of the zone watermark check only on a whole
++ * free buddy it may take — a clean region's, or a tainted region's above the
++ * reserve — the way CMA and highatomic buddies are discounted for callers
++ * that may not use them. pgdat_balanced() and the compaction suitability
++ * test read the same check, so a zone whose only whole blocks are reserve
++ * blocks is unbalanced for a whole-block request: kswapd reclaims a
++ * compaction gap and wakes kcompactd, as in defrag_mode, instead of the
++ * requester reclaiming directly while kswapd sleeps (findings/19 §5, §8).
++ * With vm.steer_redirect off only Movable-list buddies count, since the
++ * pick is all a refused request gets.
++ *
++ * vm.steer_refuse_kswapd: a refusal that found no redirect target wakes
++ * kswapd from rmqueue() (once per jiffy per zone) rather than leaving the
++ * wake to the slow path; wakeup_kswapd() still applies its balance test, so
++ * this does something only together with the accounting.
++ */
++int steer_redirect __read_mostly;
++int steer_wm_account __read_mostly;
++int steer_refuse_kswapd __read_mostly;
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -659,6 +700,7 @@ static const char * const steer_wm_stat_name[NR_STEER_WM_STATS] = {
+ 	"wm_finish_continue", "wm_soft_fallback", "wm_migrate_scanned", "wm_free_scanned" };
+ static DEFINE_PER_CPU(bool, steer_refused);	/* set under zone->lock by steer_mov_pick(), read by __rmqueue() */
+ static DEFINE_PER_CPU(bool, steer_norefuse);	/* __rmqueue(): retry without the strict refusal (ALLOC_OOM / ALLOC_NO_WATERMARKS) */
++static DEFINE_PER_CPU(bool, steer_redirecting);	/* __rmqueue(): this fallback is a redirected refusal (patch 15, counters only) */
+ 
+ void steer_wm_add(enum steer_wm_stat s, long n)
+ {
+@@ -707,7 +749,10 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REFUSED_FALLBACK, STEER_MOV_WALK_MISS, STEER_MOV_WALK_STEPS,
+        STEER_FRESH_RESERVE_OK, STEER_FRESH_RESERVE_MISS, STEER_MOV_BREACH,
+        STEER_COMPACT_REFUSED, STEER_MOV_REFUSED_STRICT, STEER_MOV_REFUSED_OVERRIDE,
+-       STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED, NR_STEER_STATS };
++       STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED,
++       STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
++       STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
++       STEER_WM_ACCOUNT_DENIED, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static DEFINE_RATELIMIT_STATE(steer_forced_rs, 10 * HZ, 50);	/* forced-claim log lines */
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+@@ -717,7 +762,9 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"mov_redirect_tainted", "mov_deferred", "mov_refused_fallback", "mov_walk_miss",
+ 	"mov_walk_steps", "fresh_reserve_ok", "fresh_reserve_miss", "mov_breach",
+ 	"compact_refused", "mov_refused_strict", "mov_refused_override",
+-	"nm_refused_strict", "nm_walk_refused" };
++	"nm_refused_strict", "nm_walk_refused",
++	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
++	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -883,6 +930,52 @@ bool steer_blocks_low(struct zone *zone)
+ 	return steer_wm_on(zone) && steer_avail_blocks(zone) < steer_wm_blocks;
+ }
+ 
++/*
++ * Patch 15 accounting: is there, at order o, a whole free buddy that a movable
++ * request of order may take — in a clean region, or in a tainted region that
++ * keeps r whole blocks after it? With the redirect on, every claimable list
++ * counts (the fallback claims a non-movable block for MOVABLE); without it
++ * only the Movable list, since a refused request gets nothing else. Lockless
++ * and advisory, like the CMA and highatomic terms of the watermark check.
++ */
++static bool steer_order_avail(struct zone *zone, unsigned int order, unsigned int o)
++{
++	int r, mt;
++
++	for (r = 0; r < zone->steer_nregions; r++) {
++		if (!steer_mov_ok(zone, r, order, o))
++			continue;
++		if (!steer_redirect) {
++			if (READ_ONCE(*steer_free_slot(zone, r, MIGRATE_MOVABLE, o)))
++				return true;
++			continue;
++		}
++		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++)
++			if (READ_ONCE(*steer_free_slot(zone, r, mt, o)))
++				return true;
++	}
++	return false;
++}
++
++/* The watermark check's high-order loop applies the accounting at this order for these flags. */
++static inline bool steer_account_on(struct zone *zone, unsigned int o, unsigned int alloc_flags)
++{
++	return steer_wm_account && o >= pageblock_order &&
++	       !(alloc_flags & ALLOC_STEER_NM) && steer_reserve_on(zone);
++}
++
++bool steer_account_avail(struct zone *zone, unsigned int order)
++{
++	unsigned int o;
++
++	if (!steer_wm_account || !steer_reserve_on(zone))
++		return false;
++	for (o = max_t(unsigned int, order, pageblock_order); o < NR_PAGE_ORDERS; o++)
++		if (steer_order_avail(zone, order, o))
++			return true;
++	return false;
++}
++
+ bool steer_node_blocks_low(pg_data_t *pgdat)
+ {
+ 	int i;
+@@ -936,6 +1029,21 @@ static void steer_wm_wake(struct zone *zone)
+ #endif
+ }
+ 
++/*
++ * Patch 15 (vm.steer_refuse_kswapd): called by rmqueue() without the lock
++ * after a strict refusal that found no redirect target; at most once per
++ * jiffy per zone. wakeup_kswapd() keeps its own balance test, so without the
++ * accounting the node usually looks balanced and only kcompactd is woken.
++ */
++static void steer_refused_wake(struct zone *zone, gfp_t gfp_flags, unsigned int order)
++{
++	if (!steer_refuse_kswapd || READ_ONCE(zone->steer_rd_last_wake) == jiffies)
++		return;
++	WRITE_ONCE(zone->steer_rd_last_wake, jiffies);
++	atomic_long_inc(&steer_stat[STEER_REFUSE_KSWAPD_WAKES]);
++	wakeup_kswapd(zone, gfp_flags, order, zone_idx(zone));
++}
++
+ /*
+  * The region kcompactd should compact next: among the regions not deferred
+  * whose free pages outside whole blocks amount to at least one pageblock, a
+@@ -2941,6 +3049,60 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 	return ERR_PTR(-ENOMEM);
+ }
+ 
++/*
++ * Patch 15: Rules.reserve on the typed fallback of a movable request — the
++ * buddy the claim or steal loop is about to take from a Reclaimable or
++ * Unmovable list (head). Below pageblock order it is a fragment and costs no
++ * reserve. A whole free buddy on a non-movable list lies in a tainted region
++ * (its list type is its block type under the freelist hygiene) and may be
++ * taken only if r whole blocks stay; when the head's region is below that,
++ * the index says which other region holds such a buddy on this list (the one
++ * with the most whole free blocks, as the pick chooses among tainted regions)
++ * and the walk finds it. Strict: NULL when nothing admissible exists, so the
++ * loop moves on and the request fails in this zone, never into the reserve;
++ * the soft form takes the head and counts the breach. Runs on every movable
++ * fallback: on a redirected refusal (mov_redirect_guard, one per order the
++ * claim loop tries) and on the plain fallback that a request reaches when
++ * the Movable lists are empty at every order (mov_guard_refused) — until
++ * this patch that path ran unguarded, so the second counter is the number
++ * of times the earlier strict kernels would have taken a reserve block.
++ */
++static struct page *steer_mov_fallback_pick(struct zone *zone, struct free_area *area,
++					    unsigned int order, unsigned int current_order,
++					    int fallback_mt, struct page *head)
++{
++	unsigned int best_free = 0;
++	int r, best = -1;
++	struct page *page;
++
++	if (!steer_reserve_on(zone) || current_order < pageblock_order)
++		return head;
++	r = steer_region_of(zone, page_to_pfn(head));
++	if (r < 0 || steer_mov_ok(zone, r, order, current_order))
++		return head;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		if (*steer_free_slot(zone, r, fallback_mt, current_order) &&
++		    steer_mov_ok(zone, r, order, current_order) &&
++		    zone->steer_free_blocks[r] > best_free) {
++			best_free = zone->steer_free_blocks[r];
++			best = r;
++		}
++	}
++	if (best >= 0) {
++		page = steer_walk_region(zone, &area->free_list[fallback_mt], best);
++		if (page)
++			return page;
++		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
++	}
++	if (steer_strict() && !__this_cpu_read(steer_norefuse)) {
++		atomic_long_inc(&steer_stat[__this_cpu_read(steer_redirecting) ?
++			STEER_MOV_REDIRECT_GUARD : STEER_MOV_GUARD_REFUSED]);
++		return NULL;
++	}
++	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, current_order);
++	return head;
++}
++
+ /*
+  * Go through the free lists for the given migratetype and remove
+  * the smallest available page from the freelists
+@@ -3712,6 +3874,13 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 				  &forced);
+ 		if (!page)	/* a tainted region has a buddy at a lower order */
+ 			continue;
++		if (start_migratetype == MIGRATE_MOVABLE) {
++			/* patch 15: a movable claim of a whole block respects the reserve */
++			page = steer_mov_fallback_pick(zone, area, order, current_order,
++						       fallback_mt, page);
++			if (!page)
++				continue;
++		}
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+ 					  alloc_flags);
+@@ -3757,6 +3926,13 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 				  start_migratetype, &tainted, &forced);
+ 		if (!page)	/* R4 strict: refused at this order */
+ 			continue;
++		if (start_migratetype == MIGRATE_MOVABLE) {
++			/* patch 15: a movable steal of a whole block respects the reserve */
++			page = steer_mov_fallback_pick(zone, area, order, current_order,
++						       fallback_mt, page);
++			if (!page)
++				continue;
++		}
+ 
+ 		/*
+ 		 * Proposal rule 5 / van Riel 4/5: a non-movable request never
+@@ -3793,6 +3969,43 @@ enum rmqueue_mode {
+ 	RMQUEUE_STEAL,
+ };
+ 
++/*
++ * R5 strict: a movable request refused by the reserve has not found a buddy
++ * it may take (after the redirect of patch 15, if on, has tried the guarded
++ * typed fallback). A request that may already dip into the reserves (an OOM
++ * victim, ALLOC_NO_WATERMARKS) must make progress: it takes the reserve block
++ * rather than fail (mov_refused_override). The CMA lists are not reserve; a
++ * CMA-eligible request may still use them (unless the redirect already
++ * tried). Otherwise the request fails in this zone, and with
++ * vm.steer_refuse_kswapd rmqueue() wakes kswapd once the lock is dropped.
++ */
++static __always_inline struct page *
++steer_refused_fail(struct zone *zone, unsigned int order, int migratetype,
++		   unsigned int alloc_flags, enum rmqueue_mode *mode, bool redirected)
++{
++	struct page *page;
++
++	if (alloc_flags & (ALLOC_OOM | ALLOC_NO_WATERMARKS)) {
++		__this_cpu_write(steer_norefuse, true);
++		page = __rmqueue_smallest(zone, order, migratetype);
++		__this_cpu_write(steer_norefuse, false);
++		if (page) {
++			atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_OVERRIDE]);
++			return page;
++		}
++	}
++	if (!redirected && (alloc_flags & ALLOC_CMA)) {
++		page = __rmqueue_cma_fallback(zone, order);
++		if (page) {
++			*mode = RMQUEUE_CMA;
++			return page;
++		}
++	}
++	if (steer_refuse_kswapd && !test_bit(ZONE_STEER_REFUSED, &zone->flags))
++		set_bit(ZONE_STEER_REFUSED, &zone->flags);
++	return NULL;
++}
++
+ /*
+  * Do the hard work of removing an element from the buddy allocator.
+  * Call me with the zone->lock already held.
+@@ -3802,7 +4015,9 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 	  unsigned int alloc_flags, enum rmqueue_mode *mode)
+ {
+ 	struct page *page;
++	bool redirected = false;
+ 
++	__this_cpu_write(steer_redirecting, false);
+ 	if (IS_ENABLED(CONFIG_CMA)) {
+ 		/*
+ 		 * Balance movable allocations between regular and CMA areas by
+@@ -3833,32 +4048,21 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		page = __rmqueue_smallest(zone, order, migratetype);
+ 		if (page)
+ 			return page;
+-		/* R5 strict: a movable request refused by the reserve does not fall back to the typed lists */
++		/*
++		 * R5 strict: a movable request refused by the reserve does not
++		 * fall back to the typed lists — unless vm.steer_redirect lets it
++		 * go on into the fallback under the guard of
++		 * steer_mov_fallback_pick() (patch 15): the tainted regions'
++		 * whole free blocks above the reserve sit on the non-movable
++		 * lists, where the pick does not look.
++		 */
+ 		if (migratetype == MIGRATE_MOVABLE && __this_cpu_read(steer_refused)) {
+ 			__this_cpu_write(steer_refused, false);
+-			/*
+-			 * A request that may already dip into the reserves (an OOM
+-			 * victim, ALLOC_NO_WATERMARKS) must make progress: take the
+-			 * reserve block rather than fail (counted as an override).
+-			 */
+-			if (alloc_flags & (ALLOC_OOM | ALLOC_NO_WATERMARKS)) {
+-				__this_cpu_write(steer_norefuse, true);
+-				page = __rmqueue_smallest(zone, order, migratetype);
+-				__this_cpu_write(steer_norefuse, false);
+-				if (page) {
+-					atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_OVERRIDE]);
+-					return page;
+-				}
+-			}
+-			/* The CMA lists are not reserve; a CMA-eligible request may still use them. */
+-			if (alloc_flags & ALLOC_CMA) {
+-				page = __rmqueue_cma_fallback(zone, order);
+-				if (page) {
+-					*mode = RMQUEUE_CMA;
+-					return page;
+-				}
+-			}
+-			return NULL;
++			if (!steer_redirect)
++				return steer_refused_fail(zone, order, migratetype,
++							  alloc_flags, mode, false);
++			redirected = true;
++			__this_cpu_write(steer_redirecting, true);
+ 		}
+ 		fallthrough;
+ 	case RMQUEUE_CMA:
+@@ -3875,6 +4079,8 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		if (page) {
+ 			/* Replenished preferred freelist, back to normal mode. */
+ 			*mode = RMQUEUE_NORMAL;
++			if (redirected)
++				atomic_long_inc(&steer_stat[STEER_MOV_REDIRECT_CLAIM]);
+ 			return page;
+ 		}
+ 		fallthrough;
+@@ -3883,10 +4089,16 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 			page = __rmqueue_steal(zone, order, migratetype);
+ 			if (page) {
+ 				*mode = RMQUEUE_STEAL;
++				if (redirected)
++					atomic_long_inc(&steer_stat[STEER_MOV_REDIRECT_STEAL]);
+ 				return page;
+ 			}
+ 		}
+ 	}
++	if (redirected) {
++		atomic_long_inc(&steer_stat[STEER_MOV_REDIRECT_FAIL]);
++		return steer_refused_fail(zone, order, migratetype, alloc_flags, mode, true);
++	}
+ 	return NULL;
+ }
+ 
+@@ -4802,6 +5014,11 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 		clear_bit(ZONE_STEER_WM_LOW, &zone->flags);
+ 		steer_wm_wake(zone);
+ 	}
++	/* Patch 15: a strict refusal found no redirect target; wake kswapd now (vm.steer_refuse_kswapd) */
++	if (unlikely(test_bit(ZONE_STEER_REFUSED, &zone->flags))) {
++		clear_bit(ZONE_STEER_REFUSED, &zone->flags);
++		steer_refused_wake(zone, gfp_flags, order);
++	}
+ 
+ 	VM_BUG_ON_PAGE(page && bad_range(zone, page), page);
+ 	return page;
+@@ -4971,6 +5188,7 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 			 long free_pages)
+ {
+ 	long min = mark;
++	bool denied = false;
+ 	int o;
+ 
+ 	/* free_pages may go negative - that's OK */
+@@ -5025,9 +5243,25 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 		if (!area->nr_free)
+ 			continue;
+ 
+-		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
+-			if (!free_area_empty(area, mt))
++		/*
++		 * Patch 15 accounting: for a caller that is not non-movable a
++		 * whole free buddy counts only where the R5 rule lets it take
++		 * one — clean regions, tainted regions above the reserve — as
++		 * CMA and highatomic buddies count only for callers that may
++		 * use them. A zone whose whole blocks are all reserve blocks is
++		 * therefore not "ok" for a whole-block request, and kswapd's
++		 * balance test and compaction's suitability test, which call
++		 * here, see what the pick will see.
++		 */
++		if (steer_account_on(z, o, alloc_flags)) {
++			if (steer_order_avail(z, order, o))
+ 				return true;
++			denied = true;
++		} else {
++			for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
++				if (!free_area_empty(area, mt))
++					return true;
++			}
+ 		}
+ 
+ #ifdef CONFIG_CMA
+@@ -5041,6 +5275,8 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 			return true;
+ 		}
+ 	}
++	if (denied)
++		atomic_long_inc(&steer_stat[STEER_WM_ACCOUNT_DENIED]);
+ 	return false;
+ }
+ 
+@@ -8420,6 +8656,33 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_redirect",
++		.data		= &steer_redirect,
++		.maxlen		= sizeof(steer_redirect),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
++	{
++		.procname	= "steer_wm_account",
++		.data		= &steer_wm_account,
++		.maxlen		= sizeof(steer_wm_account),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
++	{
++		.procname	= "steer_refuse_kswapd",
++		.data		= &steer_refuse_kswapd,
++		.maxlen		= sizeof(steer_refuse_kswapd),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -9531,10 +9794,10 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d evacuate %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d evacuate %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict(), steer_r4, steer_evacuate);
++		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd, steer_evacuate);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+-- 
+2.43.0
+

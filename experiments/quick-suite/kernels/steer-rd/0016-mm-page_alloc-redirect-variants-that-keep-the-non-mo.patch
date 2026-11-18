@@ -1,0 +1,311 @@
+From 9e575eda8a534fa8a7dc023515f09e19c7324450 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:23:39 +0000
+Subject: [PATCH] mm/page_alloc: redirect variants that keep the non-movable
+ pool, the reserve as a fraction of the region (steer-wm patch 16)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+MM-specs findings/30, on top of patch 15 (the production form v2 tip). Four
+sysctls, all default 0 so that v2 is unchanged until they are set, and one
+counter split:
+
+* vm.steer_r_relabel: with the redirect on, a movable fallback claims a tainted
+  region's whole free non-movable block only while the region keeps
+  max(r, r_relabel) whole free blocks after it (findings/26 §7 item 3: patch
+  15's redirect spends the region's pool down to r and the non-movable side
+  opens the next region early). Counter mov_relabel_held.
+* vm.steer_redirect_boot: with the redirect on, confine the relabel to the
+  regions boot tainted — steer_boot_nm[], the per-region taint as
+  steer_init_reserved() left it (memblock-reserved pages, never freed).
+  Counter mov_bootrd_held; debugfs "zone X boot_nm:" line.
+* vm.steer_reserve_pct / vm.steer_wm_pct: r (and the watermark) as a fraction
+  of the region, ceil(pct × pageblocks per region / 100), written through to
+  vm.steer_reserve / vm.steer_wm_blocks (findings/22 §6, 19 §5).
+* mov_guard_bulk: the strict guard's refusals on a pcp bulk refill's
+  continuation (__rmqueue() entered in a claim / steal mode), split from
+  mov_guard_refused, which now counts the plain path only (26 §9).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   2 +
+ mm/page_alloc.c        | 163 ++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 155 insertions(+), 10 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 69a6c708b347..8dd485dbd763 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1111,6 +1111,8 @@ struct zone {
+ 	unsigned int		steer_nregions;
+ 	unsigned long		steer_first_region;
+ 	unsigned int		steer_nm[STEER_MAX_REGIONS];	/* unsigned int: 1 GiB / pageblock can exceed 65535 for small pageblock orders */
++	/* patch 16: steer_nm as steer_init_reserved() left it — the blocks tainted by memblock-reserved pages, never freed */
++	unsigned int		steer_boot_nm[STEER_MAX_REGIONS];
+ 	/*
+ 	 * R3 packing prototype: exact number of free pages per pageblock,
+ 	 * maintained by the free-list helpers under zone->lock (block 0 is the
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 217518c0f07c..3fb47867df34 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -661,6 +661,51 @@ int steer_r4 __read_mostly = 1;
+ int steer_redirect __read_mostly;
+ int steer_wm_account __read_mostly;
+ int steer_refuse_kswapd __read_mostly;
++/*
++ * Patch 16 (MM-specs findings/30): two variants of the redirect that keep the
++ * non-movable side's pool, the reserve as a fraction of the region, and the
++ * split of the plain-path guard counter. All default 0: production form v2
++ * (findings/27) is unchanged until they are set.
++ *
++ * vm.steer_r_relabel: with the redirect on, a tainted region's whole free
++ * block on a non-movable list is claimed for MOVABLE only while the region
++ * keeps max(r, r_relabel) whole free blocks after it; the pick's rule for the
++ * Movable lists stays at r. findings/26 §7 item 3: the redirect as patch 15
++ * has it spends a tainted region's whole free non-movable blocks down to r,
++ * and the non-movable side then opens the next region early; a second
++ * threshold leaves the blocks between r and r_relabel to that side (the
++ * 64 GiB boot region idled 129–166 such blocks, the 8 GiB one never held
++ * more than about 40). Counter mov_relabel_held: fallbacks that had a block
++ * admissible at r and none at r_relabel.
++ *
++ * vm.steer_redirect_boot: with the redirect on, confine the relabel to the
++ * regions boot tainted (steer_boot_nm[r] > 0: blocks that hold memblock-
++ * reserved pages — memmap, kernel image, early allocations — which are never
++ * freed, so the region is tainted for good and its idle whole blocks are the
++ * ones findings/26 §6 saw idle at 64 GiB). A region a later claim opened
++ * keeps its whole free non-movable blocks for the non-movable side. Counter
++ * mov_bootrd_held.
++ *
++ * vm.steer_reserve_pct (0 = vm.steer_reserve as set): the reserve as a
++ * fraction of the region, r = ceil(pct × pageblocks per region / 100), so
++ * that r scales with the machine the way the non-movable peak does
++ * (findings/22 §6: r* ≈ 15 % keeps an eighth of a 765 GiB node capable under
++ * a 13 % non-movable share; 32 blocks is 6.25 % of a 1 GiB region of 2 MiB
++ * blocks). Writing it sets vm.steer_reserve; vm.steer_wm_pct does the same
++ * for vm.steer_wm_blocks (findings/19 §5, 27 §7: an absolute watermark a
++ * large zone never reaches).
++ *
++ * mov_guard_bulk: the strict guard's refusals on a pcp bulk refill's
++ * continuation — rmqueue_bulk() re-enters __rmqueue() in the claim or steal
++ * mode that served the previous page — split from mov_guard_refused, which
++ * now counts the plain path only: a movable request whose Movable lists were
++ * empty at every order (findings/26 §9).
++ */
++int steer_r_relabel __read_mostly;
++int steer_redirect_boot __read_mostly;
++int steer_reserve_pct __read_mostly;
++int steer_wm_pct __read_mostly;
++static DEFINE_PER_CPU(bool, steer_bulk_cont);	/* __rmqueue() entered in a claim / steal mode: a bulk refill's continuation (patch 16) */
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -723,7 +768,8 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED,
+        STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
+        STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
+-       STEER_WM_ACCOUNT_DENIED, NR_STEER_STATS };
++       STEER_WM_ACCOUNT_DENIED, STEER_MOV_GUARD_BULK, STEER_MOV_RELABEL_HELD,
++       STEER_MOV_BOOTRD_HELD, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -734,7 +780,8 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"compact_refused", "mov_refused_strict", "mov_refused_override",
+ 	"nm_refused_strict", "nm_walk_refused",
+ 	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
+-	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied" };
++	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied",
++	"mov_guard_bulk", "mov_relabel_held", "mov_bootrd_held" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -1137,6 +1184,8 @@ void __init steer_init_reserved(void)
+ 				}
+ 			}
+ 		}
++		/* patch 16: the regions boot tainted, for vm.steer_redirect_boot */
++		memcpy(zone->steer_boot_nm, zone->steer_nm, sizeof(zone->steer_boot_nm));
+ 	}
+ }
+ 
+@@ -2702,23 +2751,55 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+  * this patch that path ran unguarded, so the second counter is the number
+  * of times the earlier strict kernels would have taken a reserve block.
+  */
++/*
++ * Patch 16: beyond Rules.reserve, may the redirect relabel a whole free
++ * non-movable block of region r for MOVABLE? 0 = yes; otherwise the counter
++ * of the variant that held it back. Only with the redirect on: the plain
++ * guard (vm.steer_redirect = 0) keeps patch 15's rule, which is the model's.
++ */
++static inline int steer_mov_relabel_held(struct zone *zone, int r, unsigned int order,
++					 unsigned int buddy_order)
++{
++	unsigned int cost = steer_blocks_cost(order, buddy_order);
++
++	if (!steer_redirect || !zone->steer_nm[r] || !cost)
++		return 0;
++	if (steer_redirect_boot && !zone->steer_boot_nm[r])
++		return STEER_MOV_BOOTRD_HELD;
++	if (steer_r_relabel > steer_reserve &&
++	    zone->steer_free_blocks[r] < (unsigned int)steer_r_relabel + cost)
++		return STEER_MOV_RELABEL_HELD;
++	return 0;
++}
++
+ static struct page *steer_mov_fallback_pick(struct zone *zone, struct free_area *area,
+ 					    unsigned int order, unsigned int current_order,
+ 					    int fallback_mt, struct page *head)
+ {
+ 	unsigned int best_free = 0;
+-	int r, best = -1;
++	int r, best = -1, held = 0, h;
+ 	struct page *page;
+ 
+ 	if (!steer_reserve_on(zone) || current_order < pageblock_order)
+ 		return head;
+ 	r = steer_region_of(zone, page_to_pfn(head));
+-	if (r < 0 || steer_mov_ok(zone, r, order, current_order))
++	if (r < 0)
+ 		return head;
++	if (steer_mov_ok(zone, r, order, current_order)) {
++		held = steer_mov_relabel_held(zone, r, order, current_order);
++		if (!held)
++			return head;
++	}
+ 	for (r = 0; r < zone->steer_nregions; r++) {
+-		if (*steer_free_slot(zone, r, fallback_mt, current_order) &&
+-		    steer_mov_ok(zone, r, order, current_order) &&
+-		    zone->steer_free_blocks[r] > best_free) {
++		if (!*steer_free_slot(zone, r, fallback_mt, current_order) ||
++		    !steer_mov_ok(zone, r, order, current_order))
++			continue;
++		h = steer_mov_relabel_held(zone, r, order, current_order);
++		if (h) {
++			held = h;
++			continue;
++		}
++		if (zone->steer_free_blocks[r] > best_free) {
+ 			best_free = zone->steer_free_blocks[r];
+ 			best = r;
+ 		}
+@@ -2729,9 +2810,12 @@ static struct page *steer_mov_fallback_pick(struct zone *zone, struct free_area
+ 			return page;
+ 		atomic_long_inc(&steer_stat[STEER_MOV_WALK_MISS]);
+ 	}
++	if (held)
++		atomic_long_inc(&steer_stat[held]);
+ 	if (steer_strict() && !__this_cpu_read(steer_norefuse)) {
+ 		atomic_long_inc(&steer_stat[__this_cpu_read(steer_redirecting) ?
+-			STEER_MOV_REDIRECT_GUARD : STEER_MOV_GUARD_REFUSED]);
++			STEER_MOV_REDIRECT_GUARD : __this_cpu_read(steer_bulk_cont) ?
++			STEER_MOV_GUARD_BULK : STEER_MOV_GUARD_REFUSED]);
+ 		return NULL;
+ 	}
+ 	steer_count_breach(zone, steer_region_of(zone, page_to_pfn(head)), order, current_order);
+@@ -3595,6 +3679,7 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 	bool redirected = false;
+ 
+ 	__this_cpu_write(steer_redirecting, false);
++	__this_cpu_write(steer_bulk_cont, *mode != RMQUEUE_NORMAL);	/* patch 16: a bulk refill's continuation */
+ 	if (IS_ENABLED(CONFIG_CMA)) {
+ 		/*
+ 		 * Balance movable allocations between regular and CMA areas by
+@@ -8076,6 +8161,22 @@ static int lowmem_reserve_ratio_sysctl_handler(const struct ctl_table *table,
+  * cpu. It is the fraction of total pages in each zone that a hot per cpu
+  * pagelist can have before it gets flushed back to buddy allocator.
+  */
++/* Patch 16: vm.steer_reserve_pct / vm.steer_wm_pct set the block count from a fraction of the region. */
++static int steer_pct_sysctl_handler(const struct ctl_table *table, int write,
++				    void *buffer, size_t *length, loff_t *ppos)
++{
++	unsigned int per_region = 1U << (STEER_REGION_ORDER - pageblock_order);
++	int ret = proc_dointvec_minmax(table, write, buffer, length, ppos);
++
++	if (ret || !write)
++		return ret;
++	if (table->data == &steer_reserve_pct && steer_reserve_pct > 0)
++		steer_reserve = DIV_ROUND_UP(steer_reserve_pct * per_region, 100);
++	else if (table->data == &steer_wm_pct && steer_wm_pct > 0)
++		steer_wm_blocks = DIV_ROUND_UP(steer_wm_pct * per_region, 100);
++	return 0;
++}
++
+ static int percpu_pagelist_high_fraction_sysctl_handler(const struct ctl_table *table,
+ 		int write, void *buffer, size_t *length, loff_t *ppos)
+ {
+@@ -8251,6 +8352,42 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_r_relabel",
++		.data		= &steer_r_relabel,
++		.maxlen		= sizeof(steer_r_relabel),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_redirect_boot",
++		.data		= &steer_redirect_boot,
++		.maxlen		= sizeof(steer_redirect_boot),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
++	{
++		.procname	= "steer_reserve_pct",
++		.data		= &steer_reserve_pct,
++		.maxlen		= sizeof(steer_reserve_pct),
++		.mode		= 0644,
++		.proc_handler	= steer_pct_sysctl_handler,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "steer_wm_pct",
++		.data		= &steer_wm_pct,
++		.maxlen		= sizeof(steer_wm_pct),
++		.mode		= 0644,
++		.proc_handler	= steer_pct_sysctl_handler,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+@@ -9362,10 +9499,11 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d r_relabel %d redirect_boot %d reserve_pct %d wm_pct %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd);
++		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd,
++		   steer_r_relabel, steer_redirect_boot, steer_reserve_pct, steer_wm_pct);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+@@ -9383,6 +9521,11 @@ static int steer_show(struct seq_file *m, void *v)
+ 			seq_printf(m, " %u", zone->steer_nm[i]);
+ 		spin_unlock_irqrestore(&zone->lock, flags);
+ 		seq_putc(m, '\n');
++		/* patch 16: the blocks of nm_blocks that boot tainted (memblock-reserved pages), per region */
++		seq_printf(m, "zone %s boot_nm:", zone->name);
++		for (i = 0; i < zone->steer_nregions; i++)
++			seq_printf(m, " %u", zone->steer_boot_nm[i]);
++		seq_putc(m, '\n');
+ 		if (zone->steer_free) {
+ 			/*
+ 			 * What the R5 rule sees: whole free pageblocks per region (free pages in
+-- 
+2.43.0
+

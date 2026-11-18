@@ -1,0 +1,382 @@
+From 5d301132ef0199c62684e53d2fdef8deec93ca8f Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:29:31 +0000
+Subject: [PATCH 16/16] mm: evacuation's scanner and gate driven by the
+ per-block index, failures by class (steer-wm patch 17)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+MM-specs findings/31, on patch 14 (evacuation) with patch 15 (the production
+form v2's accounting) cherry-picked underneath. One sysctl, vm.steer_evac_index
+(default 0 = patch 14 as findings/23 ran it):
+
+* Scanner (23 §3.5): a sweep of the source region walks only the blocks that
+  can hold movable content the pass may move — Movable / CMA-labelled blocks
+  that are not wholly free by patch 3's block_free[], and non-movable-labelled
+  blocks with a recorded residue — instead of all 512 (6 778 sweeps × 512
+  blocks scanned 1.67 G pfns for 15.3 M pages moved). Every 4th sweep of a
+  region is a deep one that walks the non-movable-labelled blocks too.
+* Gate (23 §5): the scanner records per block the LRU pages it met
+  (steer_evac_seen[], one unsigned short per pageblock) and the region's
+  movable estimate adds that record over its non-movable-labelled blocks, so
+  the residue order-0 fallbacks leave there (1.8–26 k pages the gate could
+  not see) counts and the worker returns for it. Debugfs "mixed_pages:" per
+  region.
+* Pages put back by a migration round are counted by the classes of
+  findings/13 §4 (evac_fail_thp / anon / filepriv / file / other), and the
+  walk is counted (evac_blocks_walked / skipped_free / skipped_nm,
+  evac_deep_sweeps).
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   2 +
+ mm/compaction.c        |  28 +++++++++
+ mm/internal.h          |  21 +++++++
+ mm/mm_init.c           |   2 +
+ mm/page_alloc.c        | 130 +++++++++++++++++++++++++++++++++++++++--
+ 5 files changed, 179 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 377979a8a96a..3e2a0e90222b 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1166,6 +1166,8 @@ struct zone {
+ 	unsigned int		steer_evac_rsv[STEER_MAX_REGIONS];
+ 	u8			steer_evac_epoch[STEER_MAX_REGIONS];
+ 	u8			*steer_evac_resist;
++	/* patch 17: per pageblock, the movable (LRU) pages the evacuation scanner last saw in a non-movable-labelled block */
++	unsigned short		*steer_evac_seen;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/mm/compaction.c b/mm/compaction.c
+index f4af78aa9635..ff2245329b46 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -1106,6 +1106,8 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 		folio = folio_get_nontail_page(page);
+ 		if (unlikely(!folio))
+ 			goto isolate_fail;
++		if (cc->steer_evac)	/* patch 17: an LRU page of the block, movable or pinned */
++			cc->evac_blk_mov += folio_nr_pages(folio);
+ 
+ 		/*
+ 		 * Migration will fail if an anonymous page is pinned in memory,
+@@ -2138,6 +2140,14 @@ static unsigned long fast_find_migrateblock(struct compact_control *cc)
+  * starting at the block pointed to by the migrate scanner pfn within
+  * compact_control.
+  */
++/* Patch 17: record the LRU pages a completed block scan met, for the gate's residue term. */
++static void steer_evac_blk_flush(struct compact_control *cc)
++{
++	if (cc->evac_blk_pfn && cc->evac_blk_full)
++		steer_evac_block_seen(cc->zone, cc->evac_blk_pfn, cc->evac_blk_mov);
++	cc->evac_blk_pfn = 0;
++}
++
+ static isolate_migrate_t isolate_migratepages(struct compact_control *cc)
+ {
+ 	unsigned long block_start_pfn;
+@@ -2206,6 +2216,17 @@ static isolate_migrate_t isolate_migratepages(struct compact_control *cc)
+ 		    steer_evac_block_resists(cc->zone, low_pfn))
+ 			continue;
+ 
++		/* Evacuation pass, patch 17: only blocks the index says can hold movable content we may move */
++		if (cc->steer_evac && pageblock_aligned(low_pfn) &&
++		    !steer_evac_block_walk(cc->zone, low_pfn, cc->evac_deep))
++			continue;
++		if (cc->steer_evac && cc->evac_blk_pfn != block_start_pfn) {
++			steer_evac_blk_flush(cc);
++			cc->evac_blk_pfn = block_start_pfn;
++			cc->evac_blk_mov = 0;
++			cc->evac_blk_full = low_pfn == block_start_pfn;
++		}
++
+ 		/*
+ 		 * If isolation recently failed, do not retry. Only check the
+ 		 * pageblock once. COMPACT_CLUSTER_MAX causes a pageblock
+@@ -2838,6 +2859,8 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 		/* All pages were either migrated or will be released */
+ 		cc->nr_migratepages = 0;
+ 		if (err) {
++			if (cc->steer_evac)	/* patch 17: what is left, by class */
++				steer_evac_classify_failed(&cc->migratepages);
+ 			putback_movable_pages(&cc->migratepages);
+ 			/*
+ 			 * migrate_pages() may return -ENOMEM when scanners meet
+@@ -2907,6 +2930,8 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 	}
+ 
+ out:
++	if (cc->steer_evac)
++		steer_evac_blk_flush(cc);
+ 	/*
+ 	 * Release free pages and update where the free scanner should restart,
+ 	 * so we don't leave any returned pages behind in the next attempt.
+@@ -3330,6 +3355,9 @@ void steer_evac_kcompactd(pg_data_t *pgdat)
+ 				cursor = cc.steer_lo;
+ 			cc.evac_cursor = cursor;
+ 			cc.evac_thp = steer_evac_split_ok(zone, dst);
++			cc.evac_deep = steer_evac_deep_sweep(zone, src);	/* patch 17 */
++			if (cursor == cc.steer_lo && cc.evac_deep && steer_evac_index)
++				steer_evac_add(STEER_EVAC_DEEP_SWEEPS, 1);
+ 			before = READ_ONCE(zone->steer_free_blocks[src]);
+ 			compact_zone(&cc, NULL);
+ 			/* freed source pages sit on the pcp lists until drained; let them coalesce */
+diff --git a/mm/internal.h b/mm/internal.h
+index 565bcb1174ff..d3cddeb2ff18 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -878,7 +878,13 @@ struct compact_control {
+ 	unsigned long evac_isolated;	/* pages isolated by the migrate scanner in this pass */
+ 	unsigned long evac_migrated;
+ 	unsigned long evac_failed;
++	/* patch 17 (vm.steer_evac_index): the index-driven walk and the per-block movable count it records */
++	bool evac_deep;			/* this sweep also walks non-movable-labelled blocks without a recorded residue */
++	bool evac_blk_full;		/* the current block's scan began at its first pfn */
++	unsigned long evac_blk_pfn;	/* block the migrate scanner is in (0 = none) */
++	unsigned int evac_blk_mov;	/* LRU pages seen in it so far */
+ };
++#define STEER_EVAC_DEEP_EVERY	4	/* patch 17: every 4th sweep of a region is a deep one */
+ 
+ /*
+  * Used in direct compaction when a page should be taken from the freelists
+@@ -1738,6 +1744,11 @@ void steer_evac_zone_backoff(struct zone *zone, bool progress);
+ bool steer_evac_split_ok(struct zone *zone, int r);
+ bool steer_evac_target_ok(struct zone *zone, unsigned long pfn);
+ bool steer_evac_block_resists(struct zone *zone, unsigned long pfn);
++extern int steer_evac_index;
++bool steer_evac_block_walk(struct zone *zone, unsigned long pfn, bool deep);
++void steer_evac_block_seen(struct zone *zone, unsigned long pfn, unsigned int n);
++bool steer_evac_deep_sweep(struct zone *zone, int r);
++void steer_evac_classify_failed(struct list_head *list);
+ void steer_evac_note_block(struct zone *zone, unsigned long pfn, unsigned long isolated,
+ 			   unsigned long migrated);
+ void steer_evac_kcompactd(pg_data_t *pgdat);
+@@ -1772,6 +1783,16 @@ enum steer_evac_stat {
+ 	STEER_EVAC_PICK_CLEAN_MISS,	/* ... walk missed, tainted head taken */
+ 	STEER_EVAC_MIGRATE_SCANNED,
+ 	STEER_EVAC_FREE_SCANNED,
++	/* patch 17 */
++	STEER_EVAC_BLOCKS_WALKED,	/* source blocks the migrate scanner entered */
++	STEER_EVAC_BLOCKS_SKIPPED_FREE,	/* ... skipped: wholly free by the per-block count */
++	STEER_EVAC_BLOCKS_SKIPPED_NM,	/* ... skipped: non-movable-labelled, no recorded residue, not a deep sweep */
++	STEER_EVAC_DEEP_SWEEPS,		/* sweeps that walked the non-movable-labelled blocks too */
++	STEER_EVAC_FAIL_THP,		/* pages put back by class: a pageblock_order folio */
++	STEER_EVAC_FAIL_ANON,		/* ... anonymous */
++	STEER_EVAC_FAIL_FILEPRIV,	/* ... file-backed with buffers attached (PG_private) */
++	STEER_EVAC_FAIL_FILE,		/* ... other file-backed */
++	STEER_EVAC_FAIL_OTHER,		/* ... neither (non-LRU movable_ops pages) */
+ 	NR_STEER_EVAC_STATS,
+ };
+ void steer_evac_add(enum steer_evac_stat s, long n);
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 6f46486b1057..e35fad9bcc55 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1432,6 +1432,8 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 		steer_zone_alloc(zone->block_free_n * sizeof(unsigned short)) : NULL;
+ 	zone->steer_evac_resist = zone->block_free_n ?
+ 		steer_zone_alloc(zone->block_free_n * sizeof(u8)) : NULL;
++	zone->steer_evac_seen = zone->block_free_n ?
++		steer_zone_alloc(zone->block_free_n * sizeof(unsigned short)) : NULL;
+ 	zone->steer_free = zone->steer_nregions ?
+ 		steer_zone_alloc((size_t)zone->steer_nregions * MIGRATE_TYPES *
+ 				 NR_PAGE_ORDERS * sizeof(unsigned int)) : NULL;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 651deb9a0d6c..c7647b192301 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -635,6 +635,22 @@ int steer_r4 __read_mostly = 1;
+  * (above r), so that the content stays out.
+  */
+ int steer_evacuate __read_mostly;
++/*
++ * vm.steer_evac_index (default 0 = patch 14 as findings/23 ran it): the
++ * evacuation scanner and gate driven by the per-block index (findings/23
++ * §3.5, §5; findings/31). Scanner: a sweep of the source region walks only
++ * the blocks that can hold movable content it may move — Movable- or
++ * CMA-labelled blocks that are not wholly free by patch 3's block_free[],
++ * and non-movable-labelled blocks with a recorded residue — instead of all
++ * 512; every STEER_EVAC_DEEP_EVERY-th sweep of a region also walks the
++ * non-movable-labelled blocks and records, per block, the LRU pages it met
++ * (steer_evac_seen[], one unsigned short per pageblock). Gate: the region's
++ * movable estimate adds that record over its non-movable-labelled blocks,
++ * so the residue that order-0 fallbacks leave in them (23 §5: 1.8–26 k pages
++ * the gate could not see) counts and the worker returns for it. Both are
++ * advisory, read without the lock, like the estimate they extend.
++ */
++int steer_evac_index __read_mostly;
+ #define STEER_EVAC_RESIST_DEFER		(30 * HZ)
+ #define STEER_EVAC_RESIST_SWEEPS	4
+ static atomic_long_t steer_evac_stat[NR_STEER_EVAC_STATS];
+@@ -643,7 +659,9 @@ static const char * const steer_evac_stat_name[NR_STEER_EVAC_STATS] = {
+ 	"evac_failed", "evac_blocks_freed", "evac_noprogress", "evac_backoff", "evac_no_source",
+ 	"evac_no_target", "evac_target_exhausted", "evac_target_split", "evac_target_tainted",
+ 	"evac_target_refused", "evac_resist_marked", "evac_resist_skipped", "evac_pick_clean",
+-	"evac_pick_clean_defer", "evac_pick_clean_miss", "evac_migrate_scanned", "evac_free_scanned" };
++	"evac_pick_clean_defer", "evac_pick_clean_miss", "evac_migrate_scanned", "evac_free_scanned",
++	"evac_blocks_walked", "evac_blocks_skipped_free", "evac_blocks_skipped_nm", "evac_deep_sweeps",
++	"evac_fail_thp", "evac_fail_anon", "evac_fail_filepriv", "evac_fail_file", "evac_fail_other" };
+ 
+ void steer_evac_add(enum steer_evac_stat s, long n)
+ {
+@@ -1158,8 +1176,12 @@ long steer_region_mov_est(struct zone *zone, int r)
+ 
+ 		if (!p || !pfn_valid(pfn))
+ 			continue;
+-		if (!is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++		if (!is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn))) {
++			/* patch 17: the residue the scanner recorded in a non-movable-labelled block */
++			if (steer_evac_index && zone->steer_evac_seen)
++				sum += READ_ONCE(zone->steer_evac_seen[p - zone->block_free]);
+ 			continue;
++		}
+ 		f = READ_ONCE(*p);
+ 		if (f < pageblock_nr_pages)
+ 			sum += pageblock_nr_pages - f;
+@@ -1168,6 +1190,26 @@ long steer_region_mov_est(struct zone *zone, int r)
+ 	return sum > 0 ? sum : 0;
+ }
+ 
++/* Patch 17: the recorded residue alone, in pages (the debugfs mixed_pages: line). */
++static long steer_region_mixed_est(struct zone *zone, int r)
++{
++	unsigned long pfn, lo, hi;
++	long sum = 0;
++
++	if (!zone->block_free || !zone->steer_evac_seen || r < 0 || r >= zone->steer_nregions)
++		return 0;
++	steer_region_pfns(zone, r, &lo, &hi);
++	for (pfn = pageblock_start_pfn(lo); pfn < hi; pfn += pageblock_nr_pages) {
++		unsigned short *p = block_free_slot(zone, pfn);
++
++		if (!p || !pfn_valid(pfn) ||
++		    is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++			continue;
++		sum += READ_ONCE(zone->steer_evac_seen[p - zone->block_free]);
++	}
++	return sum;
++}
++
+ static inline long steer_evac_threshold(void)
+ {
+ 	return (long)steer_evacuate << pageblock_order;
+@@ -1348,6 +1390,72 @@ bool steer_evac_block_resists(struct zone *zone, unsigned long pfn)
+ 	return true;
+ }
+ 
++/*
++ * Patch 17: does this sweep walk the source block at pfn? Without
++ * vm.steer_evac_index every block, as patch 14. With it: never a wholly free
++ * block; a Movable / CMA-labelled block always; a non-movable-labelled block
++ * only with a recorded residue, or on a deep sweep.
++ */
++bool steer_evac_block_walk(struct zone *zone, unsigned long pfn, bool deep)
++{
++	unsigned short *p = block_free_slot(zone, pfn);
++
++	if (!steer_evac_index || !p || !zone->steer_evac_seen)
++		return true;
++	if (READ_ONCE(*p) >= pageblock_nr_pages) {
++		steer_evac_add(STEER_EVAC_BLOCKS_SKIPPED_FREE, 1);
++		return false;
++	}
++	if (!is_migrate_movable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)) &&
++	    !deep && !READ_ONCE(zone->steer_evac_seen[p - zone->block_free])) {
++		steer_evac_add(STEER_EVAC_BLOCKS_SKIPPED_NM, 1);
++		return false;
++	}
++	steer_evac_add(STEER_EVAC_BLOCKS_WALKED, 1);
++	return true;
++}
++
++/* Patch 17: the LRU pages a full scan of the block at pfn met (the gate's residue term for non-movable-labelled blocks). */
++void steer_evac_block_seen(struct zone *zone, unsigned long pfn, unsigned int n)
++{
++	unsigned short *p = block_free_slot(zone, pfn);
++
++	if (!p || !zone->steer_evac_seen)
++		return;
++	WRITE_ONCE(zone->steer_evac_seen[p - zone->block_free], min_t(unsigned int, n, USHRT_MAX));
++}
++
++/* Patch 17: is the sweep of region r that starts now a deep one? */
++bool steer_evac_deep_sweep(struct zone *zone, int r)
++{
++	if (!steer_evac_index)
++		return true;
++	return r >= 0 && r < zone->steer_nregions &&
++	       (zone->steer_evac_epoch[r] % STEER_EVAC_DEEP_EVERY) == 0;
++}
++
++/* Patch 17: the folios a migration round put back, by the classes of findings/13 §4. */
++void steer_evac_classify_failed(struct list_head *list)
++{
++	struct folio *folio;
++
++	list_for_each_entry(folio, list, lru) {
++		enum steer_evac_stat s;
++
++		if (folio_order(folio) >= pageblock_order)
++			s = STEER_EVAC_FAIL_THP;
++		else if (folio_test_anon(folio))
++			s = STEER_EVAC_FAIL_ANON;
++		else if (!folio_mapping(folio))
++			s = STEER_EVAC_FAIL_OTHER;
++		else if (folio_test_private(folio))
++			s = STEER_EVAC_FAIL_FILEPRIV;
++		else
++			s = STEER_EVAC_FAIL_FILE;
++		steer_evac_add(s, folio_nr_pages(folio));
++	}
++}
++
+ /* After a migration round out of the block at pfn: all isolated pages failed -> mark; any success -> clear. */
+ void steer_evac_note_block(struct zone *zone, unsigned long pfn, unsigned long isolated,
+ 			   unsigned long migrated)
+@@ -8656,6 +8764,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "steer_evac_index",
++		.data		= &steer_evac_index,
++		.maxlen		= sizeof(steer_evac_index),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "steer_redirect",
+ 		.data		= &steer_redirect,
+@@ -9794,10 +9911,11 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d evacuate %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d evacuate %d evac_index %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+-		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd, steer_evacuate);
++		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd, steer_evacuate,
++		   steer_evac_index);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+@@ -9852,6 +9970,10 @@ static int steer_show(struct seq_file *m, void *v)
+ 				   (long)jiffies_to_msecs(zone->steer_evac_next - jiffies) : 0L);
+ 			for (i = 0; i < zone->steer_nregions; i++)
+ 				seq_printf(m, " %ld", steer_region_mov_est(zone, i) >> pageblock_order);
++			/* patch 17: the recorded residue inside non-movable-labelled blocks, in pages */
++			seq_puts(m, " mixed_pages:");
++			for (i = 0; i < zone->steer_nregions; i++)
++				seq_printf(m, " %ld", steer_region_mixed_est(zone, i));
+ 			seq_puts(m, " cursor_blocks:");
+ 			for (i = 0; i < zone->steer_nregions; i++) {
+ 				unsigned long lo, hi, c = READ_ONCE(zone->steer_evac_cursor[i]);
+-- 
+2.43.0
+
