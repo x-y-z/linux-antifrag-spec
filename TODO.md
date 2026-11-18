@@ -221,6 +221,16 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   (`0001-mm-page_alloc-drain-LRU-batches-before-scanning-for-.patch`, branch `contig-drain-first`, notes in
   `contig-drain-first-NOTES.md`; boot + post-churn probe on plain v7.3 in `results/p1g-contig/`). Nothing sent; the suite and Lean
   sources need a public URL before the reply goes out.
+- [ ] **Send the reply to Rik's claiming series** (marked 2026-11-18, Zi; `drafts/linux-mm/2026-11-reply-rik-claiming-series.md`):
+  the draft of 2026-11-04 predates `22`, `26` and `27`, so before it goes out: (a) fill `<URL-suite>` / `<URL-lean>`; (b) restate the
+  production form as v2 (`27`: patches 1–12 + 15 with the watermark accounting on) and answer the requester-cost side of the thread
+  with `26` §6.1 / `27` §7 — same containment, THP fallback 4.15 → 0.03 % and allocation stalls 0.007× at 64 GiB, the kernel's own
+  defrag_mode balance loop doing the work; (c) state the reserve as a fraction of the region, not a constant (`22` §6: r = 32 is
+  vacuous at 765 GiB under his 13 %, r* ≈ 77 blocks ≈ 15 % keeps ⅛ of the node capable, the K bound still leaves 661 of 765);
+  (d) mention the fallback path `26` §2.1 found unguarded (a movable request with empty Movable lists reached the typed fallback with
+  no reserve check — the same class of hole his patch 4 closes on the non-movable side), now a property of the code and one fewer
+  assumption in `Refinement.lean`. The drain-first patch goes separately and stays unsigned until Zi signs it. Nothing is sent by a
+  session.
 
 ## From the hierarchical contract (`findings/25`, 2026-11-04) — design only, nothing in the series yet
 
