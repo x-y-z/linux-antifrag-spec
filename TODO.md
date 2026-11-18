@@ -56,7 +56,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [x] **`host/summarize.py` headline column.** *(done 2026-11-04: the probe table's first columns are now clean 1G regions by page_owner (of all, and of the five `ZONE_NORMAL`), computed as `probe1g_table.py` does, with the hugetlb 1G got/asked kept after them as the old content-view metric; the per-run table carries clean p5-before / p5-after; the `summarize.py` sections of `06`, `08` and `12`'s table files were regenerated after checking that every existing number was unchanged — the only difference was the added columns; `steer-3g` in `06` left as it was, a sort tie between two zero rows.)* It still reports the old hugetlb "got / asked" (the kpageflags content view, `13` §5.1);
   the clean-region count by page_owner (`host/probe1g_table.py`) should be the headline there too. Not changed while other
   sessions' VMs were running the suite.
-- [ ] **Class-B pins** (ext4 metadata buffers referenced by jbd2 or the mount): whether `buffer_migrate_folio_norefs()` could migrate
+- [x] **Class-B pins** *(recorded 2026-11-18: a kernel question outside this study, `09`/`13`/`23` §5 carry the record; one `ZONE_NORMAL` region on this guest in every configuration)* (ext4 metadata buffers referenced by jbd2 or the mount): whether `buffer_migrate_folio_norefs()` could migrate
   a buffer whose only reference is a journal head on the checkpoint list is a kernel question outside this study; on this
   guest it costs one `ZONE_NORMAL` region permanently in every configuration. Record, do not pursue here.
 - [x] **`suite_pilot.sh` parses `strict` / `nowm`** (2026-10-31) and records `vm.steer_reserve_wm` / `vm.steer_reserve_strict` in
@@ -96,7 +96,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [x] **Scaling** (→ `19`, 2026-11-04: 64 GiB / 16 vCPU, 61 Normal regions; reserve 0.4 % of the zone, THP fallback 0.026 %, watermark pass never runs, refusal's direct reclaim attributable, the control's walk misses at scale). Was: Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
   same rule reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that finds no clean whole
   block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
-- [ ] **Same-batch controls.** Only same-batch comparisons of cost are meaningful (4–6 guests shared the host; churn work varies 2×
+- [x] **Same-batch controls** *(a standing rule since 2026-11-04, `AGENTS.md` rule 3; closed as an item 2026-11-18).* Only same-batch comparisons of cost are meaningful (4–6 guests shared the host; churn work varies 2×
   between batches). Any new arm needs a control in the same batch.
 
 ## From the Codex review (2026-11-03, `findings/review/codex-2026-11-03/triage.md`)
@@ -177,7 +177,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [ ] **Repeat the index arms** (one run each, 17 §6): the end state of the three production index runs differs by what his evacuation
   worker had cleared, not by seeding or the release; two more runs per arm would say whether `ZONE_NORMAL` at boot + 1 at the end is
   the rule.
-- [ ] **Upstream note on the release path** (17 §2.4): the reply to Rik's series should carry the reachability analysis, the one-line
+- [x] **Upstream note on the release path** *(folded 2026-11-18 into "Send the reply to Rik's claiming series" below, point (e))* (17 §2.4): the reply to Rik's series should carry the reachability analysis, the one-line
   attachment to the poll and the measurement that it buys nothing on these mixes.
 - [x] **A watermark-less strict reserve on his tree**: his evacuation gate plus our strict refusal (no kcompactd watermark) would show
   whether the gate alone can supply the THP demand the refusal denies — the cheapest hybrid to test. *(done 2026-11-04, `17` §3.1 / §4.1, patch 4, arms `gigastrict…`: his region count becomes ours (3 by label,
@@ -229,7 +229,8 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   vacuous at 765 GiB under his 13 %, r* ≈ 77 blocks ≈ 15 % keeps ⅛ of the node capable, the K bound still leaves 661 of 765);
   (d) mention the fallback path `26` §2.1 found unguarded (a movable request with empty Movable lists reached the typed fallback with
   no reserve check — the same class of hole his patch 4 closes on the non-movable side), now a property of the code and one fewer
-  assumption in `Refinement.lean`. The drain-first patch goes separately and stays unsigned until Zi signs it. Nothing is sent by a
+  assumption in `Refinement.lean`; (e) the release-path note of `17` §2.4 — the reachability analysis, the one-line attachment to
+  the poll, and that it buys nothing on these mixes. The drain-first patch goes separately and stays unsigned until Zi signs it. Nothing is sent by a
   session.
 
 ## From the hierarchical contract (`findings/25`, 2026-11-04) — design only, nothing in the series yet
