@@ -1,0 +1,361 @@
+From 09800c054b14240ffe1a007accf88a534a35de16 Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:22:15 +0000
+Subject: [PATCH 7/7] mm/page_alloc: vm.gigablock_strict_account lets the slow
+ path see the zone as the strict refusal does
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With vm.gigablock_movable_strict (patch 4) a movable request takes only
+from the Movable and CMA free lists, but the zone's watermarks are met by
+free pages on the non-movable lists too: seeding and refill keep a pool
+in the target gigablock of up to the high watermark, and under load it is
+most of what is free. So a refused request fails the zone from the fast
+path, falls to the next zone in the zonelist - memory-full every ZONE_DMA
+region opened in the first four seconds of the storm (findings/17 §4.1) -
+and enters a slow path that finds the zone balanced: kswapd never wakes
+(pgsteal_kswapd 0 over 25 min against 276 M pages on the unchanged tree),
+and the requester reclaims (106-187 M pages) and compacts (0.7-2.2 M
+stalls) directly, with 36 % of the churn's THP faults falling back.
+
+The steer series met the same cost on its tree and settled it as
+accounting rather than redirect (MM-specs findings/26, patch 15): the
+watermark check counts for a caller only what that caller may take, the
+way CMA pages count only with ALLOC_CMA and the highatomic reserve only
+with ALLOC_RESERVES; kswapd's balance test and compaction's suitability
+test call the same function, so the daemons do the work - the balance
+pattern of Johannes Weiner's defrag_mode. Ported here behind
+vm.gigablock_strict_account (default 0; nothing changes with it off or
+without the strict refusal):
+
+ * ALLOC_GIGABLOCK_NM marks a non-movable request wherever ALLOC_CMA is
+   decided; callers without it (movable requests, kswapd's pgdat_balanced,
+   kcompactd's suitability test) get the accounting.
+
+ * __zone_watermark_unusable_free() adds zone->nr_free_nonmovable for
+   them, so the order-0 check sees only the movable side's free pages;
+   the high-order loop of __zone_watermark_ok() counts Movable (and CMA)
+   buddies only. Counter gigablock_account_denied.
+
+ * __compact_finished() does not declare success on a fallback buddy
+   the strict refusal will deny the movable caller.
+
+ * A refusal marks the zone and rmqueue() wakes kswapd once the lock is
+   dropped, at most once per jiffy per zone (gigablock_refuse_kswapd_wakes).
+   wakeup_kswapd() keeps its own balance test, which now sees the
+   refusal's view.
+
+The non-movable side - claims, seeding, evacuation, release - is
+untouched, as is the refusal itself.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h        |   7 +++
+ include/linux/vm_event_item.h |   2 +
+ mm/compaction.c               |   8 ++-
+ mm/internal.h                 |   1 +
+ mm/page_alloc.c               | 115 ++++++++++++++++++++++++++++++++--
+ mm/page_alloc.h               |   5 ++
+ mm/vmstat.c                   |   2 +
+ 7 files changed, 133 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 130977a12dab..d1dc22c50052 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1130,6 +1130,9 @@ struct zone {
+ 	 */
+ 	unsigned long		nr_free_nonmovable;
+ 
++	/* vm.gigablock_strict_account: jiffies of the last refusal wake. */
++	unsigned long		gigablock_refused_wake;
++
+ 	/* Per-gigablock pageblock counts; NULL if the zone is not tracked. */
+ 	struct gigablock	*gigablocks;
+ 	unsigned long		nr_gigablocks;
+@@ -1262,6 +1265,10 @@ enum zone_flags {
+ 	ZONE_GIGABLOCK_EVACUATE,	/* queued evacuation request.
+ 					 * Cleared when the wake path consumes it.
+ 					 */
++	ZONE_GIGABLOCK_REFUSED,		/* a strict refusal found nothing for a
++					 * movable request; wake kswapd once the
++					 * zone lock is dropped (rmqueue).
++					 */
+ };
+ 
+ static inline unsigned long wmark_pages(const struct zone *z,
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 9db51d6caaba..2559c2ac10fd 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -99,6 +99,8 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_RELEASE_GATE,	/* release passes run from the kcompactd poll */
+ 		GIGABLOCK_CLAIM_WHOLE_TRIED,	/* order >= pageblock_order requests through the index */
+ 		GIGABLOCK_CLAIM_WHOLE_PLACED,	/* ... placed in a mixed gigablock */
++		GIGABLOCK_ACCOUNT_DENIED,	/* high-order watermark checks the accounting failed */
++		GIGABLOCK_REFUSE_KSWAPD_WAKES,	/* kswapd wakes after a strict refusal */
+ #ifdef CONFIG_CONTIG_ALLOC
+ 		/* Aligned ranges tried by the whole-zone frozen-range search. */
+ 		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 36d7efcc0508..52e67cfd8180 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2387,9 +2387,13 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ #endif
+ 		/*
+ 		 * Job done if allocation would steal freepages from
+-		 * other migratetype buddy lists.
++		 * other migratetype buddy lists - unless the strict
++		 * refusal (vm.gigablock_movable_strict with the accounting
++		 * of vm.gigablock_strict_account) will deny this caller
++		 * that fallback.
+ 		 */
+-		if (find_suitable_fallback(area, order, migratetype, true, NULL)
++		if (!gigablock_movable_fallback_closed(cc->zone, migratetype) &&
++		    find_suitable_fallback(area, order, migratetype, true, NULL)
+ 		    == FALLBACK_FOUND)
+ 			/*
+ 			 * Movable pages are OK in any pageblock. If we are
+diff --git a/mm/internal.h b/mm/internal.h
+index f831f1785e38..24a168e4788f 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1712,6 +1712,7 @@ static inline void count_movable_added(const struct folio *folio)
+ 
+ bool gigablock_evacuation_useful(struct zone *zone);
+ unsigned int gigablock_evacuation_short(struct zone *zone);
++bool gigablock_movable_fallback_closed(struct zone *zone, int migratetype);
+ 
+ static inline bool pgdat_has_gigablocks(pg_data_t *pgdat)
+ {
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 922826635839..b04e4fa54db3 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3182,6 +3182,67 @@ int gigablock_release_gate __read_mostly;
+  */
+ int gigablock_index_whole __read_mostly = 1;
+ 
++/*
++ * vm.gigablock_strict_account (default 0): with vm.gigablock_movable_strict
++ * a movable request can take only from the Movable (and CMA) free lists,
++ * but the zone's watermarks are met by free pages on the non-movable lists
++ * too - the pool seeding and refill build in the target gigablock, up to
++ * the high watermark. So a refused request fails the zone, falls to the
++ * next zone in the zonelist (findings/17 §4.1: every ZONE_DMA region opened
++ * memory-full), and enters a slow path that finds the zone balanced:
++ * kswapd never wakes and the requester reclaims and compacts directly.
++ *
++ * With the accounting on, a request without ALLOC_GIGABLOCK_NM (a movable
++ * one; kswapd's balance test and kcompactd's suitability test, which pass
++ * no flags) sees the zone the way the refusal does: the non-movable free
++ * pages are unusable to it in the order-0 check, as CMA pages are to a
++ * caller without ALLOC_CMA and the highatomic reserve to one without
++ * ALLOC_RESERVES, and the high-order check counts only Movable (and CMA)
++ * buddies. compaction's finish test does not call a non-movable fallback
++ * buddy success for a movable request, and a refusal that returns nothing
++ * wakes kswapd from rmqueue(), once per jiffy per zone. The non-movable
++ * side is untouched. Counters gigablock_account_denied and
++ * gigablock_refuse_kswapd_wakes.
++ */
++int gigablock_strict_account __read_mostly;
++
++/* The accounting applies to this caller in this zone. */
++static inline bool gigablock_account_on(struct zone *zone,
++					unsigned int alloc_flags)
++{
++	return gigablock_strict_account && gigablock_movable_strict &&
++	       !(alloc_flags & ALLOC_GIGABLOCK_NM) &&
++	       zone_gigablocks_enabled(zone);
++}
++
++/* compaction: a movable request will not be allowed the fallback it tests. */
++bool gigablock_movable_fallback_closed(struct zone *zone, int migratetype)
++{
++	return gigablock_strict_account && gigablock_movable_strict &&
++	       is_migrate_movable(migratetype) && zone_gigablocks_enabled(zone);
++}
++
++/* Must be called after current_gfp_context() which can change gfp_mask. */
++static inline unsigned int alloc_flags_gigablock(gfp_t gfp_mask)
++{
++	return gfp_migratetype(gfp_mask) == MIGRATE_MOVABLE ? 0 : ALLOC_GIGABLOCK_NM;
++}
++
++/*
++ * Called by rmqueue() without the lock after a strict refusal; at most once
++ * per jiffy per zone. wakeup_kswapd() keeps its own balance test, so this
++ * does something only together with the accounting.
++ */
++static void gigablock_refused_wake(struct zone *zone, gfp_t gfp_flags,
++				   unsigned int order)
++{
++	if (READ_ONCE(zone->gigablock_refused_wake) == jiffies)
++		return;
++	WRITE_ONCE(zone->gigablock_refused_wake, jiffies);
++	count_vm_event(GIGABLOCK_REFUSE_KSWAPD_WAKES);
++	wakeup_kswapd(zone, gfp_flags, order, zone_idx(zone));
++}
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -5235,6 +5296,9 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
+ 		if (gigablock_movable_strict && is_migrate_movable(migratetype) &&
+ 		    zone_gigablocks_enabled(zone)) {
+ 			count_vm_event(GIGABLOCK_MOVABLE_REFUSED);
++			if (gigablock_strict_account &&
++			    !test_bit(ZONE_GIGABLOCK_REFUSED, &zone->flags))
++				set_bit(ZONE_GIGABLOCK_REFUSED, &zone->flags);
+ 			return NULL;
+ 		}
+ 		page = __rmqueue_claim(zone, order, migratetype, alloc_flags,
+@@ -6231,6 +6295,13 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 	if (alloc_flags & ALLOC_KSWAPD)
+ 		gigablock_wake_if_requested(zone);
+ 
++	/* vm.gigablock_strict_account: a strict refusal found nothing */
++	if ((alloc_flags & ALLOC_KSWAPD) &&
++	    unlikely(test_bit(ZONE_GIGABLOCK_REFUSED, &zone->flags))) {
++		clear_bit(ZONE_GIGABLOCK_REFUSED, &zone->flags);
++		gigablock_refused_wake(zone, gfp_flags, order);
++	}
++
+ 	VM_BUG_ON_PAGE(page && bad_range(zone, page), page);
+ 	return page;
+ }
+@@ -6407,6 +6478,13 @@ static inline long __zone_watermark_unusable_free(struct zone *z,
+ 		unusable_free += zone_page_state(z, NR_FREE_CMA_PAGES);
+ #endif
+ 
++	/*
++	 * vm.gigablock_strict_account: a movable request is refused the
++	 * non-movable free lists, so their pages are unusable to it.
++	 */
++	if (gigablock_account_on(z, alloc_flags))
++		unusable_free += READ_ONCE(z->nr_free_nonmovable);
++
+ 	return unusable_free;
+ }
+ 
+@@ -6420,6 +6498,8 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 			 int highest_zoneidx, unsigned int alloc_flags,
+ 			 long free_pages)
+ {
++	bool account = gigablock_account_on(z, alloc_flags);
++	bool denied = false;
+ 	long min = mark;
+ 	int o;
+ 
+@@ -6475,9 +6555,22 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 		if (!area->nr_free)
+ 			continue;
+ 
+-		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
+-			if (!free_area_empty(area, mt))
++		/*
++		 * vm.gigablock_strict_account: a buddy counts for a movable
++		 * caller only on a list it may take from, as CMA and
++		 * highatomic buddies count only for callers that may use
++		 * them. kswapd's balance test and compaction's suitability
++		 * test call here too and so see what the refusal will see.
++		 */
++		if (account) {
++			if (!free_area_empty(area, MIGRATE_MOVABLE))
+ 				return true;
++			denied = true;
++		} else {
++			for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
++				if (!free_area_empty(area, mt))
++					return true;
++			}
+ 		}
+ 
+ #ifdef CONFIG_CMA
+@@ -6491,6 +6584,8 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
+ 			return true;
+ 		}
+ 	}
++	if (denied)
++		count_vm_event(GIGABLOCK_ACCOUNT_DENIED);
+ 	return false;
+ }
+ 
+@@ -7403,7 +7498,7 @@ alloc_flags_slowpath(gfp_t gfp_mask, unsigned int order)
+ 	} else if (unlikely(rt_or_dl_task(current)) && in_task())
+ 		alloc_flags |= ALLOC_MIN_RESERVE;
+ 
+-	alloc_flags |= alloc_flags_cma(gfp_mask);
++	alloc_flags |= alloc_flags_cma(gfp_mask) | alloc_flags_gigablock(gfp_mask);
+ 
+ 	if (defrag_mode)
+ 		alloc_flags |= ALLOC_NOFRAGMENT;
+@@ -7753,7 +7848,8 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 
+ 	reserve_flags = __gfp_pfmemalloc_flags(gfp_mask);
+ 	if (reserve_flags)
+-		alloc_flags = alloc_flags_cma(gfp_mask) | reserve_flags |
++		alloc_flags = alloc_flags_cma(gfp_mask) |
++				alloc_flags_gigablock(gfp_mask) | reserve_flags |
+ 				ac->alloc_flags |
+ 				(alloc_flags & (ALLOC_KSWAPD | ALLOC_HAS_FALLBACK));
+ 
+@@ -7987,7 +8083,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
+ 	    should_fail_alloc_page(gfp_mask, order))
+ 		return false;
+ 
+-	*alloc_flags |= alloc_flags_cma(gfp_mask);
++	*alloc_flags |= alloc_flags_cma(gfp_mask) | alloc_flags_gigablock(gfp_mask);
+ 
+ 	/* Dirty zone balancing only done in the fast path */
+ 	ac->spread_dirty_pages = (gfp_mask & __GFP_WRITE);
+@@ -9833,6 +9929,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "gigablock_strict_account",
++		.data		= &gigablock_strict_account,
++		.maxlen		= sizeof(gigablock_strict_account),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "gigablock_index_whole",
+ 		.data		= &gigablock_index_whole,
+diff --git a/mm/page_alloc.h b/mm/page_alloc.h
+index 4295fde4a11d..6bb35caa6bfd 100644
+--- a/mm/page_alloc.h
++++ b/mm/page_alloc.h
+@@ -62,6 +62,11 @@
+  * __GFP_KSWAPD_RECLAIM they do not wake kcompactd.
+  */
+ #define ALLOC_HAS_FALLBACK	0x2000
++/*
++ * A non-movable request: it may take from the non-movable free lists, so
++ * the watermark accounting of vm.gigablock_strict_account does not apply.
++ */
++#define ALLOC_GIGABLOCK_NM	0x4000
+ 
+ /* Flags that allow allocations below the min watermark. */
+ #define ALLOC_RESERVES (ALLOC_NON_BLOCK|ALLOC_MIN_RESERVE|ALLOC_HIGHATOMIC|ALLOC_OOM)
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index ad9994d80713..1a4c72fbb2cf 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1417,6 +1417,8 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_RELEASE_GATE)]		= "gigablock_release_gate",
+ 	[I(GIGABLOCK_CLAIM_WHOLE_TRIED)]	= "gigablock_claim_whole_tried",
+ 	[I(GIGABLOCK_CLAIM_WHOLE_PLACED)]	= "gigablock_claim_whole_placed",
++	[I(GIGABLOCK_ACCOUNT_DENIED)]		= "gigablock_account_denied",
++	[I(GIGABLOCK_REFUSE_KSWAPD_WAKES)]	= "gigablock_refuse_kswapd_wakes",
+ #ifdef CONFIG_CONTIG_ALLOC
+ 	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
+ 	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
+-- 
+2.43.0
+

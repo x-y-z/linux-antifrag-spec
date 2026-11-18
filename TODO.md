@@ -171,7 +171,12 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   before any lookup, so the huge zero folio's reallocations (~160 per 3 h, the only order-9 non-movable request of the mixes) go to the
   size-ordered search and open regions at the same workload points in every index run; the index knows the target's order-9/10
   movable buddies, one condition routes them there. Expected: the order-9 openings gone; the breaches remain.
-- [ ] **Strict refusal spills into `ZONE_DMA` on his tree** (17 §4.1): refused movable requests fall to the next zone and open all three
+- [x] **Strict refusal spills into `ZONE_DMA` on his tree** (17 §4.1) *(done 2026-11-18, `29` §3, `kernels/gigablock-index/` patch 7
+  `vm.gigablock_strict_account`, token `acct`: the port of our patch 15's accounting half (`26`) — a movable caller's watermark view
+  excludes his non-movable free pool, compaction's finish test follows, a targetless refusal wakes kswapd; one memory-full batch with
+  `giga`, `gigastrict` and our v2: all three DMA regions stay closed (DMA `free_nonmovable` 0), `ZONE_NORMAL` boot + 1, 5 clean regions,
+  refusals 83 M → 65 k, THP fallback 40 % → 1.19 % (his 2.56 %, ours 1.72 %), direct reclaim 0.20×, stalls 0.03×, 2 of 3 gigantic pages;
+  the one region opened at the storm is the missing reserve, not the refusal)*. Was: refused movable requests fall to the next zone and open all three
   DMA regions memory-full; the refusal should redirect inside the zone before the zonelist moves on — the item "strict refusal should
   redirect, not fail" below, seen from his tree.
 - [ ] **Repeat the index arms** (one run each, 17 §6): the end state of the three production index runs differs by what his evacuation

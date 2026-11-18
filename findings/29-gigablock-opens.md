@@ -1,0 +1,150 @@
+# 29 — Rik van Riel's tree, the two error terms closed: whole-block requests through the index, the strict refusal's accounting, the index arms repeated, and 128 GiB
+
+Date: 2026-11-18/19. Kernel `gigaidx` rebuilt = `kernels/gigablock-index/` patches 1–7 on the 36 of `kernels/gigablock-2026-10-03/`
+(branch `giga-index`, head 09800c054b14; the 5-patch build of `17` is kept as `Image.p5`, every run's `kernel.txt` carries the
+Image's sha256). Controls in every batch: `giga` (his tree as run in `16`) and, on the pilot, our production form v2
+(`steer10rdpilotcaprsv32wmstrictacct`, `27`). Guest as in every note since `06`: arm64 QEMU, 8 GiB / 8 vCPU, `page_owner=on`,
+`ZONE_DMA` = 1 GiB regions 1–3, `ZONE_NORMAL` = regions 4–8; §5 adds a 128 GiB / 32 vCPU guest. Full tables:
+`29-gigablock-opens-tables.md` (`experiments/quick-suite/host/giga29_tables.sh`). This note finishes the four items `17` left in
+`TODO.md` on his tree.
+
+The goal this note serves is the project's (`AGENTS.md`): a formalized, specified and bounded anti-fragmentation mechanism for
+the page allocator, measured in 1 GiB regions because they are the contiguity unit that can be counted exactly — not a 1 GiB
+page feature. The bound of `15` §3 is tainted regions ≤ boot + ⌈peak/r⌉ + misses + breaches, both error terms zero under the
+strict rules. Rik van Riel's GigaBlocks tree supplies the region accounting, the evacuation worker and the refusal on the
+non-movable side; `17` put our two mechanisms into it one term at a time — the exact index for the misses term, the strict
+reserve for the breaches term — and found two things in the way: a request class his placement path never sees (the misses
+term by construction, §2 here), and a strict refusal whose cost his tree could not pay and whose spill opened the neighbouring
+zone (§3 here). Both are closed in this note with one patch each; the accounting follows the kernel's own CMA / highatomic
+discount and Johannes Weiner's `defrag_mode` balance pattern, as it did on our tree (`26`). Headline capability is the
+clean-region count by page_owner; regions opened are counted, not residue pages; cost is compared within a host batch only.
+
+## 1. The questions and the batches
+
+| item (`TODO.md`, from `17`) | what was done | where |
+|---|---|---|
+| order ≥ pageblock_order through the index (`17` §3.1–3.2, §5.4) | patch 6, `vm.gigablock_index_whole` (default 1): `__rmqueue_gigablock()` no longer refuses whole-block requests when the index is on | §2, batches E / F |
+| strict refusal spills into `ZONE_DMA` (`17` §4.1) | patch 7, `vm.gigablock_strict_account` (token `acct`): the port of our patch 15's accounting half (`26`) — a movable caller's watermark view excludes the non-movable free pool, compaction's finish test follows, a refusal wakes kswapd | §3, batch P |
+| repeat the index arms (`17` §6) | runs 2 and 3 of `gigaidxagecap`, `…noseed`, `…relgate` with a `giga` control in each batch, on the 7-patch build (patch 6 on) | §4, batches E / F |
+| his visit budget at > 64 gigablocks | a 128 GiB / 32 vCPU guest (125 `ZONE_NORMAL` gigablocks): `giga` and our v2 on the production mix, the whole host | §5, batch G |
+
+| batch | mix | arms (run) | host |
+|---|---|---|---|
+| P | pilot, memory-full 25 min, then the capped storm | `gigapilotcap` (5), `gigastrictpilotcap` (2), `gigastrictpilotcapacct` (1), `steer10rdpilotcaprsv32wmstrictacct` (3) | 4 guests next to one other 8 GiB guest, 22:28–23:13 UTC 2026-11-18 |
+| E | production, 3 h churn then the capped storm | `gigaagecap` (5), `gigaidxagecap` (2), `gigaidxagecapnoseed` (2), `gigaidxagecaprelgate` (2) | §4 |
+| F | production | `gigaagecap` (6), `gigaidxagecap` (3), `gigaidxagecapnoseed` (3), `gigaidxagecaprelgate` (3) | §4 |
+| G | production, 128 GiB / 32 vCPU | `gigaagecap-128g` (1), `steer10rdagecaprsv32wmstrictacct-128g` (1) | §5 |
+
+All through `host/giga29_driver.sh` → `host/giga29_batch.sh` / `host/big29_batch.sh` → `host/run-arm-gigaidx.sh` /
+`host/run-arm-big.sh` → `guest/suite_gigaidx29.sh` / `guest/suite_big29.sh` (the suite README has the tokens). The 7-patch
+kernel's smoke test is in `kernels/gigablock-index/README.md`.
+
+## 2. Whole-block requests through the index (patch 6)
+
+**2.1 The term.** `17` §5.4 named the term neither of `16`'s attributions had: his `__rmqueue_gigablock()` returns before any
+lookup for `order >= pageblock_order` ("large requests need a free run; leave them to the size-ordered search"), because his
+cursor scan cannot find a whole free movable block within its budget. The only such non-movable request in the suite's mixes
+is the huge zero folio (`alloc_huge_zero_folio()`, order 9, `__GFP_MOVABLE` cleared; the shrinker drops it under reclaim and
+the next read fault allocates it again, 150–200 times per 3 h on every kernel, ours included). On his tree each reallocation
+went to the size-ordered search, which takes the first order-10 movable block in list order wherever it lies: 162–197 order-9
+claims of movable blocks per production run, the same regions opening at the same points of the workload in all three index
+runs of `17`, re-opening regions his worker had just cleared. In the bound's terms a miss by construction — a claim on a view
+that excludes two orders — and the reason the index alone did not bring his count to boot + 1.
+
+**2.2 The patch.** With the exact index (patch 1) the target's order-9 and order-10 movable buddies are known, so the one
+condition goes: with `vm.gigablock_index_whole` (default 1) and the index on, a whole-block request runs through
+`gigablock_scan_zone()` like any other claim; `gigablock_find_block_indexed()` walks the order-9 / order-10 movable list for a
+buddy headed in the target, `gigablock_block_serves()` records it as a free run, and `gigablock_claim_run()` retypes and splits
+it as it does for a smaller request that found a whole run. A capped walk still hands over to his scan; `0` restores the
+refusal. Counters `gigablock_claim_whole_tried` / `_placed`. The smoke boot placed its two zero-folio allocations in the target
+(2 tried / 2 placed).
+
+**2.3 Expectation** (`17` §5.4, `TODO.md`): the order-9 openings gone, the breaches remaining. Measured in §4.
+
+## 3. The strict refusal's accounting (patch 7): batch P, memory-full pilot
+
+**3.1 The term.** `17` §4.1: under `vm.gigablock_movable_strict` a movable request takes only from the Movable (and CMA) free
+lists, but the zone's watermarks are met by the free pages on the non-movable lists too — seeding and refill keep a pool in
+the target gigablock of up to the high watermark, and under load it is most of what is free. So a refused request fails the
+zone from the fast path, falls to the next zone in the zonelist (every `ZONE_DMA` region opened in the first four seconds of
+the storm), and enters a slow path that finds the zone balanced: kswapd never wakes, the requester reclaims and compacts
+directly, 36 % of the churn's THP faults fall back. `26` met the same cost on our tree and settled that the fix is accounting,
+not redirect: the watermark check counts for a caller only what that caller may take, as CMA pages count only with
+`ALLOC_CMA` and the highatomic reserve only with `ALLOC_RESERVES`; kswapd's balance test and compaction's suitability test
+call the same function, so the daemons do the work (the balance pattern of Johannes Weiner's `defrag_mode`), and a refusal
+that returns nothing wakes kswapd.
+
+**3.2 The patch.** `vm.gigablock_strict_account` (default 0; nothing changes with it off or without the strict refusal).
+`ALLOC_GIGABLOCK_NM` marks a non-movable request wherever `ALLOC_CMA` is decided; a caller without it — a movable request,
+kswapd's `pgdat_balanced()`, kcompactd's suitability test — gets the accounting: `__zone_watermark_unusable_free()` adds
+`zone->nr_free_nonmovable`, so the order-0 check sees only the movable side's free pages; the high-order loop of
+`__zone_watermark_ok()` counts Movable (and CMA) buddies only (`gigablock_account_denied`); `__compact_finished()` does not
+declare success on a fallback buddy the refusal will deny; a refusal marks the zone and `rmqueue()` wakes kswapd once the lock
+is dropped, at most once per jiffy per zone (`gigablock_refuse_kswapd_wakes`). His non-movable side — claims, seeding,
+evacuation, release — is untouched, and so is the refusal itself. The port differs from our patch 15 in one respect that
+follows from his tree: our reserve is a count of whole blocks per tainted region, so our accounting applies at orders
+≥ pageblock_order only; his strict refusal denies the non-movable lists at every order, so his accounting discounts the whole
+pool at order 0 as well.
+
+**3.3 Result** (batch P, one host batch, 2026-11-18 22:28–23:13 UTC; run deltas boot → `p5-before`, churn deltas boot → `pA-aged`):
+
+| | `gigapilotcap/run5` (his) | `gigastrictpilotcap/run2` (strict, no accounting) | `gigastrictpilotcapacct/run1` (strict + accounting) | `steer10rdpilotcaprsv32wmstrictacct/run3` (ours, v2) |
+|---|---|---|---|---|
+| regions tainted, label / page_owner: boot → after churn → end (of 8) | 1 / 2 → 6 / 7 → 6 / 7 | 1 / 2 → 4 / 5 → 4 / 5 | 1 / 2 → **2 / 3 → 2 / 3** | 3 / 2 → 3 / 2 → 4 / 3 |
+| clean regions by page_owner at the end: all / `ZONE_NORMAL` (which) | 1 / 0 (2) | 3 / 3 (5, 6, 7) | **5 / 3 (1, 2, 5, 6, 7)** | 5 / 3 (1, 2, 4, 5, 6) |
+| regions opened beyond boot (label view), run | 6 (1, 3, 5, 6, 7, 8) | 3 (1, 2, 8) | **1 (8)** | 1 (7) |
+| `ZONE_DMA` regions with a non-movable block at the end ; `free_nonmovable` DMA / Normal (pages) | 2 ; 9 614 / 123 279 | 2 ; 21 439 / 105 943 | **0 ; 0 / 150 807** | — |
+| his scan: partial sweeps / target tried → served | 155 / 321 → 205 | 0 / 195 → 188 | 0 / 186 → 180 | — |
+| index: hits / exact empties ; strict refusals ; accounting denials ; refusal kswapd wakes | — | 192 / 7 ; **83.3 M** ; — ; — | 184 / 6 ; **65 k** ; 1.60 M ; 31 257 | strict refusals 160 k |
+| Movable-gfp pages in non-movable blocks at the end (page_owner) | 557 | 0 | 0 | 0 |
+| seeded + refilled blocks ; evacuation requests ; blocks cleared | 91 ; 89 ; 174 | 38 ; 7 ; 32 | 12 ; 13 ; 39 | — (wm passes 3 649) |
+| THP fault fallback share in the churn | 2.56 % | **40.0 %** | **1.19 %** | 1.72 % |
+| pgsteal direct / kswapd in the churn (M pages) | 24.5 / 343.0 | **114.3 / 0.0** | 22.8 / 380.2 | 42.1 / 354.1 |
+| allocstall (movable), run | 76 383 | **1 925 167** | 63 417 | 250 811 |
+| compaction stalls / successes in the churn (k) | 131.8 / 49.2 | **768.6 / 0.5** | 119.5 / 45.5 | 126.4 / 54.6 |
+| kswapd / kcompactd CPU s, run | 77.9 / 18.1 | 0.0 / 9.0 | 65.4 / 4.0 | 64.4 / 48.4 |
+| churn work: compiles / cache passes / tree cycles | 18 980 / 2 524 / 491 | 18 014 / 1 875 / 539 | 19 105 / 2 580 / 486 | 18 926 / 2 498 / 478 |
+| THP probe p99 µs (`p5-before`) | 86 | 102 | 86 | 82 |
+| 1 GiB at the end: hugetlb got of 3, before / after compaction ; three-pass probe after compaction | 1 / 1 ; 1 / 1 / 1 | 0 / 0 ; 0 / 0 / 0 | **1 / 2 ; 2 / 2 / 2** | 1 / 1 ; 1 / 1 / 1 |
+
+(The `oom_kill` column is 10–14 on every kernel: the phase-4 memcg's own kills, as in every pilot run since `11`.)
+
+**The DMA regions stay closed, and the requester pays less than on his unchanged tree.** With the accounting the strict hybrid
+ends at 2 regions by label and 3 by page_owner — the boot region plus region 8, opened at the storm start by the one order-0
+claim the exactly-empty target could not serve, as in every index run memory-full (`17` §4.1) — and 5 clean regions, three of
+them in `ZONE_NORMAL`, the same clean count as our production form in the same batch. Not one movable request reached
+`ZONE_DMA`'s gigablocks: all three DMA regions are label-clean at the end and the DMA zone's `free_nonmovable` is 0, against
+2 of 3 tainted on his unchanged tree and under strict refusal without the accounting. The mechanism is the one §3.1 named,
+read from the counters: the refusals fell from 83.3 M to 65 k, because kswapd now sees the zone the movable side sees
+(1.60 M high-order checks denied by the accounting, 31 k wakes from `rmqueue()`, 47 944 `pageoutrun` against 10) and keeps
+the Movable lists supplied — 380 M pages reclaimed by kswapd against 0.0 without the accounting; the slow path that used to
+run with kswapd asleep is almost never entered (allocation stalls 63 k against 1.93 M, direct reclaim 22.8 M against 114 M
+pages, direct compaction 120 k stalls with 45.5 k successes against 769 k with 0.5 k). The THP fault fallback share of the
+churn is 1.19 %, lower than his tree's 2.56 % and our v2's 1.72 % in the same batch, and the end-of-run probe got 2 of 3
+gigantic pages after compaction, which no kernel has produced on this mix before (`16`, `17`: 0–1). kcompactd spends 4 s; his
+evacuation ran 13 times for 39 blocks. The churn's throughput is his tree's within 2 %.
+
+**What the accounting is, in the bound's terms.** The strict refusal is the breaches term set to zero by construction; `17`
+§5.3 found that his evacuation gate cannot supply the demand the refusal denies, and that the refusal without a watermark is
+"the fragmentation of ours with a reclaim profile no production system would accept". The accounting is not a watermark —
+nothing in his tree holds whole free blocks for the movable side — it is the kernel's existing balance loop told the truth:
+free pages the movable side may not have are not free to it. kswapd then reclaims movable content until the movable side is
+balanced, which is what `defrag_mode`'s `pgdat_balanced()` does for whole blocks on v6.15+, and what our patch 15 does for
+reserve blocks. On his tree the discount is the whole non-movable pool (his pool is bounded at the high watermark or a third
+of the free pages, so in steady state the zone keeps at most twice the high watermark free); on ours it is r whole blocks per
+tainted region. Both leave the contract untouched: no movable request took a non-movable page (0 Movable-gfp pages in
+non-movable blocks, 65 k refusals all served elsewhere), and the non-movable side opened one region at the storm, for the
+reason `17` §5.2 gave (the ⌈peak/r⌉ term with his r = the target's own leftovers).
+
+**Against `26` on our tree.** The accounting bought the same thing on both trees — containment unchanged, THP fallback
+down, direct reclaim and stalls down, kswapd doing the work — and more on his: our v2's reduction was 2.42 → 1.81 % THP
+fallback and 0.57× direct reclaim on the 8 GiB pilot (`27`), his strict hybrid's is 40.0 → 1.19 % and 0.20×, because his
+refusal denied far more (every order, every non-movable buddy) and so had far more to recover. What the accounting does not
+do on his tree is what it did not do on ours either: it does not make the reserve. The one region opened at the storm is the
+missing r; `17` §5.2 stands.
+
+**3.4 Whole-block requests on the pilot** (patch 6 on in both strict arms): `gigablock_claim_whole_tried` 0 in both — under
+strict refusal the non-movable lists keep their whole blocks (the breaches that stripped them are gone), so the 4–14 zero-folio
+reallocations of a pilot run were served from the typed lists by `__rmqueue_smallest()` and never reached the fallback path.
+The patch's effect is measured where the request reaches the claim path, on the production mix (§4).
+

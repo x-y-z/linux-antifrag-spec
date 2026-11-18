@@ -297,6 +297,18 @@ index alone, 1.7 % on ours), 1.7 M movable allocation stalls, 106 M pages reclai
 compaction stalls for 8.5 k successes, 78 M refusals. Both hybrids keep his cheap kcompactd (6–19 s against our 40 s per
 25 min) because his evacuation ran 5–7 times; what our kcompactd spends is the watermark work that gives the reserve.
 
+> **Addendum 2026-11-18 (`29` §3, patch 7 of `kernels/gigablock-index/`).** Answered. The spill and the cost have one cause,
+> and it is the one `26` found on our tree: the refused request fails a zone whose watermarks are met by free pages it may not
+> take (his non-movable pool), so the zonelist moves on to `ZONE_DMA` and the slow path finds the zone balanced. With
+> `vm.gigablock_strict_account=1` (the port of our patch 15's accounting half: a movable caller's watermark view excludes
+> `nr_free_nonmovable` at order 0 and counts Movable buddies only at high orders, compaction's finish test follows, a refusal
+> wakes kswapd) the same memory-full pilot in one batch with `giga`, `gigastrict` and our v2 gave: **all three DMA regions
+> label-clean at the end, DMA `free_nonmovable` 0**, `ZONE_NORMAL` at boot + 1 (region 8, the storm's first order-0 claim),
+> 5 clean regions (our v2's count), refusals 83.3 M → 65 k, THP fallback 40.0 % → 1.19 % (his tree 2.56 %, ours 1.72 %),
+> direct reclaim 114 → 23 M pages with kswapd at 380 M, allocation stalls 1.93 M → 63 k, 2 of 3 gigantic pages after
+> compaction. The accounting is not a reserve — the one region opened at the storm is still the missing r of §5.2 — it is the
+> balance loop told what the refusal denies.
+
 ### 4.2 Batch D: seeding off, release from the poll (pilot mix, same schedule as batch B)
 
 | | `gigapilotcap/run4` (his) | `gigaidxpilotcapnoseed/run1` (index, no seeding) | `gigaidxpilotcaprelgate/run1` (index, release on gate) | `steer10pilotcaprsv32wmstrict/run12` (ours) |

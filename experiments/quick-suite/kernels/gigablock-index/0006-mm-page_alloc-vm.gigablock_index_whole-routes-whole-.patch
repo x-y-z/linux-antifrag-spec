@@ -1,0 +1,152 @@
+From ce8c84ebeb39d8c173acfc1926078ffbecee7410 Mon Sep 17 00:00:00 2001
+From: Ziy <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:20:41 +0000
+Subject: [PATCH 6/7] mm/page_alloc: vm.gigablock_index_whole routes
+ whole-block requests through the index
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+__rmqueue_gigablock() refused order >= pageblock_order before any lookup
+("large requests need a free run; leave them to the size-ordered
+search"), because the cursor scan cannot find a whole free movable block
+within its budget. The size-ordered search then takes the first order-9
+or order-10 movable buddy in list order, wherever it lies.
+
+The only such non-movable request in the suite's mixes is the huge zero
+folio (alloc_huge_zero_folio(), HPAGE_PMD_ORDER with __GFP_MOVABLE
+cleared), dropped by its shrinker under reclaim and reallocated 150-200
+times per 3 h on every kernel. On this tree each reallocation opened a
+gigablock: the same regions at the same points of the workload in every
+index run, 162-197 order-9 claims of movable blocks per run against 0 on
+the steer tree, re-opening regions the evacuation worker had just cleared
+(findings/17 §3.1-3.2, §5.4). In the terms of the taint bound it is a
+miss by construction - a claim on a view that excludes two orders.
+
+With the exact index (patch 1) the target's order-9 and order-10 movable
+buddies are known, so the one condition goes: with vm.gigablock_index_whole
+(default 1) and the index on, a whole-block request runs through
+gigablock_scan_zone() like any other claim. gigablock_find_block_indexed()
+walks the order-9 / order-10 movable list for a buddy headed in the
+target, gigablock_block_serves() records it as a free run, and
+gigablock_claim_run() retypes and splits it as it does for a smaller
+request that found a whole run. His scan still takes over on a capped
+walk, and 0 restores the refusal. Counters gigablock_claim_whole_tried /
+_placed.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/vm_event_item.h |  2 ++
+ mm/page_alloc.c               | 43 +++++++++++++++++++++++++++++++----
+ mm/vmstat.c                   |  2 ++
+ 3 files changed, 43 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/vm_event_item.h b/include/linux/vm_event_item.h
+index 4ab8a443e986..9db51d6caaba 100644
+--- a/include/linux/vm_event_item.h
++++ b/include/linux/vm_event_item.h
+@@ -97,6 +97,8 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
+ 		GIGABLOCK_INDEX_WALK_STEPS,	/* free-list entries walked for the index */
+ 		GIGABLOCK_MOVABLE_REFUSED,	/* movable requests kept off non-movable lists */
+ 		GIGABLOCK_RELEASE_GATE,	/* release passes run from the kcompactd poll */
++		GIGABLOCK_CLAIM_WHOLE_TRIED,	/* order >= pageblock_order requests through the index */
++		GIGABLOCK_CLAIM_WHOLE_PLACED,	/* ... placed in a mixed gigablock */
+ #ifdef CONFIG_CONTIG_ALLOC
+ 		/* Aligned ranges tried by the whole-zone frozen-range search. */
+ 		CONTIG_FROZEN_RANGE_SKIPPED,	/* rejected by the scan */
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index ec9727d42d8c..922826635839 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3170,6 +3170,18 @@ int gigablock_movable_strict __read_mostly;
+  */
+ int gigablock_release_gate __read_mostly;
+ 
++/*
++ * vm.gigablock_index_whole (default 1): a non-movable request of
++ * order >= pageblock_order goes through the gigablock placement path when
++ * the index is on. Without the index such a request was left to the
++ * size-ordered search ("large requests need a free run"), which takes the
++ * first whole free movable block in list order, wherever it lies, and so
++ * opened a gigablock per huge-zero-folio reallocation (findings/17 §3.1).
++ * The index knows the target's order-9 and order-10 movable buddies, so
++ * the request is placed like any other. 0 restores the refusal.
++ */
++int gigablock_index_whole __read_mostly = 1;
++
+ struct claim_scan {
+ 	unsigned long	start_pfn;	/* block to claim */
+ 	int		free_order;	/* run headed at start_pfn, or 0 */
+@@ -4278,11 +4290,22 @@ static struct page *__rmqueue_gigablock(struct zone *zone, int order,
+ 	};
+ 	struct page *page;
+ 
+-	/* Large requests need a free run; leave them to the size-ordered search. */
+-	if (!zone_gigablocks_enabled(zone) || order >= pageblock_order ||
+-	    !gigablock_memmap_ready())
++	if (!zone_gigablocks_enabled(zone) || !gigablock_memmap_ready())
+ 		return NULL;
+ 
++	/*
++	 * Large requests need a free run. The cursor scan cannot find one
++	 * within its budget, so they were left to the size-ordered search;
++	 * the index can (vm.gigablock_index_whole), and places them in the
++	 * target gigablock like any other claim.
++	 */
++	if (order >= pageblock_order) {
++		if (!gigablock_index_whole || !gigablock_index ||
++		    !zone->gigablock_free)
++			return NULL;
++		count_vm_event(GIGABLOCK_CLAIM_WHOLE_TRIED);
++	}
++
+ 	gigablock_scan_zone(zone, order, &scan);
+ 
+ 	if (!scan.free_pages) {
+@@ -4292,10 +4315,13 @@ static struct page *__rmqueue_gigablock(struct zone *zone, int order,
+ 	}
+ 
+ 	page = gigablock_claim_block(zone, &scan, order, migratetype, alloc_flags);
+-	if (page)
++	if (page) {
++		if (order >= pageblock_order)
++			count_vm_event(GIGABLOCK_CLAIM_WHOLE_PLACED);
+ 		trace_mm_page_alloc_extfrag(page, order,
+ 					    scan.free_order ? : order,
+ 					    migratetype, MIGRATE_MOVABLE);
++	}
+ 
+ 	return page;
+ }
+@@ -9807,6 +9833,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "gigablock_index_whole",
++		.data		= &gigablock_index_whole,
++		.maxlen		= sizeof(gigablock_index_whole),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "gigablock_index",
+ 		.data		= &gigablock_index,
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+index a8c906703004..ad9994d80713 100644
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1415,6 +1415,8 @@ const char * const vmstat_text[] = {
+ 	[I(GIGABLOCK_INDEX_WALK_STEPS)]		= "gigablock_index_walk_steps",
+ 	[I(GIGABLOCK_MOVABLE_REFUSED)]		= "gigablock_movable_refused",
+ 	[I(GIGABLOCK_RELEASE_GATE)]		= "gigablock_release_gate",
++	[I(GIGABLOCK_CLAIM_WHOLE_TRIED)]	= "gigablock_claim_whole_tried",
++	[I(GIGABLOCK_CLAIM_WHOLE_PLACED)]	= "gigablock_claim_whole_placed",
+ #ifdef CONFIG_CONTIG_ALLOC
+ 	[I(CONTIG_FROZEN_RANGE_SKIPPED)]	= "contig_frozen_range_skipped",
+ 	[I(CONTIG_FROZEN_RANGE_DEFERRED)]	= "contig_frozen_range_deferred",
+-- 
+2.43.0
+

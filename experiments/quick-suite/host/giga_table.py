@@ -95,8 +95,9 @@ def rule(run, s0, sA):
     if kernel(run) == 'gigaidx':
         c = giga_cfg(run); parts = ['index' if c.get('index', 1) else 'his scan']
         if not c.get('claim_ahead', 1): parts.append('no seeding')
-        if c.get('movable_strict'): parts.append('strict movable')
+        if c.get('movable_strict'): parts.append('strict movable' + (' + accounting' if c.get('strict_account') else ''))
         if c.get('release_gate'): parts.append('release on gate')
+        if 'index_whole' in c: parts.append('whole-block requests ' + ('through the index' if c['index_whole'] else 'refused'))   # patch 6 (29)
         return 'gigablocks + ' + ', '.join(parts)
     if kernel(run).startswith('giga'): return 'gigablocks (Rik, default on)'
     if not st.get('reserve'): return 'control (patches 1–4)' if st else 'v7.3'
@@ -207,19 +208,21 @@ def main_row(arm, run):
     print(f"| {name} | {kernel(run)}: {rule(run, s0, sA)} | {regs(s0)} → {regs(sA)} → {regs(sE)} | {cl} | {op} | {cf} | {br} | {adds} | {work} |")
 
 def counters_header():
-    print('| run | kernel | claims: free block / used block (churn → run) | found by mixed search ; target tried / served | scan misses: full sweep / partial (walk budget) / step budget | index (17): hits / exact empties / walk misses / stale ; entries walked (k) ; strict refusals (M) ; release-gate passes (churn → run) | nothing free / smaller only ; mix avoided / mix fallback ; steals skipped | seed+refill blocks ; refills ; released blocks ; convert → nonmovable / → movable ; kept nonmovable | evacuation: requests ; blocks scanned / cleared ; pages migrated | gate: open / wmark / share / epoch / probe ; empty cycles ; arrivals | ours: claim_tainted ; claim_fresh (forced) ; deferred ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; wm migrated-scanned (M) | free_nonmovable DMA / Normal at end |')
-    print('|---|' + '---|' * 11)
+    print('| run | kernel | claims: free block / used block (churn → run) | found by mixed search ; target tried / served | scan misses: full sweep / partial (walk budget) / step budget | index (17): hits / exact empties / walk misses / stale ; entries walked (k) ; strict refusals (M) ; release-gate passes (churn → run) | 29: whole-block requests through the index tried / placed ; accounting denials (k) ; refusal kswapd wakes (churn → run) | nothing free / smaller only ; mix avoided / mix fallback ; steals skipped | seed+refill blocks ; refills ; released blocks ; convert → nonmovable / → movable ; kept nonmovable | evacuation: requests ; blocks scanned / cleared ; pages migrated | gate: open / wmark / share / epoch / probe ; empty cycles ; arrivals | ours: claim_tainted ; claim_fresh (forced) ; deferred ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; wm migrated-scanned (M) | free_nonmovable DMA / Normal at end |')
+    print('|---|' + '---|' * 12)
 
 def counters_row(arm, run):
     sn = load_run(run); s0, sA = sn.get('p0-boot'), sn.get('pA-aged'); sE = sn.get('p5-before') or sA
     name = f'`{arm}/{os.path.basename(run)}`'
-    if not sA: print(f'| {name} | {kernel(run)} | (churn not finished) |' + ' |' * 8); return
+    if not sA: print(f'| {name} | {kernel(run)} | (churn not finished) |' + ' |' * 9); return
     def two(k, nd=0, div=1): return f"{fmt(dg(s0, sA, k), nd, div)} → {fmt(dg(s0, sE, k), nd, div)}"
     def one(k, nd=0, div=1): return fmt(dg(s0, sE, k), nd, div)
     c1 = f"{two('gigablock_claim_free_block')} / {two('gigablock_claim_used_block')}"
     c2 = f"{two('gigablock_claim_from_mixed')} ; {one('gigablock_target_tried')} / {one('gigablock_target_served')}"
     c3 = f"{two('gigablock_claim_full_scan')} / {two('gigablock_claim_partial_scan')} / {two('gigablock_claim_scan_limit')}"
     c3b = f"{two('gigablock_claim_index_hit')} / {two('gigablock_claim_index_empty')} / {two('gigablock_claim_index_walk_miss')} / {two('gigablock_claim_index_stale')} ; {two('gigablock_index_walk_steps', 1, 1000)} ; {two('gigablock_movable_refused', 2, 1e6)} ; {two('gigablock_release_gate')}" if 'gigablock_claim_index_hit' in sE['giga']['vm'] else '—'
+    # findings/29 (patches 6-7): whole-block requests through the index, the strict refusal's accounting
+    c3c = f"{two('gigablock_claim_whole_tried')} / {two('gigablock_claim_whole_placed')} ; {two('gigablock_account_denied', 1, 1000)} ; {two('gigablock_refuse_kswapd_wakes')}" if 'gigablock_claim_whole_tried' in sE['giga']['vm'] else '—'
     c4 = f"{one('gigablock_claim_nothing_free')} / {one('gigablock_claim_smaller_only')} ; {one('gigablock_mix_avoided')} / {one('gigablock_mix_fallback')} ; {one('gigablock_steal_skipped')}"
     c5 = f"{one('gigablock_claim_ahead_blocks')} ; {one('gigablock_refill')} ; {one('gigablock_release_block')} ; {one('gigablock_convert_to_nonmovable')} / {one('gigablock_convert_to_movable')} ; {one('gigablock_keep_nonmovable')}"
     c6 = f"{two('gigablock_evac_request')} ; {two('gigablock_evac_scanned')} / {two('gigablock_evac_cleared')} ; {two('gigablock_evac_migrated')}"
@@ -228,7 +231,7 @@ def counters_row(arm, run):
     def w(k, nd=0, div=1): return fmt(st.get(k), nd, div) if k in st else '—'
     ours = f"{w('claim_tainted')} ; {w('claim_fresh')} ({w('claim_fresh_forced')}) ; {w('claim_deferred')} ; {w('mov_breach')} ; {w('mov_refused_strict',1,1000)} ; {w('wm_runs')} ; {w('wm_blocks_tainted')} / {w('wm_blocks_clean')} ; {w('wm_migrate_scanned',1,1e6)}"
     fn = sE['giga']['free_nonmovable']; fnm = f"{fn.get('DMA','—')} / {fn.get('Normal','—')}" if fn else '—'
-    print(f"| {name} | {kernel(run)} | {c1} | {c2} | {c3} | {c3b} | {c4} | {c5} | {c6} | {c7} | {ours} | {fnm} |")
+    print(f"| {name} | {kernel(run)} | {c1} | {c2} | {c3} | {c3b} | {c3c} | {c4} | {c5} | {c6} | {c7} | {ours} | {fnm} |")
 
 def cost_header():
     print('| run | kernel / rule | THP faults in churn: fallback / allocated (k), share | THP fallback / allocated, whole run (k) | pgsteal direct / kswapd, churn (M) | pgscan direct churn (M) | allocstall run (normal / movable / dma) | compact_stall / success / fail, churn (k) | kcompactd wakes churn | kswapd / kcompactd CPU s, churn | kswapd / kcompactd CPU s, run | pgmigrate_success churn / run (M) | oom_kill | THP probe p99 µs (p5-before) |')
