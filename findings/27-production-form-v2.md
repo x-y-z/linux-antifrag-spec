@@ -335,6 +335,35 @@ The production form is stated in six places; each now carries v2 with a 2026-11-
 * `vm.steer_refuse_kswapd` was never run alone; v2 carries both sysctls, and nothing here separates their shares.
 * Churn-time latency was not measured (end-of-run THP probe only); phase 2 still runs without `stress-ng --exec` (`14` §8.3).
 
+### 10.1 Addendum 2026-11-19 — the second same-batch pairs of the production mix (`28` §7.1)
+
+Batch V28A (8 GiB: first form `run28`, v2 `run2`, v2 + `lat` sampler `run1`, 02:49–06:07 UTC) and batch A28 (64 GiB: first form
+`run4`, v2 `run2`, 04:54–08:16 UTC) repeat §6 and §7 in one host batch each; the tables file carries both pairs in its V27A and A27
+sections, and `28` §7.1 has the side-by-side rows.
+
+* **v2's containment is identical on all three new v2 runs**: 8 GiB 0 → 1 forced claim, 3 of 8 by page_owner, 5 clean; 64 GiB
+  2 forced boot claims, 6 / 4 of 64, 60 clean; 0 breaches, 0 R4 and guard refusals, `walk_miss` 0, `index_check ok`. The redirect
+  arm's `walk_miss` 35 = `nm_walk_refused` 35 (§5, `26` §9) does not recur on any v2 run; it was the redirect's.
+* **The first form's 64 GiB run is not identical to its first**: `run4` opened 11 regions in the storm (`claim_fresh` 2 → 13, all unforced,
+  `walk_miss` 13; 49 clean of 64 at the end against 60). The first anon round had taken region 61's typed whole free blocks down
+  to the reserve, the storm's 37 whole-block picks had to find region 61's Movable-labelled buddies on a 14.6 k-entry list through the
+  4096-step walk, 13 missed, and `steer10` (patches 1–10) takes the list head on a miss. The bound holds (4 + 0 + 13 ≥ 15); the
+  term is `misses`, the one patch 12 (in v2's kernel, not in `steer10`) sets to zero by refusing. `28` §4.2 traces it; `19` §4 is
+  amended. The first form's three earlier 64 GiB runs at 0 opens were the case where the storm's demand fit the typed free space.
+* **The readings §10 named as single**: kswapd reclaim **3.1×** (17.8 → 19.5 M pages in 3 h on v2 against 4.0 → 6.2 M; 15.2 M on the `lat`
+  run; 2.2–2.6 s of CPU) — the ratio is 3–4× and v2's absolute volume stable: the accounting's balance test at work, not noise.
+  Phase 4's memcg kills **15 against 11** (17 against 10): same direction on three v2 runs (13–17) against two first-form runs (10–11), a
+  wide-spread counter of the cgroup's, not the allocator's. The requester's bill repeats: 8 GiB THP fallback 0.10× (0.12×), stalls
+  0.27× (0.35×), failed direct compactions 0.40× (0.71×); 64 GiB THP fallback 0.03×, stalls 0.04×, direct reclaim 0.05×, failed
+  compactions 0.06× (0.008–0.017× in the first pair: `run4` is the first form's worst 64 GiB run on the direct path, v2's `run2`
+  slightly worse than its `run1`). kcompactd CPU 0.91× and 0.82× (1.01×, 0.99×); churn throughput equal within 2 %.
+* **Against v2, one reading**: the 64 GiB end-of-run hugetlb probe got 24 of 31 before the compaction pass (31 after; `run1` 31 / 31
+  before) — seven candidates held a page `test_pages_isolated` could not move at that instant; the clean-region count by page_owner,
+  the headline, is 60 as before.
+* The `lat` sampler under v2 (36 × 128 huge-page faults during the churn): THP success 1.000 in every sample, 0 sampler fallbacks,
+  worst 128-fault total 39 ms — within the first form's `18` §8 envelope (34 ms; control 168 ms with 52 fallbacks), not one batch with
+  it. §10's "churn-time latency was not measured" no longer holds for v2.
+
 ## 11. Reproduce
 
 ```

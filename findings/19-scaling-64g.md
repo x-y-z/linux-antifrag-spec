@@ -172,6 +172,18 @@ blocks": the control shows the flurry at scale (30 regions in 2 s, 102 blocks of
 flurry opens nothing, and the difference is the reserve rule, not the index. The bound names the term (`misses`) and the strict
 rules make it zero; a larger zone made the term visible, as the model said a larger zone would do to a sampled oracle.
 
+*Addendum 2026-11-19 (`28` §4.2, `27` §10.1).* The production form's 0 misses were three runs' luck, not the reserve rule's doing.
+Its fourth 64 GiB run on this mix (`steer10agecaprsv32wmstrict-64g/run4`, batch A28) missed 13 times and opened 11 regions in the
+storm: the first anon round had taken region 61's typed whole free blocks down to the reserve (448 → 310 typed blocks in the first
+15 min; the pass ran 337 times), so the storm's 37 whole-block picks had to find region 61's Movable-labelled buddies on the
+14.6 k-entry list — 2 825 steps per pick, 13 at the cap — and `steer10` (patches 1–10) takes the list head on a miss. The bound
+holds, 4 + 0 + 13 ≥ 15, with the `misses` term paid. The exact index removes the choice error, not the find error; the find error is
+the capped walk's at this zone size, on the first form as on the control. What sets the term to zero by construction is patch 12
+(R4 on the non-movable side: a miss is refused, not taken blind), which is in production form v2's kernel and not in `steer10`; v2's
+two runs in the same batches kept 0 picks in the storm because the accounting's kswapd left region 61's typed free space intact.
+"The difference is the reserve rule, not the index" above should read: the difference is the reserve rule *and* R4 on the
+non-movable side; the reserve rule alone leaves the miss term to the storm's demand.
+
 **The headline at 64 GiB.** Clean Normal regions by page_owner at the end: 58 of 61 for the production form, 43 for Rik's
 tree, 28 for the control. The 1 GiB probe asks for 31 pages and gets 31 on the production form and on his tree in every pass;
 the control gets 22 as is and 28 after the journal flush or the end-of-run compaction. At 8 GiB the probe discriminated the

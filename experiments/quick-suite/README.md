@@ -198,6 +198,12 @@ installed, or on a host that has them; `make loader` in the guest). `build/` is 
 * page_owner's page "type" is the allocation gfp's migratetype and travels with the record across migration, so "Unmovable in
   Movable block" includes LRU pages compaction moved there (`pageowner_agg.py` reports them separately; `leak_analyze.py`).
 
+* The debugfs `steer` dump has two views of taint that do not add up to each other by design (`28` §3): `nm_blocks` is the **label**
+  view per region and includes the memblock-reserved blocks `steer_init_reserved()` marks (`ZONE_DMA` reads 37 / 0 / 48 at boot with
+  0 typed blocks); `nm_fill` is the **typed-block** histogram (Unmovable + Reclaimable blocks of the zone by free pages, pcp-held
+  pages counted as allocated) and its bucket sum equals pagetypeinfo's typed-block count at every quiet snapshot. Compare each with
+  its own kind.
+
 ## Pitfalls
 
 * Never edit `guest/*.sh` while a VM is running it (bash reads the shared script incrementally; an edit garbles the parse mid-run
