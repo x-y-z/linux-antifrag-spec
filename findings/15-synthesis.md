@@ -471,6 +471,24 @@ no worse than the control's; every default stays. What remains of them is filed 
     r = 32, the control's cap stays 4096, and a refused THP fault already compacts by its gfp: v2's accounting is the fix, the residue
     70 failed `hi` requests per hour at 64 GiB, at most 2 of them THP faults in 3 h.
 
+20. **Redirect variants that keep the non-movable pool, and the reserve as a fraction** (`30`, 2026-11-19; `steer-rd` patches 16
+    and 18 on v2, kernels `steer16` / `steer18`, four same-batch host batches). The two variants `26` §7 filed — a relabel threshold
+    above r (3r) and a redirect confined to boot-reserved regions — and a third that confines the redirect to whole free blocks, all
+    on the memory-full 8 GiB pilot against v2 and `26`'s redirect. **Item 1**: v2's accounting leaves nothing to gain in containment
+    (boot + 1, 0 breaches, 5 clean regions in all eight arms), and the redirect's residual relief — THP fallback ≈ 0.6×, stalls ≈ 0.2×,
+    direct reclaim ≈ 0.35× of v2 — comes entirely from the kernel's half-free block relabel at sub-pageblock orders, which no
+    whole-block rule reaches: the variants' held counters read 0, and the whole-block-only redirect is v2 in every number (0 claims
+    in 124 M redirected refusals, the boot region's labels 334 → 450, the next region at the storm). Relief and pool loss are one
+    event seen from the two sides; no variant is a candidate; the redirect stays off. **Item 2**: r = 77 (15 % of the region,
+    `vm.steer_reserve_pct`) against r = 32 in three pairs — 8 GiB production mix and pilot, 64 GiB production mix — changes no
+    containment number anywhere (no region opened in any churn, boot + 1 at the 8 GiB storms, 60 of 64 clean at 64 GiB) and costs
+    the movable side at the strict refusal that enforces it: pilot THP fallback 1.39 → 2.11 % and stalls 1.41× (outside v2's band),
+    production-mix refusals 1.11×, at 64 GiB refusals 5.2× and a phase-5 THP probe at 82 % success before compaction (100 % after).
+    The reserve protects the non-movable stream between refills — a volume in blocks set by the workload, not a share of the unit
+    — so it **stays an absolute 32 whole pageblocks**; `22` §6's r* ≈ 77 is the proved bound's slack at 765 GiB (worst case one claim
+    per r blocks across regions, which the fill-tainted-first pick never does), a proof item rather than a knob. The form is
+    unchanged; the fraction knob stays as a tool, 0 by default. Filed: r = 16 on the pilot.
+
 21. **Evacuation's scanner and gate driven by the index, and liveness in Lean** (`31`, 2026-11-19; `steer-evac` patch 17 on
     `steer-wm` 1–14 + 15, kernel `steer17`, one same-batch production-mix run of four 8 GiB guests: v2, v2 + evacuation as `23`,
     v2 + evacuation with the index, the first form). `23`'s three opens closed. The **scanner** walks only the blocks patch 3's

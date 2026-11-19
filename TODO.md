@@ -145,7 +145,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   machine size *(done 2026-11-06, `findings/22`: web 4.6 % / kv 1.3 % / build 9.1 % / mix 1.6 % of RAM on 8 GiB, 87 % of the build peak
   reclaimable; ⌈peak/K⌉ = 1 everywhere; at 765 GiB the K bound leaves 661 of 765 capable at Rik's 13.1 % and r = 32 is vacuous — r* ≈ 77
   blocks (15 % of a region) keeps ⅛ free; open from it: the reserve as a fraction of the region, a reclaim-before-claim step before
-  `claim_fresh`, R4 on the non-movable side (`fresh_reserve_miss` = 3 in the strict build run), networking on a real NIC)*.
+  `claim_fresh`, R4 on the non-movable side (`fresh_reserve_miss` = 3 in the strict build run), networking on a real NIC)*. *The reserve as a fraction: answered 2026-11-19, `30` §5–§7 — r = 77 (15 %) against r = 32 in three same-batch pairs (8 GiB both mixes, 64 GiB production mix): containment identical everywhere, the movable side pays (pilot THP fallback 1.39 → 2.11 %, stalls 1.41×; 64 GiB strict refusals 5.2×, phase-5 THP probe 82 % before compaction); r stays an absolute 32 blocks, `vm.steer_reserve_pct` stays a tool (0); the 765 GiB vacuity is the theorem's slack, a proof item. Filed: r = 16 on the pilot.*
 
 ## From the GigaBlocks comparison (`findings/16`, 2026-11-03)
 
@@ -219,12 +219,12 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   with `KERNEL=steer10rd`) before either is quoted. Also worth a line: the redirect + accounting arm's second 64 GiB pilot run read
   `walk_miss` 35 = `nm_walk_refused` 35 (`27` §5), the first non-zero walk miss on a strict arm, every miss refused by R4 — the relabels
   reshuffle the non-movable lists; v2 and the first form read 0.
-- [ ] **A redirect that keeps the non-movable side's pool** (`26` §7 item 3): at a refusal the only unprotected blocks are a tainted
+- [x] **A redirect that keeps the non-movable side's pool** (`26` §7 item 3): at a refusal the only unprotected blocks are a tainted
   region's whole free non-movable blocks above r; `26`'s redirect takes them down to r and the non-movable side opens the next region
   early. Two one-line variants of `steer_mov_fallback_pick()` to run in one batch against `26`'s arms: a relabel threshold `r_relabel`
   above r (take only above 3r — the 64 GiB boot region idled 129–166 such blocks, the 8 GiB region never held more than ≈ 40), and a
   redirect confined to regions whose non-movable content is boot-reserved (never freed, never claimed back). Also split
-  `mov_guard_refused` from the pcp bulk refill's claim / steal continuation (a `*mode == RMQUEUE_NORMAL` test at entry).
+  `mov_guard_refused` from the pcp bulk refill's claim / steal continuation (a `*mode == RMQUEUE_NORMAL` test at entry). *(done 2026-11-19, `30` §4: patch 16's `vm.steer_r_relabel` / `vm.steer_redirect_boot` and patch 18's `vm.steer_redirect_whole`, batches R1 and R4 on the memory-full pilot. Nothing to gain in containment — v2 is at boot + 1, 0 breaches, 5 clean regions in all eight arms — and the redirect's relief (THP fallback ≈ 0.6×, stalls ≈ 0.2×) comes entirely from the kernel's half-free block relabel at sub-pageblock orders, which no whole-block rule reaches: the held counters read 0, and the redirect confined to whole blocks is v2 in every number (0 claims in 124 M redirected refusals). Relief and pool loss are one event; no variant is a candidate; the redirect stays off. The `mov_guard_refused` split is in (plain 0–229 vs bulk 95–260 per run).)*
 - [x] **The control's walk cap** (19 §4) *(decided 2026-11-19, `28` §4: the histogram on both kernels in one 64 GiB batch (W28) shows one
   walk distribution in the churn (≈ 370–400 steps, 0 misses) and all-or-nothing misses in the storm by the number of the chosen
   region's buddies on the walked list — 4–7 on the 14 k order-10 list: 89 of 89 at the cap on control and v2 alike; ≥ 8: 12 of 12
@@ -260,8 +260,10 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   the draft of 2026-11-04 predates `22`, `26` and `27`, so before it goes out: (a) fill `<URL-suite>` / `<URL-lean>`; (b) restate the
   production form as v2 (`27`: patches 1–12 + 15 with the watermark accounting on) and answer the requester-cost side of the thread
   with `26` §6.1 / `27` §7 — same containment, THP fallback 4.15 → 0.03 % and allocation stalls 0.007× at 64 GiB, the kernel's own
-  defrag_mode balance loop doing the work; (c) state the reserve as a fraction of the region, not a constant (`22` §6: r = 32 is
-  vacuous at 765 GiB under his 13 %, r* ≈ 77 blocks ≈ 15 % keeps ⅛ of the node capable, the K bound still leaves 661 of 765);
+  defrag_mode balance loop doing the work; (c) ~~state the reserve as a fraction of the region, not a constant~~ — superseded 2026-11-19 by
+  `30` §7: keep r an absolute count of whole pageblocks (32); the 765 GiB vacuity of `22` §6 is the proved bound's slack (worst case
+  one claim per r blocks across regions, which the fill-tainted-first pick never does), measured boot + 0 / + 1 at every size, and a
+  2.4× reserve costs the movable side at both sizes for the same count; say so, and that a tighter refinement is the proof item;
   (d) mention the fallback path `26` §2.1 found unguarded (a movable request with empty Movable lists reached the typed fallback with
   no reserve check — the same class of hole his patch 4 closes on the non-movable side), now a property of the code and one fewer
   assumption in `Refinement.lean`; (e) the release-path note of `17` §2.4 — the reachability analysis, the one-line attachment to

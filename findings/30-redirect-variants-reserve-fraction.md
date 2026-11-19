@@ -262,3 +262,78 @@ region for the non-movable side so that the non-movable side's next claim finds 
 blocks per tainted region that nothing claims — 90 MiB per region, 360 MiB over the 8 GiB guest's four tainted regions at the end,
 held out of movable use on a memory-full mix — and the strict refusal that enforces it is what the requester pays. The 64 GiB pair (§6) asks the other
 half of the question: whether r = 32 is too *small* where a region is the same 512 blocks but the zone has 61 of them.
+
+## 6. Item 2 at 64 GiB: the same pair on the production mix, batch B2
+
+Two 64 GiB / 16 vCPU guests (61 `ZONE_NORMAL` regions, 64 in all; `guest/suite_big30.sh`, `host/big_batch.sh`), v2 at r = 32 against
+r = 77, same `steer16` binary, one host batch.
+
+| arm | `claim_fresh` (forced) churn → end | regions label / page_owner → ; clean of 64 | breaches ; R4 ; `walk_miss` | strict refusals, end (k) | THP fault fallback churn ; run (k) | pgsteal kswapd / direct churn (M) | allocstall run | compact stall / success / fail run (k) | kswapd / kcompactd CPU s ; wm passes | THP probe before compaction: success ; p90 / p99 µs | 1 GiB probe before compaction: as is / after drain / after journal flush (of 31) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| r = 32 (v2) | 2 (2) → 2 (2) | 6 / 4 → 6 / 4 ; 60 | 0 ; 0 ; 0 | 8.4 | 0.0 ; 0.0 | 10.6 / 0.0 | 92 | 15.4 / 14.8 / 0.6 | 2.5 / 12.7 ; 4 | 100 % ; 52 / 63 | 31 / 31 / 31 |
+| r = 77 (15 %) | 2 (2) → 2 (2) | 6 / 4 → 6 / 4 ; 60 | 0 ; 0 ; 0 | 44.0 | 0.0 ; 1.4 | 9.4 / 0.0 | 1 480 | 18.6 / 13.9 / 4.7 | 2.3 / 11.2 ; 9 | 82 % ; 893 / 1 055 | 23 / 31 / 31 |
+
+Containment is the production form's at 64 GiB as `19`, `27` and `28` have it at either r: the two forced claims at boot, no region
+opened in the 3 h churn or the storm, 4 regions tainted by page_owner of 64, 60 clean (58 of the 61 Normal regions, the same 58 in
+both arms), 0 breaches, 0 R4 refusals, no walk miss. The churn's bill is the same too (THP fallback 0.00 %, kswapd 9–11 M pages,
+kcompactd 11–13 s, the absolute 32-block watermark pass fired 4 and 9 times). The difference is at the end: the strict refusal fired
+5.2× as often over the run at r = 77 (44 k against 8.4 k), and the phase-5 probes — 15 GiB of THP faults, then 31 × 1 GiB — paid it
+before compaction: THP success 82 % against 100 % with the fault's p99 at 1 055 µs against 63, 1 480 stalls against 92, 4.7 k failed
+direct compactions against 0.6 k, and the as-is 1 GiB probe 23 of 31 against 31, the stops being ext4 buffer pages (the class B of
+`13`) in 35 of the candidate regions against 9 — movable content spread over more clean regions when the tainted regions' free
+blocks are held back from it. After the journal flush, and after the phase-5 compaction, both arms give 31 / 31 and a 100 % THP
+probe at p99 60 µs. One pair, so the probe-time numbers are one observation each; the sign is the pilot's (§5.2) and the direction
+of every term is the same.
+
+## 7. Should the reserve be a fraction of the region? No — state it in whole pageblocks, keep r = 32
+
+What the reserve is for, and what a fraction would track:
+
+1. **The quantity r protects is an absolute volume, not a share of the region.** R5 keeps r whole free blocks in every tainted region
+   so that the non-movable side's next claims land where taint already is instead of opening a clean region (`10` §3b, `11`). What
+   has to fit under r is the non-movable side's consumption between the moments the reserve is refilled — a property of the
+   workload's allocation stream (slab growth, page tables, network buffers: tens of blocks per 3 h on these mixes, `09`, `27`), not of
+   the region's size. A 1 GiB region on a 64 GiB node is the same 512 blocks as on an 8 GiB node and the same stream fills it; the
+   fraction form reserves the same 77 blocks there and the same 77 on a node with 4 GiB regions would be 308. The region count and
+   the bound's term ⌈peak/r⌉ scale with the node; r does not need to.
+2. **The measurements agree at both sizes and on both mixes.** No v2 run has paid the ⌈peak/r⌉ term in a 3 h churn at r = 32
+   (`27`, `28`, this note's six v2 arms); the storm's one region on the 8 GiB mixes is paid at either r because the storm's
+   non-movable volume exceeds the tainted region's room, not its reserve. A 2.4× larger reserve left every containment number
+   unchanged in all three pairs — regions opened, when, clean regions by page_owner, breaches, R4 refusals, the boot region's labels
+   — and cost the movable side at the strict refusal that enforces it: on the memory-full pilot THP fallback 1.39 → 2.11 % and stalls
+   217 k → 306 k, outside v2's run-to-run band; on the 8 GiB production mix 11 % more refusals and kswapd's volume up inside the band;
+   at 64 GiB 5.2× the refusals and a phase-5 THP probe at 82 % success before compaction. Farach-Colton's inverted density invariant
+   (`03`) says to pack non-movable content densely into few regions; r = 77 packs it 2.4× more densely *within* the region (the pilot's
+   boot region 459 against 431 labels) without changing the number of regions, and the density beyond what the count needs is paid
+   by the movable side for nothing.
+3. **What a larger r does improve is the theorem's number, not the kernel's.** The proved bound is boot + ⌈peak/r⌉: for the pilot's
+   peak of ≈ 600 blocks, 19 regions at r = 32 and 8 at r = 77, against a measured boot + 1 in both. The slack is in the bound's worst
+   case (the non-movable side spreading one claim per r blocks across regions, which the fill-tainted-first pick never does); tightening
+   it by raising r buys a smaller worst case at a real price, where a tighter refinement of the pick would buy it for free. This is
+   also where `22` §6's r* ≈ 77 came from: at 765 GiB with a non-movable peak of 13 % of RAM the *proved* bound at r = 32 exceeds the
+   node's region count (vacuous) and r = 77 keeps ⅛ of the node under it — a statement about the theorem's slack at scale, which the
+   kernel's count (boot + 0 or + 1 at every size measured) does not share. Making the theorem non-vacuous at 765 GiB is a proof item
+   (a refinement that credits the fill-tainted-first pick), not a knob on the kernel.
+4. **Where an absolute r is wrong, a fraction is not the fix either.** r = 32 assumes 512 pageblocks per region (4 KiB pages, 2 MiB
+   blocks, 1 GiB regions). On a geometry with few blocks per region (64 KiB pages: 512 MiB pageblocks, 2 per 1 GiB region; or smaller
+   regions at the next level down of `25`) the reserve should be re-derived from the non-movable stream in blocks of that geometry,
+   and `25` §6's level-j reserves are stated as fractions of `K_j` only because the levels nest; at one level the number is what
+   matters. `vm.steer_reserve_pct` stays in patch 16 as a tool for such a geometry, 0 by default, and is not part of the form.
+
+**Recommendation**: the production form's reserve stays r = 32 whole pageblocks per tainted region, stated as an absolute count;
+`22` §6's and `19` §5's "state it as a fraction" is answered in the negative with data at both sizes. The form is not changed by this
+note (v2 as `27` defines it). Open, and filed: the number itself could be lower — nothing here says 32 is the floor, only that 77 is
+not better — and a run of r = 16 on the memory-full pilot would show whether the pilot's bill falls further without paying the term.
+
+## 8. Lineage and what closes
+
+Johannes Weiner's accounting pattern (`defrag_mode`'s discount) is what makes v2's bill small enough that the redirect has little left
+to buy, and his half-free claim path is the one the redirect's relief and its pool loss both run through; Rik van Riel's GigaBlocks
+is where the region, the fill-tainted-first order and the refusal on the non-movable side come from; Farach-Colton's inverted
+density invariant is what §4 measured (the refusal packs denser than the rule) and what §7 argues against over-tightening. This
+study's part is the contract and its reserve rule, and here the finding that the rule's constant is a workload volume in blocks,
+not a fraction of the unit. **Item 1 closes** (§4.4–§4.5: nothing to gain in containment, the redirect's relief and the pool loss are
+one event, no variant is a candidate, the redirect stays off). **Item 2 closes** (§5–§7: the reserve stays an absolute 32; the
+fraction knob stays as a tool). Patches: `kernels/steer-rd/0016-*.patch` (variants, counters, `vm.steer_reserve_pct`), `0018-*.patch`
+(`vm.steer_redirect_whole`), recipes in `kernels/steer-rd/SERIES.md`; tokens `relabel`, `bootrd`, `whole`, `pct<N>` in
+`experiments/quick-suite/README.md`; tables regenerated by `host/f30_tables.sh`. Filed: r = 16 on the pilot (above).
