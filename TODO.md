@@ -81,18 +81,18 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   side inside the arm's spread; soft + evacuation loses the count on the pilot. Default stays off.) Patch 10's intra-region passes assemble
   a tainted region's blocks from its own fragments; moving the tainted region's *movable* pages out into clean regions (04 §3.4) needed
   an inverted scanner pair. The model says it keeps every invariant; liveness is still not stated in Lean (`10` §4, `23` §5).
-- [ ] **Evacuation's migrate scanner walks the whole source region** (`23` §3.5): 1.67 G pfns scanned for 15.3 M pages moved (≈ 90 per
+- [x] **Evacuation's migrate scanner walks the whole source region** (`23` §3.5): 1.67 G pfns scanned for 15.3 M pages moved (≈ 90 per
   page), 6 778 sweeps × 512 blocks. The per-block index (patch 3's `block_free[]`, the labels) knows which blocks are Movable-labelled
-  and not wholly free; walk only those.
-- [ ] **The evacuation gate cannot see movable pages inside non-movable-labelled blocks** (`23` §5): the movable estimate counts used
+  and not wholly free; walk only those. *(done 2026-11-19, `31` §4.2: patch 17's `vm.steer_evac_index` walks only blocks the index says can hold movable content — 48 % of block visits skipped, pfns per page moved 91 → 31 — at **unchanged kcompactd CPU** (254 s both arms, 17 µs per page moved): the cost was migration, not the walk; same containment, 1 % more pages moved.)*
+- [x] **The evacuation gate cannot see movable pages inside non-movable-labelled blocks** (`23` §5): the movable estimate counts used
   pages of Movable/CMA-labelled blocks only, and at the end of every run that is all of the tainted region's movable residue (1.8 k
   pages at the quiet point, 25–30 k after phase 4). Harmless for the bound (the region is tainted anyway); needed only if a tainted
-  region is ever to be made clean. Count them from the per-block free counts and the label, or give up on cleaning regions.
-- [ ] **A liveness statement for `MStep.evacuate`** (`23` §5–§6): in Lean, a `Live` predicate (progress under the gate's preconditions —
+  region is ever to be made clean. Count them from the per-block free counts and the label, or give up on cleaning regions. *(done 2026-11-19, `31` §4.3, §5: the scanner records the LRU folios it meets inside non-movable-labelled blocks (`mixed_pages`, refreshed every deep sweep) and the gate adds them — it now counts 1 161 of the 1 780 residue pages, 2.3 blocks under the 8-block threshold, all file pages; the storm-opened region ends at 101 movable pages, 0 THP and 0 anon left. The movable content can be removed; the label is kept by non-movable content (the relabel gate of `25` §6.2), not by the worker.)*
+- [x] **A liveness statement for `MStep.evacuate`** (`23` §5–§6): in Lean, a `Live` predicate (progress under the gate's preconditions —
   a source with movable content and a clean target with room — in bounded sweeps unless pinned); in the kernel, a per-page resistance
   record (Rik's, research §B.3.4) or the page_owner migration trace of `13` to say *which* pages never move. The counters show 11 % stuck
   sweeps and 107 k resistance marks per 3 h, not the pages behind them; kpageflags' PRIVATE bit reads 0 on this kernel, so the census
-  cannot separate bdev buffer pages from plain page cache.
+  cannot separate bdev buffer pages from plain page cache. *(done 2026-11-19, `31` §2.2, §4.4, §6: `Liveness.lean` — `Live p s i j` with the pinned pages `p` explicit, `evacuate_progress`, `evacuate_drains` in exactly `mov i − p` steps, composed with `ReserveInv` and the tagged trace, `sweeps_bounded`; `lake build` clean, standard axioms. Kernel: patch 17 counts the put-backs by class — file with buffers (`PG_private`, class B) 73–78 %, anon 17–20 %, plain file 5–6 %, THP 0, non-LRU 0 — per attempt and transient: no class stays behind for the run. A distinct-page record was not added (the class question is answered without it).)*
 - [x] **Scaling** (→ `19`, 2026-11-04: 64 GiB / 16 vCPU, 61 Normal regions; reserve 0.4 % of the zone, THP fallback 0.026 %, watermark pass never runs, refusal's direct reclaim attributable, the control's walk misses at scale). Was: Single node, 8 GiB, two zones, 1 GiB regions, 4 K pages, arm64; r = 32 is 6 % of a region here. On a large node the
   same rule reserves a smaller fraction and the THP cost should scale with the share of order-9 demand that finds no clean whole
   block — not measured. `ZONE_DMA`'s regions were under the same watermark but its series was not inspected.
