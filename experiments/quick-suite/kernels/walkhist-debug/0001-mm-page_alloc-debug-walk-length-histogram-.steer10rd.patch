@@ -1,0 +1,161 @@
+From fcb5405b943bc46bfb14588d3a3dfdc0c005cb2f Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:25:12 +0000
+Subject: [PATCH] =?UTF-8?q?mm/page=5Falloc:=20debug=20=E2=80=94=20walk-len?=
+ =?UTF-8?q?gth=20histogram=20per=20steered=20pick=20and=20per-request=20re?=
+ =?UTF-8?q?fusal=20counters=20(findings/28=20items=204=20and=206)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Instrumentation only, on production form v2's tip (patches 1–12 + 15):
+
+* the walk-length histogram of the control's debug patch (walk_hist_found,
+  walk_hist_missed, walk_targets in debugfs `steer`);
+* per-request counters for the strict R5 refusal: mov_refused_strict counts
+  attempts (one per rmqueue() call that met the refusal), these count the
+  movable requests that met it at least once, by order class and outcome —
+  mov_refused_hi_ok / mov_refused_hi_fail (order >= pageblock_order: the
+  THP faults), mov_refused_lo_ok / mov_refused_lo_fail. A task_struct bit
+  set at the refusal and read at the exit of __alloc_frozen_pages().
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ include/linux/sched.h |  2 ++
+ mm/page_alloc.c       | 64 +++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 64 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index d35ae49a991f..e63f0bec7387 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1031,6 +1031,8 @@ struct task_struct {
+ #ifdef CONFIG_MEMCG_V1
+ 	unsigned			in_user_fault:1;
+ #endif
++	/* MM-specs findings/28 debug: this task's current movable request met a strict R5 refusal */
++	unsigned			steer_refused:1;
+ #ifdef CONFIG_LRU_GEN
+ 	/* whether the LRU algorithm may apply to this access */
+ 	unsigned			in_lru_fault:1;
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 217518c0f07c..fb367933c718 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -723,8 +723,27 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED,
+        STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
+        STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
+-       STEER_WM_ACCOUNT_DENIED, NR_STEER_STATS };
++       STEER_WM_ACCOUNT_DENIED,
++       STEER_MOV_REFUSED_HI_OK, STEER_MOV_REFUSED_HI_FAIL, STEER_MOV_REFUSED_LO_OK,
++       STEER_MOV_REFUSED_LO_FAIL, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
++/*
++ * Debug instrumentation (MM-specs findings/28, item 4): the length of the
++ * two-ended free-list walk of every steered pick, as a log2 histogram split
++ * by outcome (found / cap hit), and per bucket of how many buddies of the
++ * target region the exact index said the walked list held at that moment
++ * ("targets"): walks, misses, steps and the area's nr_free summed. Settles
++ * why the production form's walk stays short where the control's hits the
++ * cap (findings/19 §4): more targets per list, or targets at the list ends.
++ */
++#define STEER_WALK_HIST_N 14	/* steps 0, 1, 2-3, 4-7, ..., 2048-4095, >= 4096 */
++#define STEER_WALK_TGT_N 8	/* targets 0, 1, 2-3, 4-7, 8-15, 16-31, 32-63, >= 64 */
++static atomic_long_t steer_walk_hist[2][STEER_WALK_HIST_N];	/* [0] found, [1] missed */
++static atomic_long_t steer_walk_tgt[STEER_WALK_TGT_N][4];	/* walks, misses, steps, nr_free */
++static inline int steer_log2_bucket(unsigned long v, int n)
++{
++	return v ? min(n - 1, (int)fls_long(v)) : 0;
++}
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+ 	"claim_fresh_forced", "claim_deferred", "walk_miss", "walk_steps", "picks",
+@@ -734,7 +753,8 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"compact_refused", "mov_refused_strict", "mov_refused_override",
+ 	"nm_refused_strict", "nm_walk_refused",
+ 	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
+-	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied" };
++	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied",
++	"mov_refused_hi_ok", "mov_refused_hi_fail", "mov_refused_lo_ok", "mov_refused_lo_fail" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -2681,6 +2701,8 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ refuse:
+ 	atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_STRICT]);
+ 	__this_cpu_write(steer_refused, true);
++	if (!in_interrupt())	/* findings/28 item 6: per request, not per attempt */
++		current->steer_refused = 1;
+ 	return ERR_PTR(-ENOMEM);
+ }
+ 
+@@ -3347,6 +3369,18 @@ static struct page *steer_walk(struct zone *zone, struct free_area *area,
+ 			b = b->prev;
+ 		fwd = !fwd;
+ 	}
++	{
++		struct page *res = best ? best : first;
++		unsigned int tgt = *steer_free_slot(zone, r, fallback_mt, order);
++		int tb = steer_log2_bucket(tgt, STEER_WALK_TGT_N);
++
++		atomic_long_inc(&steer_walk_hist[res ? 0 : 1][steer_log2_bucket(steps, STEER_WALK_HIST_N)]);
++		atomic_long_inc(&steer_walk_tgt[tb][0]);
++		if (!res)
++			atomic_long_inc(&steer_walk_tgt[tb][1]);
++		atomic_long_add(steps, &steer_walk_tgt[tb][2]);
++		atomic_long_add(area->nr_free, &steer_walk_tgt[tb][3]);
++	}
+ 	atomic_long_add(steps, &steer_stat[STEER_WALK_STEPS]);
+ 	return best ? best : first;
+ }
+@@ -6593,6 +6627,8 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
+ 	}
+ 
+ 	gfp &= gfp_allowed_mask;
++	if ((gfp & __GFP_MOVABLE) && !in_interrupt())	/* findings/28 item 6 */
++		current->steer_refused = 0;
+ 	/*
+ 	 * Apply scoped allocation constraints. This is mainly about GFP_NOFS
+ 	 * resp. GFP_NOIO which has to be inherited for all allocation requests
+@@ -6640,6 +6676,17 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
+ 		page = NULL;
+ 	}
+ 
++	/*
++	 * findings/28 item 6: a movable request that met the strict R5 refusal at
++	 * least once, by what became of it (order >= pageblock_order = the THP
++	 * faults; mov_refused_strict counts attempts, these count requests).
++	 */
++	if ((gfp & __GFP_MOVABLE) && !in_interrupt() && current->steer_refused) {
++		atomic_long_inc(&steer_stat[order >= pageblock_order ?
++			(page ? STEER_MOV_REFUSED_HI_OK : STEER_MOV_REFUSED_HI_FAIL) :
++			(page ? STEER_MOV_REFUSED_LO_OK : STEER_MOV_REFUSED_LO_FAIL)]);
++		current->steer_refused = 0;
++	}
+ 	trace_mm_page_alloc(page, order, alloc_gfp, ac.migratetype);
+ 	kmsan_alloc_page(page, order, alloc_gfp);
+ 
+@@ -9369,6 +9416,19 @@ static int steer_show(struct seq_file *m, void *v)
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
++	/* findings/28: walk length per pick (log2 buckets: 0, 1, 2-3, ..., >= 4096) by outcome, and per target-count bucket */
++	seq_puts(m, "walk_hist_found:");
++	for (i = 0; i < STEER_WALK_HIST_N; i++)
++		seq_printf(m, " %ld", atomic_long_read(&steer_walk_hist[0][i]));
++	seq_puts(m, "\nwalk_hist_missed:");
++	for (i = 0; i < STEER_WALK_HIST_N; i++)
++		seq_printf(m, " %ld", atomic_long_read(&steer_walk_hist[1][i]));
++	seq_puts(m, "\nwalk_targets:");	/* per bucket of targets (0, 1, 2-3, ..., >= 64): walks/misses/steps/nr_free */
++	for (i = 0; i < STEER_WALK_TGT_N; i++)
++		seq_printf(m, " %ld/%ld/%ld/%ld", atomic_long_read(&steer_walk_tgt[i][0]),
++			   atomic_long_read(&steer_walk_tgt[i][1]), atomic_long_read(&steer_walk_tgt[i][2]),
++			   atomic_long_read(&steer_walk_tgt[i][3]));
++	seq_putc(m, '\n');
+ 	for (i = 0; i < NR_STEER_WM_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_wm_stat_name[i],
+ 			   atomic_long_read(&steer_wm_stat[i]));
+-- 
+2.43.0
+

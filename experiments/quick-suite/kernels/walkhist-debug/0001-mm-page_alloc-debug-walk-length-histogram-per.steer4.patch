@@ -1,0 +1,97 @@
+From 9c05370039b3f77e6362bf5f4c3001ba48a1882c Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Wed, 18 Nov 2026 22:25:12 +0000
+Subject: [PATCH] =?UTF-8?q?mm/page=5Falloc:=20debug=20=E2=80=94=20walk-len?=
+ =?UTF-8?q?gth=20histogram=20per=20steered=20pick=20(findings/28=20item=20?=
+ =?UTF-8?q?4)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Instrumentation only, on the control (patches 1–4): every steered pick's
+two-ended free-list walk records its step count in a log2 histogram split
+by outcome (buddy found / cap hit), and per bucket of how many buddies of
+the target region the exact index said the walked list held ("targets"):
+walks, misses, steps, and the area's nr_free summed. Three new lines in
+debugfs `steer`: walk_hist_found, walk_hist_missed, walk_targets.
+
+Settles findings/19 §4's open question — why the production form's walk
+stays short (87 steps per pick) where the control's hits the 4096 cap
+(383 per pick, 51 misses in the 64 GiB storm): more targets per list
+under the reserve rule, or targets at the list ends.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 9b8fc83a281f..52743375932a 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -586,6 +586,23 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_CLAIM_DEFERRED, STEER_WALK_MISS, STEER_WALK_STEPS, STEER_PICKS,
+        NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
++/*
++ * Debug instrumentation (MM-specs findings/28, item 4): the length of the
++ * two-ended free-list walk of every steered pick, as a log2 histogram split
++ * by outcome (found / cap hit), and per bucket of how many buddies of the
++ * target region the exact index said the walked list held at that moment
++ * ("targets"): walks, misses, steps and the area's nr_free summed. Settles
++ * why the production form's walk stays short where the control's hits the
++ * cap (findings/19 §4): more targets per list, or targets at the list ends.
++ */
++#define STEER_WALK_HIST_N 14	/* steps 0, 1, 2-3, 4-7, ..., 2048-4095, >= 4096 */
++#define STEER_WALK_TGT_N 8	/* targets 0, 1, 2-3, 4-7, 8-15, 16-31, 32-63, >= 64 */
++static atomic_long_t steer_walk_hist[2][STEER_WALK_HIST_N];	/* [0] found, [1] missed */
++static atomic_long_t steer_walk_tgt[STEER_WALK_TGT_N][4];	/* walks, misses, steps, nr_free */
++static inline int steer_log2_bucket(unsigned long v, int n)
++{
++	return v ? min(n - 1, (int)fls_long(v)) : 0;
++}
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+ 	"claim_fresh_forced", "claim_deferred", "walk_miss", "walk_steps", "picks" };
+@@ -2668,6 +2685,18 @@ static struct page *steer_walk(struct zone *zone, struct free_area *area,
+ 			b = b->prev;
+ 		fwd = !fwd;
+ 	}
++	{
++		struct page *res = best ? best : first;
++		unsigned int tgt = *steer_free_slot(zone, r, fallback_mt, order);
++		int tb = steer_log2_bucket(tgt, STEER_WALK_TGT_N);
++
++		atomic_long_inc(&steer_walk_hist[res ? 0 : 1][steer_log2_bucket(steps, STEER_WALK_HIST_N)]);
++		atomic_long_inc(&steer_walk_tgt[tb][0]);
++		if (!res)
++			atomic_long_inc(&steer_walk_tgt[tb][1]);
++		atomic_long_add(steps, &steer_walk_tgt[tb][2]);
++		atomic_long_add(area->nr_free, &steer_walk_tgt[tb][3]);
++	}
+ 	atomic_long_add(steps, &steer_stat[STEER_WALK_STEPS]);
+ 	return best ? best : first;
+ }
+@@ -8496,6 +8525,19 @@ static int steer_show(struct seq_file *m, void *v)
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
++	/* findings/28: walk length per pick (log2 buckets: 0, 1, 2-3, ..., >= 4096) by outcome, and per target-count bucket */
++	seq_puts(m, "walk_hist_found:");
++	for (i = 0; i < STEER_WALK_HIST_N; i++)
++		seq_printf(m, " %ld", atomic_long_read(&steer_walk_hist[0][i]));
++	seq_puts(m, "\nwalk_hist_missed:");
++	for (i = 0; i < STEER_WALK_HIST_N; i++)
++		seq_printf(m, " %ld", atomic_long_read(&steer_walk_hist[1][i]));
++	seq_puts(m, "\nwalk_targets:");	/* per bucket of targets (0, 1, 2-3, ..., >= 64): walks/misses/steps/nr_free */
++	for (i = 0; i < STEER_WALK_TGT_N; i++)
++		seq_printf(m, " %ld/%ld/%ld/%ld", atomic_long_read(&steer_walk_tgt[i][0]),
++			   atomic_long_read(&steer_walk_tgt[i][1]), atomic_long_read(&steer_walk_tgt[i][2]),
++			   atomic_long_read(&steer_walk_tgt[i][3]));
++	seq_putc(m, '\n');
+ 	for_each_populated_zone(zone) {
+ 		unsigned long flags;
+ 
+-- 
+2.43.0
+

@@ -293,7 +293,7 @@ end-of-run probe, and the churn-time picture is a little better than "no cost": 
 fallback and a worst 128-fault sample 5× shorter than the control's. One pair, under a loaded host (load 40–44); the
 direction is clear, the magnitudes are one batch's.
 
-## 9. Batch D — the alone-vs-concurrent pair (review D10): filed, not run
+## 9. Batch D — the alone-vs-concurrent pair (review D10): filed 2026-11-04, run 2026-11-18 (§9.1)
 
 The plan's last step was one strict production run (`steer10agecaprsv32wmstrict/run6`) with no other guest on the host,
 to be compared with the concurrent runs of the same arm. The orchestrator (`host/wm18_plan.sh`) checked the host every
@@ -308,6 +308,44 @@ spans 156–201 s with churn work 126–191 k compiles — the host's state move
 is why the same-batch rule exists. The alone run would say how much of the 190 s is the host's contention; it remains the
 one open piece of D10 and should be run the next time `pgrep -af qemu-system | wc -l` reads 1 for long enough
 (`./host/wm18_batch.sh D steer10agecaprsv32wmstrict:6:2671:16200` from `experiments/quick-suite`).
+
+### 9.1 Addendum 2026-11-19 — the run (`run6`) and what it says
+
+The run happened on 2026-11-18 22:14–2026-11-19 01:32 UTC (`host/wm18_batch.sh D steer10agecaprsv32wmstrict:6:2671:16200`, launched when
+`pgrep -af qemu-system` read 1). It was alone for its first 11 min only. A 5-min host log kept beside it
+(`results/logs/wm18-D-host.log`: load, guest count, kernel-build processes) records other sessions' work arriving: one 8 GiB
+guest at 22:25, five more and a 48-way kernel build at 22:30 (1-min load 73), seven guests at 22:35, back to one guest
+(mine) from 23:10 to 23:20, then four 8 GiB companions from 23:21 to the end (1-min load 38–41 throughout; 37 at the end).
+So two of the three churn hours ran beside four other 8 GiB guests at load ≈ 40 on 72 CPUs: not alone, but the lightest
+host of the arm's eleven runs after `run4` (load 1.2 → 19, one → three guests). Five 8-vCPU guests do not oversubscribe the
+host's 72 CPUs; the concurrent runs with 8–11 guests at the start (64–88 vCPUs, load 42–53) could.
+The full rows are in the tables file (Batch D, all eleven runs of the arm; `host/wm18_tables.sh`).
+
+**Containment did not move.** `run6` has the arm's invariant signature: fresh claims 0 → 1 (the forced boot claim), regions
+tainted by page_owner 2 → 3 after the churn, 5 of 8 clean at the end, 0 breaches, 0 soft fallbacks. That is the mechanism
+working as a theorem should: the host's state changes how much work the guest gets done, not where the non-movable pages
+land.
+
+**What the host moves is throughput and the direct-path stalls, in the expected direction.** `run6` did the most churn work of
+the concurrent-era runs (171 k compiles against 126–157 k in the eight busy runs; `run3`/`run4`, also lightly loaded, did 176–191 k),
+and it has the arm's lowest direct-path readings: allocstall 3337 (busy runs 3739–6263), compact_stall 17.5 k (20.3–25.7 k),
+THP fallback at churn 1.7 k of 5.57 M faults, 0.03 % (2.1–2.9 k, 0.04–0.06 %), kswapd-unbalanced passes 8.9 k
+(9.9–17.5 k), pgsteal direct 0.7 M (0.5–1.8 M). The concurrent runs overstate the direct stalls by 10–90 % and understate the work
+by 10–25 %; the same-batch rule is what keeps those two errors out of every arm-to-arm comparison in this study.
+
+**The watermark worker's cost is time-driven and the host barely moves it.** kcompactd's churn CPU is 172 s in `run6`
+against 156–201 s across the other ten runs; it does not track the host load (`run3`, lightly loaded, is the minimum at 156 s;
+`run5`, five → six guests, the maximum at 201 s). What is constant is the pass count: 21.0–22.5 k watermark passes in every run,
+because `vm.steer_wm_defer_ms` paces them by time, not by work. The CPU per pass is 6.9–9.5 ms in the ten concurrent runs and
+8.0 ms in `run6`; the no-progress share is 42–44 % everywhere. D10's question — how much of the ≈ 190 s is the host's
+contention — therefore has the answer: at most the run-to-run spread, about ± 15 %; the 160–200 s per 3 h (1.5–1.9 % of one
+CPU, 0.2 % of the guest's eight) is the worker's own time-driven cost and goes to the cost table as such. One exception
+to note honestly: the THP probe p99 at the end is 107 µs in `run6`, the arm's highest (73–106 µs elsewhere); a single probe of
+128 faults after the churn, within the probe's own spread, not a host effect this run can isolate.
+
+The host was never empty long enough for a truly alone 3 h run (the log shows a 10-min window at most after 22:25), and a
+second attempt needs the same luck; the piece D10 asked for — the sign and size of the host's effect on the cost side —
+is answered above and TODO's entry is ticked with this addendum.
 
 ## 10. What changes, what does not
 

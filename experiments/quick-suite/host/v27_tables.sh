@@ -5,12 +5,13 @@
 #   V27A (rd26_batch.sh, two 8 GiB guests): both forms on the 3 h production mix
 #   P26b (big_batch.sh, three 64 GiB guests, launched by a sibling session 2026-11-09 21:55): both forms on the 64 GiB pilot + redirect+accounting run2
 #   A27  (big_batch.sh, two 64 GiB guests): both forms on the 64 GiB aged mix
+# plus the second same-batch pairs of findings/28 item 1 (2026-11-19): V28A (8 GiB, run28 / run2) and A28 (64 GiB, run4 / run2) in the V27A and A27 sections.
 # Readers: host/rd26_table.py (main / --pick / --series), host/scale_table.py (--main / --cost / --probe / --reserve), host/taint_table.py, host/probe1g_table.py.
 cd "$(dirname "$0")/.."
-AGED=${AGED:-"steer10agecaprsv32wmstrict/run27 steer10rdagecaprsv32wmstrictacct/run1"}
+AGED=${AGED:-"steer10agecaprsv32wmstrict/run27 steer10rdagecaprsv32wmstrictacct/run1 steer10agecaprsv32wmstrict/run28 steer10rdagecaprsv32wmstrictacct/run2"}   # run27/run1 = V27A, run28/run2 = V28A (findings/28 item 1)
 PILOT=${PILOT:-"steer10pilotcaprsv32wmstrict/run27 steer10rdpilotcaprsv32wmstrictacct/run2"}
 BIGP=${BIGP:-"steer10pilotcaprsv32wmstrict-64g/run4 steer10rdpilotcaprsv32wmstrictacct-64g/run1 steer10rdpilotcaprsv32wmstrictrediracct-64g/run2"}
-BIGA=${BIGA:-"steer10agecaprsv32wmstrict-64g/run3 steer10rdagecaprsv32wmstrictacct-64g/run1"}
+BIGA=${BIGA:-"steer10agecaprsv32wmstrict-64g/run3 steer10rdagecaprsv32wmstrictacct-64g/run1 steer10agecaprsv32wmstrict-64g/run4 steer10rdagecaprsv32wmstrictacct-64g/run2"}   # run3/run1 = A27, run4/run2 = A28 (findings/28 item 1)
 OUT=${1:-../../findings/27-production-form-v2-tables.md}
 {
   echo "# 27 — Production form v2 (the accounting joins the form): full tables"
