@@ -283,13 +283,68 @@ both at once on the production mix (a `gigastrictagecapacct` run) is the one com
 
 ## 5. His visit budget at > 64 gigablocks: the 128 GiB / 32 vCPU guest (batch G)
 
-<!-- G-PENDING -->
-*(Batch G — `gigaagecap-128g/run1` and `steer10rdagecaprsv32wmstrictacct-128g/run1`, the production mix, `host/big29_batch.sh` —
-needs the whole host (two guests of four small-guest equivalents each) and waits until no other guest runs, 12 h at most. The
-geometry is built: `guest/suite_big29.sh` (the mix scaling of `19` §3 by RAM and vCPUs: 640 file-tree directories, 16 anon
-workers, 32 GiB page-cache file, the 512 MB storm cap and 3 GiB phase-4 memcg unchanged), `host/big29_batch.sh` (`-smp 32 -m 128G`,
-a 384 GiB sparse second disk, equivalents-based counting, the empty-host rule with a wait log). This section is filled in when
-the batch has run or the wait has expired; see the wait log `results/logs/big29-G.log`.)*
+**5.1 The geometry.** `host/big29_batch.sh` boots a 128 GiB / 32 vCPU guest (four small-guest equivalents; two of them are the
+whole host, so the batch launched only when no other guest ran — after a 410-minute wait, 2026-11-19 04:53 → 11:42 UTC, logged in
+`results/logs/big29-G.log`) with a 384 GiB sparse second disk; `guest/suite_big29.sh` is `suite_big26.sh` with the mix scaling of
+`19` §3 (627 file-tree directories of 500 files, 16 anon workers, a 32 GiB page-cache file, the 512 MB storm cap and 3 GiB
+phase-4 memcg unchanged). `ZONE_DMA` = regions 1–3, `ZONE_NORMAL` = regions 4–128: **125 gigablocks**, the first geometry on
+which his per-claim visit budget (`GIGABLOCK_CLAIM_GIGABLOCK_LIMIT` = 64 mixed gigablocks checked per claim) can bind. Arms
+`gigaagecap-128g/run1` (his tree) and `steer10rdagecaprsv32wmstrictacct-128g/run1` (our v2), production mix, one batch
+(11:42 → 15:09 UTC, nothing else on the host).
+
+**5.2 Result** (run deltas boot → `p5-before`; `17` / `19` numbers for comparison):
+
+| | `gigaagecap-128g/run1` (his, 125 Normal gigablocks) | `gigaagecap-64g/run1–2` (his, 61; `19`) | `steer10rdagecaprsv32wmstrictacct-128g/run1` (ours, **steering off in `ZONE_NORMAL`**, §5.4) | `steer10rd…acct-64g/run1` (ours, v2 at 64 GiB; `27`) |
+|---|---|---|---|---|
+| regions tainted of N, label / page_owner: boot → after churn → end | 5 / 6 → 41 / 42 → **41 / 42** of 128 | 3 / 4 → 18 / 19, 13 / 14 of 64 | 2 / 6 → 2 / 57 → 2 / 58 of 128 (label view is the DMA zone only) | 6 / 4 → 6 / 4 → 6 / 4 |
+| clean regions by page_owner at the end: all / `ZONE_NORMAL` | **86 / 84** | 45 / 43, 50 / 48 | 70 / 68 | 60 / 58 |
+| regions opened beyond boot (label view), churn → run ; when | **50 → 50**, all within the first 13 s of the churn (+0.9 … +12.6 s; 50 fresh order-10 claims by `dd`, `bash`, `mkdir`, 1 order-9) | 15–16, in the first 2 s | 0 (DMA) ; Normal: 57 regions hold non-movable pages, 1 340 claims counted fresh (unsteered) | 0 ; `claim_fresh` 2 (forced 2) |
+| his scan: partial sweeps (4-block-walk budget) / full sweeps / step budget ; target tried → served ; mixed-search hits | **303 / 0 / 0** (all 303 by the 2-min sample) ; 324 → 152 ; 180 | 115–122 / 0 / 0 ; 221–238 → 144–150 ; 172–198 | — | — |
+| his claims with nothing free / smaller only ; gigablocks skipped as fully non-movable | 234 / 85 ; 72 | 117–120 / 99–110 ; 24 | — | — |
+| mixed gigablocks (label view), peak during the churn → end | 55 → 41 (of 128) | 18–19 → 13–18 (of 64) | — | — |
+| his evacuation: requests ; gate verdicts open / wmark | **0** ; 0 / 139 | 0 ; 0 / 35–60 | — | — |
+| claims in the storm (trace) | **0** (the storm's non-movable demand came from the typed lists of the 41 opened regions) | — | 0 | 0 |
+| THP fault fallback share in the churn ; allocation stalls (movable), run | 0.000 % ; 598 | 0.000 % ; 135–155 | 0.001 % ; 1 501 | 0.000 % ; 76 |
+| pgsteal direct / kswapd in the churn (M pages) | 0.03 / 0.39 | 0.00 / 0.00–0.19 | 0.12 / 1.28 | 0.02 / 5.90 |
+| kswapd / kcompactd CPU s, run ; kcompactd share of the guest | 0.7 / 34.6 ; 0.010 % | 0.0–0.3 / 23.7–28.5 ; 0.014–0.016 % | 0.6 / 58.0 ; 0.017 % | 2.5 / 17.9 ; 0.010 % |
+| churn work: compiles / cache passes / tree cycles | 184 378 / 2 082 / 298 | 148 615–193 861 / 3 351–4 562 / 464–587 | 182 962 / 2 079 / 294 | 192 233 / 4 404 / 560 |
+| 1 GiB at the end: hugetlb got of 62, before / after compaction ; three-pass probe after compaction | 62 / 62 ; 62 / 62 / 62 | 31 / 31 of 31 | 61 / 62 ; 62 / 62 / 62 | 31 / 31 of 31 |
+
+**5.3 Does the visit budget bind, and does `gigablock_claim_partial_scan` become a full-sweep miss?** No, and no. His misses
+at 128 GiB are the same kind as at 8 and 64 GiB — the 4-content-scan walk budget (`gigablock_claim_partial_scan` 303, against
+115–122 at 64 GiB and 94–106 at 8 GiB), spent in the first seconds of the churn when the target gigablock still fills — and the
+full-sweep counter (`gigablock_claim_full_scan`, the cursor having passed every block of a gigablock) is 0 as at every size. The
+gigablock-visit budget is decremented only for gigablocks the claim may serve from (mixed and not full,
+`gigablock_can_serve_claim()`), so it binds only when a claim checks more than 64 mixed gigablocks in one pass; his tree
+mixed at most 55 of the 125 here (41 at the end), so the budget had 9 to spare at the peak and the mixed-search loop still
+reached every candidate. At this mix his tree mixes a roughly constant 30–45 % of the zone's gigablocks (4–6 of 8, 13–19 of 61,
+41–55 of 125) in the first seconds of load, so > 64 mixed gigablocks needs ≥ ~160 `ZONE_NORMAL` gigablocks — a guest of
+≈ 192–256 GiB, which is 6–8 small-guest equivalents and half the host's RAM on its own. The budget is a property of his design
+that this host cannot make bind with the production mix; what the 128 GiB run shows instead is the term that does scale: the
+first-seconds openings grow with the zone (4 → 15 → 50 regions as N goes 8 → 61 → 125), every one of them an order-10 fallback
+by a page-cache or shell request while the target gigablock has no whole free movable block yet (`gigablock_claim_nothing_free`
+234), and his evacuation never ran (0 requests; the gate's watermark verdict closed it 139 times) because the non-movable free
+pool sat above the high watermark for the whole run. The 41 opened regions then served the storm entirely from their typed
+lists (0 claims in the storm's trace), which is the pool doing what his design intends, at the cost of 41 of 125 regions. By
+page_owner 86 of 128 regions are clean at the end and all 62 gigantic pages the probe asks for are produced, as at 64 GiB.
+
+**5.4 Our v2 did not run as v2 at 128 GiB — the series caps a zone at 64 regions.** `STEER_MAX_REGIONS` is 64
+(`include/linux/mmzone.h`, the size of the per-zone arrays `steer_nm`, `steer_free_pages`, `steer_free_blocks`,
+`steer_wm_region_next`), and `mm/mm_init.c` sets `steer_nregions = 0` for a zone that spans more: on this guest `ZONE_NORMAL`
+has 125, so the debugfs report shows `zone Normal … nregions 0`, no index, no reserve, no watermark and no refusal for the
+Normal zone, while the DMA zone (3 regions) is steered as usual. The arm therefore ran the unsteered kernel in `ZONE_NORMAL`
+(`claim_fresh` 1 340 is every typed-list fallback counted as fresh with no region to steer to; 0 forced, 0 refusals, 0
+watermark passes) and ended with 57 of 128 regions holding non-movable pages, 70 clean — behind his tree's 86. **This row
+measures nothing about the production form**; it measures a limit of our implementation that `19` (61 regions) and `27` did
+not reach, and it is filed as its own item in `TODO.md`: lift the cap (the arrays are a few hundred bytes per region; the exact
+index `steer_free` is already sized per zone) and rerun v2 at 128 GiB. The bound's statement is unaffected (it is per region
+count N, with no N in the proof), but a kernel that enforces it must cover the zone, and this one does not above 64 regions.
+Containment at 128 GiB on our side is therefore not reported here; the 64 GiB column (`27`: 6 / 4 regions, 60 clean, 0 opened)
+is the largest geometry where v2 has run.
+
+**5.5 Cost.** Both guests paid nothing visible on the requester side (THP fallback ≤ 0.001 %, 600–1 500 stalls in 3 h on
+32 vCPUs); his kcompactd spent 35 s and ours 58 s (0.01–0.02 % of the guest), the 58 s being the plain kernel's compaction plus
+the DMA zone's watermark work. Same-batch, the two are comparable with each other only.
 
 ## 6. Reading
 
@@ -324,8 +379,10 @@ the part of the mechanism that makes the strict reserve affordable, and it is th
 (§3), as ours does — but ours opens it because r = 32 whole blocks per tainted region were spent (`claim_fresh_forced` 1 =
 `claim_fresh` 1), his because the target held none to begin with (`gigablock_claim_index_empty` 6–7 at the storm start). The
 bound is the same statement on both: tainted ≤ boot + ⌈peak/r⌉, misses 0, breaches 0; what the reserve buys is the *r* in the
-denominator, and at 8 GiB with one storm the two give the same count. At scale the difference is the number of regions a
-storm opens (`19` §4: 15 regions in 2 s on his tree at 64 GiB); the 128 GiB batch of §5 is where it would show next.
+denominator, and at 8 GiB with one storm the two give the same count. At scale the difference is the number of regions the
+first seconds of load open: 15 of 61 on his tree at 64 GiB (`19` §4), 50 of 125 at 128 GiB (§5), 0 on ours at 64 GiB — and at
+128 GiB ours was not measured, because the series caps a zone at 64 regions (§5.4), which is the one thing this note found
+missing on our side.
 
 **6.4 Lineage.** His: the gigablock accounting, the target and the claim path, seeding and refill, the evacuation worker and
 its gate, the release pass, the strict refusal's placement (our patch 9 ported to his `__rmqueue()` in `17`). Ours: the exact
@@ -342,7 +399,11 @@ for the view's completeness at every order, `movable_refused` with 0 Movable-gfp
   whole-block placement on the production mix (§4); a `gigastrictagecapacct` run (both terms closed, 3 h churn) is the
   combination not run. The pilot says the accounting's cost at headroom will be the production form's or less; it was not measured.
 * **The index arms at scale.** `17` §6's item stands: the index arms have not run on the 64 GiB or 128 GiB guest; §5 runs his
-  unchanged tree and our v2.
+  unchanged tree and (unsteered in `ZONE_NORMAL`, §5.4) our v2.
+* **Our v2 at 128 GiB.** Not measured: `STEER_MAX_REGIONS` = 64 switches steering off for a zone of 125 regions (§5.4). The
+  rerun after the cap is lifted is a `TODO.md` item; until then `27`'s 64 GiB runs are the largest geometry of the production form.
+* **His visit budget.** Still not bound: it needs > 64 *mixed* gigablocks in one zone, which at this mix's 30–45 % mixing rate is
+  a guest of ≈ 192–256 GiB (6–8 small-guest equivalents alone).
 * **Two runs of the strict pilot arms.** `gigastrictpilotcap` has run1 (5 patches) and run2 (7 patches, patch 6 on, no order-9
   request reached the claim path on either), `gigastrictpilotcapacct` one run; the accounting's numbers are a mechanism with
   counters behind it (refusals 83 M → 65 k, 31 k wakes, 1.6 M denials, kswapd 0 → 380 M pages), not a spread, and read as such.

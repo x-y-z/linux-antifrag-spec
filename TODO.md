@@ -236,7 +236,20 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
 - [x] **The watermark's unit** (19 §5) *(decided 2026-11-19, `28` §5: the unit stays r = 32 whole blocks, absolute, no proactive share — the watermark holds nothing of the bound, the unit is already proportional in the quantity that matters (one region's reserve), v2's accounting makes the kernel's own balance test react where a requester lacks a block, and `vm.compaction_proactiveness` is the share-based trigger already paid on every kernel; the floor was reached in the 64 GiB production mix's fourth first-form run, 337 passes at no extra kcompactd cost)*: 32 whole free blocks is never reached on a 61-region zone with 25 % headroom (0 passes, 23 s
   kcompactd vs 189 s on 8 GiB); decide whether kcompactd should also keep a share of the zone whole, with the 64 GiB pilot as the data. *(2026-11-09, `27` §7: with v2's accounting the kernel's balance test carries the reserve's per-order view where the pass's unit is never crossed — on the 64 GiB production mix the pass still runs once, `avail` ≈ 28.8 k of 29.8 k blocks, and the requester's bill is at the control's anyway; what is left of this item is whether kcompactd should keep a share of a large zone whole proactively, a daemon-budget question.)*
-- [ ] **His visit budget at > 64 gigablocks**: a 128 GiB guest (two more equivalents) is the smallest that can bind it.
+- [x] **His visit budget at > 64 gigablocks** *(done 2026-11-19, `29` §5: a 128 GiB / 32 vCPU guest (`ZONE_NORMAL` = 125 gigablocks,
+  `guest/suite_big29.sh`, `host/big29_batch.sh`, the whole host after a 410-min wait) ran `giga` and our v2 on the production mix in one
+  batch. The budget still does not bind: it is decremented only for mixed gigablocks and his tree mixed at most 55 of 125 (41 at the end,
+  86 of 128 clean by page_owner); `gigablock_claim_partial_scan` 303 is the 4-walk budget as at every size, `gigablock_claim_full_scan` 0;
+  50 regions open in the first 13 s of the churn (4 → 15 → 50 as N goes 8 → 61 → 125), 0 claims at the storm (the 41 regions' typed lists
+  serve it), evacuation never ran. Binding it needs ≥ ~160 Normal gigablocks ≈ 192–256 GiB, 6–8 equivalents alone. Our v2 was **not**
+  measured there — see the next item)*. Was: a 128 GiB guest (two more equivalents) is the smallest that can bind it.
+- [ ] **`STEER_MAX_REGIONS` = 64 switches the whole mechanism off above 64 regions per zone** (found 2026-11-19, `29` §5.4): `mm/mm_init.c`
+  sets `steer_nregions = 0` for a zone that spans more than `STEER_MAX_REGIONS` 1 GiB regions, so on the 128 GiB guest (`ZONE_NORMAL` 125
+  regions) v2 ran unsteered in `ZONE_NORMAL` — no index, reserve, watermark or refusal (`nregions 0` in debugfs `steer`, `claim_fresh` 1 340
+  unforced, 57 of 128 regions with non-movable pages, 70 clean against his tree's 86). Size `steer_nm`, `steer_free_pages`,
+  `steer_free_blocks` and `steer_wm_region_next` per zone (as `block_free` and the exact index already are), then rerun
+  `steer10rdagecaprsv32wmstrictacct-128g` next to `gigaagecap-128g` in one batch (the whole host). The bound has no N in it; the kernel
+  that enforces it must cover the zone.
 - [ ] **linux-mm drafts for Zi to review and send** (2026-11-04, `drafts/linux-mm/`): the reply to Rik's claiming RFC, answering
   Johannes's "explode the unmovable blocks" on patch 3 with the breach/miss/cost numbers (`2026-11-reply-rik-claiming-series.md`, with
   a table-row reference list and placeholders `<URL-suite>` / `<URL-lean>`), and the drain-first fix as an unsigned upstream patch

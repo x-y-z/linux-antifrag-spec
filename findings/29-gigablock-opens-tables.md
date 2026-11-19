@@ -154,7 +154,7 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | `steer10agecaprsv32wmstrict/run21` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 132135 / 27582 / 3112 / 238 |
 | `steer10agecaprsv32wmstrict/run23` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 133885 / 26823 / 3257 / 239 |
 | `steer10agecaprsv32wmstrict/run27` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 143139 / 29187 / 3457 / 239 |
-| `steer10agecaprsv32wmstrict/run28` | r = 32, wm 32 strict | (churn not finished) | | | | | | |
+| `steer10agecaprsv32wmstrict/run28` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 130728 / 26779 / 2994 / 238 |
 | `steer10agecaprsv32wmstrict/run3` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 191235 / 42757 / 3751 / 239 |
 | `steer10agecaprsv32wmstrict/run4` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 176164 / 38363 / 3695 / 239 |
 | `steer10agecaprsv32wmstrict/run5` | steer10: r = 32, wm 32 strict | 3 / 2 → 3 / 2 → 4 / 3 | 5 / 3 (1,2,4,5,6) | 0 → 1 (7) | 0 (0) → 1 (1) | 0 / 0 / 0 | — / — | 126504 / 25898 / 3052 / 238 |
@@ -186,7 +186,7 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | `steer10agecaprsv32wmstrict/run21` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 275 ; 1 (1) ; 4 ; 0 ; 222582.5 ; 21530 ; 13765 / 111579 ; 280.7 | — |
 | `steer10agecaprsv32wmstrict/run23` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 287 ; 1 (1) ; 15 ; 0 ; 238307.8 ; 21709 ; 14179 / 115863 ; 271.0 | — |
 | `steer10agecaprsv32wmstrict/run27` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 257 ; 1 (1) ; 14 ; 0 ; 253343.9 ; 21371 ; 13990 / 114178 ; 266.1 | — |
-| `steer10agecaprsv32wmstrict/run28` | steer10 | (churn not finished) | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run28` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 283 ; 1 (1) ; 5 ; 0 ; 225557.3 ; 21629 ; 13636 / 111678 ; 293.8 | — |
 | `steer10agecaprsv32wmstrict/run3` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 266 ; 1 (1) ; 12 ; 0 ; 318284.1 ; 22526 ; 16051 / 117325 ; 289.5 | — |
 | `steer10agecaprsv32wmstrict/run4` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 256 ; 1 (1) ; 14 ; 0 ; 288972.4 ; 22322 ; 15455 / 118231 ; 276.8 | — |
 | `steer10agecaprsv32wmstrict/run5` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — | — | — / — ; — / — ; — | — ; — ; — ; — / — ; — | — → — ; — → — / — → — ; — → — | — / — / — / — / — ; — ; — | 288 ; 1 (1) ; 4 ; 0 ; 216753.5 ; 21103 ; 13570 / 110403 ; 283.2 | — |
@@ -218,7 +218,7 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | `steer10agecaprsv32wmstrict/run21` | steer10: r = 32, wm 32 strict | 2.3 / 4895, 0.05 % | 2.3 / 4895 | 1.48 / 5.87 | 1.49 | 0 / 5344 / 0 | 22.9 / 16.2 / 6.8 | 105 | 0.8 / 195.0 | 0.8 / 195.0 | 52.13 / 52.13 | 3 | 92 |
 | `steer10agecaprsv32wmstrict/run23` | steer10: r = 32, wm 32 strict | 2.2 / 5034, 0.04 % | 2.2 / 5035 | 1.18 / 5.38 | 1.20 | 0 / 4790 / 0 | 22.3 / 16.6 / 5.7 | 96 | 0.8 / 200.9 | 0.8 / 200.9 | 54.00 / 54.00 | 11 | 96 |
 | `steer10agecaprsv32wmstrict/run27` | steer10: r = 32, wm 32 strict | 2.5 / 5104, 0.05 % | 2.5 / 5104 | 0.54 / 4.05 | 0.56 | 0 / 3739 / 0 | 21.0 / 17.5 / 3.5 | 71 | 0.5 / 183.1 | 0.5 / 183.1 | 52.68 / 52.68 | 10 | 79 |
-| `steer10agecaprsv32wmstrict/run28` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer10agecaprsv32wmstrict/run28` | steer10: r = 32, wm 32 strict | 2.0 / 4863, 0.04 % | 2.0 / 4863 | 1.12 / 6.25 | 1.13 | 0 / 4428 / 0 | 21.8 / 16.6 / 5.2 | 124 | 0.9 / 200.9 | 0.9 / 200.9 | 52.09 / 52.09 | 11 | 141 |
 | `steer10agecaprsv32wmstrict/run3` | steer10: r = 32, wm 32 strict | 2.4 / 5854, 0.04 % | 2.4 / 5855 | 0.93 / 4.28 | 0.96 | 0 / 4425 / 0 | 22.1 / 17.3 / 4.8 | 59 | 0.4 / 156.4 | 0.4 / 156.4 | 54.27 / 54.27 | 17 | 74 |
 | `steer10agecaprsv32wmstrict/run4` | steer10: r = 32, wm 32 strict | 2.1 / 5637, 0.04 % | 2.1 / 5638 | 0.85 / 3.64 | 0.87 | 0 / 3963 / 0 | 20.3 / 15.8 / 4.5 | 80 | 0.5 / 169.5 | 0.5 / 169.5 | 54.96 / 54.96 | 9 | 74 |
 | `steer10agecaprsv32wmstrict/run5` | steer10: r = 32, wm 32 strict | 2.5 / 4816, 0.05 % | 2.5 / 4816 | 1.81 / 6.83 | 1.82 | 0 / 6263 / 0 | 25.7 / 17.6 / 8.1 | 120 | 1.0 / 201.0 | 1.0 / 201.0 | 51.51 / 51.51 | 14 | 97 |
@@ -272,6 +272,8 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | `steer10agecaprsv32wmstrict/run23` | steer10 | p5-after-compact | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
 | `steer10agecaprsv32wmstrict/run27` | steer10 | p5-before | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
 | `steer10agecaprsv32wmstrict/run27` | steer10 | p5-after-compact | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
+| `steer10agecaprsv32wmstrict/run28` | steer10 | p5-before | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
+| `steer10agecaprsv32wmstrict/run28` | steer10 | p5-after-compact | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
 | `steer10agecaprsv32wmstrict/run3` | steer10 | p5-before | 1 / 3 | 1 / 1 / 2 | r4: test_pages_isolated: not a free buddy after isolation + migr; r5: test_pages_isolated: not a free buddy after isolation + migr; r7: compound page not on LRU (not hugetlb); r8: compound page not on LRU (not hugetlb); r1: PageReserved; r3: PageReserved | 5 (1,2,4,5,6) | 2 | — / — / — / — |
 | `steer10agecaprsv32wmstrict/run3` | steer10 | p5-after-compact | 2 / 3 | 2 / 2 / 3 | r4: test_pages_isolated: not a free buddy after isolation + migr; r7: compound page not on LRU (not hugetlb); r8: compound page not on LRU (not hugetlb); r1: PageReserved | 5 (1,2,4,5,6) | 3 | — / — / — / — |
 | `steer10agecaprsv32wmstrict/run4` | steer10 | p5-before | 1 / 3 | — / — / — | — | 5 (1,2,4,5,6) | 1 | — / — / — / — |
@@ -972,7 +974,7 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 152 | 4847 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 18058 ; 11962 / 97463 | 2.1 / 4282 | 0.5 / 156.0 |
 | 167 | 2199 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 19748 ; 13059 / 106512 | 2.3 / 4713 | 0.5 / 169.4 |
 
-#### `steer10agecaprsv32wmstrict/run28` (steer10) — 9 samples
+#### `steer10agecaprsv32wmstrict/run28` (steer10) — 12 samples
 
 | t (min) | MemFree MB | tainted regions label / page_owner (label list) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit scans ; index hits / empties / walk misses ; strict refusals (k) | his evac: requests ; scanned / cleared ; migrated | ours: claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
 |---|---|---|---|---|---|---|---|---|
@@ -985,6 +987,9 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 91 | 3696 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 11102 ; 7298 / 55780 | 1.1 / 2356 | 0.3 / 106.7 |
 | 106 | 4353 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 13022 ; 8385 / 65287 | 1.3 / 2746 | 0.3 / 124.7 |
 | 121 | 4682 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 14871 ; 9652 / 75005 | 1.6 / 3230 | 0.4 / 138.4 |
+| 136 | 3629 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 16568 ; 10743 / 84023 | 1.6 / 3679 | 0.4 / 152.8 |
+| 152 | 4270 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 18435 ; 11907 / 93473 | 1.8 / 4086 | 0.8 / 171.0 |
+| 167 | 2816 | 3 / 2 (1,3,8) | — / — | — / — ; — ; — / — / — ; — / — / — ; — | — ; — / — ; — | 0 (0) ; 0 ; 20166 ; 12844 / 103258 | 1.9 / 4484 | 0.8 / 187.1 |
 
 #### `steer10agecaprsv32wmstrict/run3` (steer10) — 12 samples
 
@@ -2746,6 +2751,32 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 7 | Normal | 0 | — | 0 / 0  | 0 / 0 | 512 | 0 | 0 |
 | 8 | Normal | 230 | — | 58875 / 145 {'Reclaimable': 11, 'Unmovable': 134} | 229 / 103415 | 306 | 1753 | 60927 |
 
+#### `steer10agecaprsv32wmstrict/run28` (steer10) at pA-aged
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 484 | 1 | 0 |
+| 2 | DMA | 0 | — | 0 / 0  | 0 / 0 | 512 | 0 | 0 |
+| 3 | DMA | 48 | — | 512 / 1 {'CMA': 1} | 33 / 16896 | 479 | 0 | 512 |
+| 4 | Normal | 0 | — | 0 / 0  | 24 / 206 | 510 | 406 | 334 |
+| 5 | Normal | 0 | — | 0 / 0  | 19 / 169 | 510 | 494 | 294 |
+| 6 | Normal | 0 | — | 0 / 0  | 24 / 152 | 509 | 800 | 388 |
+| 7 | Normal | 0 | — | 0 / 0  | 32 / 647 | 498 | 5133 | 1527 |
+| 8 | Normal | 326 | — | 60747 / 221 {'Unmovable': 184, 'Reclaimable': 37} | 344 / 103305 | 280 | 14388 | 61625 |
+
+#### `steer10agecaprsv32wmstrict/run28` (steer10) at p5-before
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 484 | 1 | 0 |
+| 2 | DMA | 0 | — | 0 / 0  | 0 / 0 | 512 | 0 | 0 |
+| 3 | DMA | 48 | — | 512 / 1 {'CMA': 1} | 33 / 16896 | 479 | 0 | 512 |
+| 4 | Normal | 0 | — | 0 / 0  | 90 / 2398 | 483 | 11070 | 3350 |
+| 5 | Normal | 0 | — | 0 / 0  | 73 / 1123 | 490 | 8843 | 1989 |
+| 6 | Normal | 0 | — | 0 / 0  | 97 / 1589 | 479 | 13435 | 2989 |
+| 7 | Normal | 150 | — | 9106 / 76 {'Reclaimable': 65, 'Unmovable': 11} | 141 / 9760 | 459 | 16215 | 10567 |
+| 8 | Normal | 467 | — | 114504 / 383 {'Unmovable': 184, 'Reclaimable': 199} | 499 / 131796 | 164 | 45773 | 89646 |
+
 #### `steer10agecaprsv32wmstrict/run3` (steer10) at p0-boot
 
 | region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks | movable pages | other pages |
@@ -3307,6 +3338,14 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 - fresh claims (region label-clean at that moment) by fallback order: o10:1
 - region 7: 51 claims, first at churn +10849.7 s (order 10, stress-ng-dentr-2798248); fresh: +10850s o10 stress-ng-dentr-2798248
 
+#### `steer10agecaprsv32wmstrict/run28`
+
+- non-movable claims, churn: 8:56 (56)
+- non-movable claims, storm: 7:36 8:79 (115)
+- non-movable claims, rest: 7:40 (40)
+- fresh claims (region label-clean at that moment) by fallback order: o10:1
+- region 7: 76 claims, first at churn +10829.6 s (order 10, stress-ng-dentr-3446246); fresh: +10830s o10 stress-ng-dentr-3446246
+
 #### `steer10agecaprsv32wmstrict/run3`
 
 - non-movable claims, churn: 8:54 (54)
@@ -3345,60 +3384,88 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 
 | run | kernel / rule | regions of N: label / page_owner / content at boot → after churn → end | clean by page_owner at end: all / Normal (which Normal) | regions opened beyond boot, label view: churn → run (which) | claim_fresh (forced): churn → end | mov_breach ; soft fallbacks ; strict refusals (k), end | breach proxy (Movable-gfp pages in non-movable blocks): boot / churn / end | his LRU adds into non-movable blocks, run | churn work: compiles / cache passes / tree cycles / anon rounds |
 |---|---|---|---|---|---|---|---|---|---|
+| `gigaagecap-128g/run1` | giga: gigablocks (Rik, default on) | N = 128: 5 / 6 / 10 → 41 / 42 / 110 → 41 / 42 / 56 | 86 / 84 (11,18,20,24,26,32,35,37,38,43,44,45,46,47,48,49,50,53,58,59,60,61,62,64,65,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128) | 50 → 50 (9,10,12,13,14,15,16,17,18,19,21,22,23,24,25,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,44,50,51,52,53,54,55,56,57,60,61,62,63,66,67,68,69,70,71,72) | — | — | 0 / 0 / 0 | 3138447 | 184378 / 2082 / 298 / 230 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | steer10rd: r = 32, wm 32 strict | N = 128: 2 / 6 / 10 → 2 / 57 / 103 → 2 / 58 / 62 | 70 / 68 (11,21,40,58,62,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,118,119,120,121,122,123,124,125,126,127,128) | 0 → 0 (∅) | 1340 (0) → 1344 (0) | 0 ; 0 ; 0.0 | 0 / 0 / 0 | — | 182962 / 2079 / 294 / 229 |
 | `gigaagecap-64g/run1` | giga: gigablocks (Rik, default on) | N = 64: 3 / 4 / 7 → 18 / 19 / 63 → 18 / 19 / 27 | 45 / 43 (8,9,10,18,21,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 15 → 15 (7,11,12,13,14,15,16,17,19,20,22,23,24,25,26) | — | — | 0 / 0 / 2 | 3399950 | 193861 / 4562 / 587 / 234 |
 | `gigaagecap-64g/run2` | giga: gigablocks (Rik, default on) | N = 64: 3 / 4 / 7 → 13 / 14 / 63 → 13 / 14 / 23 | 50 / 48 (7,8,10,11,14,15,18,21,22,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 16 → 16 (9,10,11,12,13,14,16,17,19,20,21,22,23,24,30,43) | — | — | 0 / 0 / 0 | 2926275 | 148615 / 3351 / 464 / 229 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | steer10rd: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 62 → 6 / 4 / 19 | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 0 → 0 (∅) | 2 (2) → 2 (2) | 0 ; 0 ; 8.3 | 0 / 0 / 0 | — | 192233 / 4404 / 560 / 233 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | steer10rd: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 61 → 6 / 4 / 27 | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 0 → 0 (∅) | 2 (2) → 2 (2) | 0 ; 0 ; 8.0 | 0 / 0 / 0 | — | 194943 / 4688 / 553 / 232 |
 | `steer10agecaprsv32wmstrict-64g/run1` | steer10: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 63 → 6 / 4 / 22 | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 0 → 0 (∅) | 2 (2) → 2 (2) | 0 ; 0 ; 536.0 | 0 / 0 / 0 | — | 197050 / 4605 / 588 / 233 |
 | `steer10agecaprsv32wmstrict-64g/run2` | steer10: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 63 → 6 / 4 / 26 | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 0 → 0 (∅) | 2 (2) → 2 (2) | 0 ; 0 ; 371.7 | 0 / 0 / 0 | — | 148108 / 3343 / 465 / 230 |
 | `steer10agecaprsv32wmstrict-64g/run3` | steer10: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 59 → 6 / 4 / 23 | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 0 → 0 (∅) | 2 (2) → 2 (2) | 0 ; 0 ; 476.2 | 0 / 0 / 0 | — | 189916 / 4382 / 561 / 232 |
+| `steer10agecaprsv32wmstrict-64g/run4` | steer10: r = 32, wm 32 strict | N = 64: 6 / 4 / 7 → 6 / 4 / 62 → 17 / 15 / 23 | 49 / 47 (4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,45,46,47,48,49,51,52,54,59,64) | 0 → 11 (6,27,40,44,50,53,55,56,57,58,60) | 2 (2) → 13 (2) | 0 ; 0 ; 384.9 | 0 / 0 / 0 | — | 195915 / 4715 / 547 / 232 |
 
 ### --counters
 
 | run | kernel | his claims: free block / used block (churn → run) | from mixed search ; target tried / served | scan budgets hit: full sweep / 4-walk (partial_scan) / 256-block (scan_limit), churn → run | nothing free / smaller only ; mix avoided / fallback | seeded blocks ; refills ; released ; convert → nm / → mov | evacuation: requests ; scanned / cleared ; migrated (churn → run) | gate: open / wmark / share / epoch / probe | ours, end: claim_tainted ; claim_fresh (forced) ; deferred ; walk_miss ; fresh_reserve_miss ; mov_breach ; strict refusals (k) ; wm passes ; wm blocks tainted / clean ; no-progress ; index_check | free_nonmovable DMA / Normal, end |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| `gigaagecap-128g/run1` | giga | 588 → 588 / 6 → 6 | 177 → 177 ; 310 / 149 | 0 → 0 / 292 → 292 / 0 → 0 | 223 / 85 ; 14 / 2 | 0 ; 0 ; 0 ; 615 / 384 | 0 → 0 ; 0 → 0 / 0 → 0 ; 0 → 0 | 0 / 139 / 0 / 0 / 0 | — ; — (—) ; — ; — ; — ; — ; — ; — ; — / — ; — ; — | 0 / 451523 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | steer10rd | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 0 ; 1344 (0) ; 0 ; 0 ; 0 ; 0 ; 0.0 ; 0 ; 0 / 0 ; 0 ; DMA:ok | — |
 | `gigaagecap-64g/run1` | giga | 284 → 408 / 10 → 11 | 108 → 172 ; 221 / 150 | 0 → 0 / 119 → 119 / 0 → 0 | 120 / 99 ; 3 / 2 | 0 ; 0 ; 0 ; 429 / 197 | 0 → 0 ; 0 → 0 / 0 → 0 ; 0 → 0 | 0 / 60 / 0 / 0 / 0 | — ; — (—) ; — ; — ; — ; — ; — ; — ; — / — ; — ; — | 0 / 230735 |
 | `gigaagecap-64g/run2` | giga | 322 → 446 / 4 → 4 | 136 → 198 ; 229 / 144 | 0 → 0 / 115 → 115 / 0 → 0 | 117 / 110 ; 0 / 2 | 0 ; 0 ; 0 ; 456 / 225 | 0 → 0 ; 0 → 0 / 0 → 0 ; 0 → 0 | 0 / 35 / 0 / 0 / 0 | — ; — (—) ; — ; — ; — ; — ; — ; — ; — / — ; — ; — | 0 / 225094 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | steer10rd | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 672 ; 2 (2) ; 0 ; 0 ; 0 ; 0 ; 8.3 ; 1 ; 0 / 0 ; 1 ; DMA:ok Normal:ok | — |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | steer10rd | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 672 ; 2 (2) ; 0 ; 0 ; 0 ; 0 ; 8.0 ; 10 ; 2 / 52 ; 6 ; DMA:ok Normal:ok | — |
 | `steer10agecaprsv32wmstrict-64g/run1` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 671 ; 2 (2) ; 0 ; 0 ; 0 ; 0 ; 536.0 ; 0 ; 0 / 0 ; 0 ; DMA:ok Normal:ok | — |
 | `steer10agecaprsv32wmstrict-64g/run2` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 672 ; 2 (2) ; 0 ; 0 ; 0 ; 0 ; 371.7 ; 0 ; 0 / 0 ; 0 ; DMA:ok Normal:ok | — |
 | `steer10agecaprsv32wmstrict-64g/run3` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 673 ; 2 (2) ; 0 ; 0 ; 0 ; 0 ; 476.2 ; 0 ; 0 / 0 ; 0 ; DMA:ok Normal:ok | — |
+| `steer10agecaprsv32wmstrict-64g/run4` | steer10 | — → — / — → — | — → — ; — / — | — → — / — → — / — → — | — / — ; — / — | — ; — ; — ; — / — | — → — ; — → — / — → — ; — → — | — / — / — / — / — | 698 ; 13 (2) ; 0 ; 13 ; 0 ; 0 ; 384.9 ; 337 ; 1071 / 5097 ; 198 ; DMA:ok Normal:ok | — |
 
 ### --cost
 
 | run | kernel / rule | vCPUs ; churn s | THP faults in churn: fallback / allocated (k), share of attempts | pgsteal direct / kswapd, churn (M) | pgscan direct, churn (M) | allocstall run: normal / movable / dma | compact_stall / success / fail, churn (k) | kcompactd wakes, churn | kswapd / kcompactd CPU s, churn ; kcompactd share of the guest | kswapd / kcompactd CPU s, run | pgmigrate_success churn / run (M) | oom_kill run | THP probe p99 µs, end |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `gigaagecap-128g/run1` | giga: gigablocks (Rik, default on) | 32 ; 10847 | 0.1 / 44799, 0.000 % | 0.03 / 0.39 | 0.14 | 0 / 598 / 0 | 14.4 / 11.7 / 2.7 | 8 | 0.7 / 34.6 ; 0.010 % of 32 vCPUs (0.32 % of one) | 0.7 / 34.6 | 4.87 / 4.87 | 1 | 61 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | steer10rd: r = 32, wm 32 strict | 32 ; 10822 | 0.6 / 44384, 0.001 % | 0.12 / 1.28 | 0.40 | 0 / 1501 / 0 | 13.9 / 10.7 / 3.1 | 6 | 0.6 / 58.0 ; 0.017 % of 32 vCPUs (0.54 % of one) | 0.6 / 58.0 | 6.43 / 6.43 | 1 | 64 |
 | `gigaagecap-64g/run1` | giga: gigablocks (Rik, default on) | 16 ; 10839 | 0.0 / 22734, 0.000 % | 0.00 / 0.19 | 0.01 | 0 / 135 / 0 | 7.0 / 6.3 / 0.7 | 6 | 0.3 / 23.7 ; 0.014 % of 16 vCPUs (0.22 % of one) | 0.3 / 23.7 | 4.33 / 4.33 | 1 | 61 |
 | `gigaagecap-64g/run2` | giga: gigablocks (Rik, default on) | 16 ; 10828 | 0.0 / 22152, 0.000 % | 0.00 / 0.00 | 0.02 | 0 / 155 / 0 | 5.3 / 4.6 / 0.7 | 0 | 0.0 / 28.5 ; 0.016 % of 16 vCPUs (0.26 % of one) | 0.0 / 28.5 | 4.53 / 4.53 | 10 | 112 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | steer10rd: r = 32, wm 32 strict | 16 ; 10838 | 0.0 / 22620, 0.000 % | 0.02 / 5.90 | 0.02 | 0 / 76 / 0 | 13.2 / 12.7 / 0.5 | 155 | 2.5 / 17.9 ; 0.010 % of 16 vCPUs (0.17 % of one) | 2.5 / 17.9 | 4.24 / 4.24 | 1 | 64 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | steer10rd: r = 32, wm 32 strict | 16 ; 10834 | 0.1 / 22523, 0.000 % | 0.18 / 5.75 | 0.19 | 0 / 443 / 0 | 9.7 / 8.4 / 1.4 | 142 | 2.3 / 14.3 ; 0.008 % of 16 vCPUs (0.13 % of one) | 2.3 / 14.3 | 3.62 / 3.62 | 1 | 61 |
 | `steer10agecaprsv32wmstrict-64g/run1` | steer10: r = 32, wm 32 strict | 16 ; 10828 | 5.9 / 22598, 0.026 % | 2.96 / 0.00 | 3.21 | 0 / 12728 / 0 | 33.0 / 0.8 / 32.2 | 0 | 0.0 / 23.1 ; 0.013 % of 16 vCPUs (0.21 % of one) | 0.0 / 23.1 | 5.23 / 5.23 | 17 | 69 |
 | `steer10agecaprsv32wmstrict-64g/run2` | steer10: r = 32, wm 32 strict | 16 ; 10844 | 1.8 / 22284, 0.008 % | 2.87 / 0.00 | 2.96 | 0 / 7875 / 0 | 16.2 / 0.4 / 15.9 | 0 | 0.0 / 22.9 ; 0.013 % of 16 vCPUs (0.21 % of one) | 0.0 / 22.9 | 4.30 / 4.30 | 1 | 95 |
 | `steer10agecaprsv32wmstrict-64g/run3` | steer10: r = 32, wm 32 strict | 16 ; 10819 | 6.3 / 22600, 0.028 % | 1.68 / 0.00 | 1.93 | 0 / 10003 / 0 | 27.3 / 0.4 / 26.9 | 0 | 0.0 / 18.1 ; 0.010 % of 16 vCPUs (0.17 % of one) | 0.0 / 18.1 | 4.31 / 4.32 | 3 | 62 |
+| `steer10agecaprsv32wmstrict-64g/run4` | steer10: r = 32, wm 32 strict | 16 ; 10822 | 3.8 / 22669, 0.017 % | 3.39 / 0.35 | 3.56 | 0 / 10491 / 0 | 25.7 / 0.8 / 24.8 | 2 | 0.1 / 17.5 ; 0.010 % of 16 vCPUs (0.16 % of one) | 0.1 / 17.5 | 2.78 / 2.78 | 1 | 62 |
 
 ### --probe
 
 | run | kernel | tag | hugetlb 1 GiB got / asked (probe.sh) | three-pass probe got / asked: as is / after drain / after flush + drain | stop classes of the failed candidates, last pass | clean regions by page_owner: all / Normal (which Normal) | content-free regions | his contig_frozen_range skipped / taken / failed / deferred, run |
 |---|---|---|---|---|---|---|---|---|
+| `gigaagecap-128g/run1` | giga | p5-before | 62 / 62 | 62 / 62 / 62 / 62 / 62 / 62 | 1964 x compound page not on LRU (not hugetlb); 248 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,8,9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69] | 86 / 84 (11,18,20,24,26,32,35,37,38,43,44,45,46,47,48,49,50,53,58,59,60,61,62,64,65,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128) | 72 | 10148 / 496 / 744 / 15128 |
+| `gigaagecap-128g/run1` | giga | p5-after-compact | 62 / 62 | 62 / 62 / 62 / 62 / 62 / 62 | 1964 x compound page not on LRU (not hugetlb); 248 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,8,9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69] | 86 / 84 (11,18,20,24,26,32,35,37,38,43,44,45,46,47,48,49,50,53,58,59,60,61,62,64,65,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128) | 79 | 18996 / 744 / 744 / 22692 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | steer10rd | p5-before | 61 / 62 | 61 / 62 / 61 / 62 / 62 / 62 | 3107 x compound page not on LRU (not hugetlb); 248 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,8,9,10,12,13,14,15,16,17,18,19,20,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,59,60,61,63,68,117] | 70 / 68 (11,21,40,58,62,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,118,119,120,121,122,123,124,125,126,127,128) | 66 | — / — / — / — |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | steer10rd | p5-after-compact | 62 / 62 | 62 / 62 / 62 / 62 / 62 / 62 | 3107 x compound page not on LRU (not hugetlb); 248 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,8,9,10,12,13,14,15,16,17,18,19,20,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,59,60,61,63,68,117] | 70 / 68 (11,21,40,58,62,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,118,119,120,121,122,123,124,125,126,127,128) | 66 | — / — / — / — |
 | `gigaagecap-64g/run1` | giga | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 442 x compound page not on LRU (not hugetlb); 62 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,11,12,13,14,15,16,17,19,20,22,23,24,25,26] | 45 / 43 (8,9,10,18,21,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 37 | 2397 / 248 / 330 / 3720 |
 | `gigaagecap-64g/run1` | giga | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 442 x compound page not on LRU (not hugetlb); 62 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,7,11,12,13,14,15,16,17,19,20,22,23,24,25,26] | 45 / 43 (8,9,10,18,21,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 41 | 4413 / 372 / 330 / 5580 |
 | `gigaagecap-64g/run2` | giga | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 260 x compound page not on LRU (not hugetlb); 62 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,9,12,13,16,17,19,20,23,24,43] | 50 / 48 (7,8,10,11,14,15,18,21,22,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 41 | 1684 / 248 / 408 / 3720 |
 | `gigaagecap-64g/run2` | giga | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 260 x compound page not on LRU (not hugetlb); 62 x file/kernel page, refcount>0, not on LRU, no movable_ops [Normal: 4,5,6,9,12,13,16,17,19,20,23,24,43] | 50 / 48 (7,8,10,11,14,15,18,21,22,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64) | 46 | 2972 / 372 / 408 / 5580 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | steer10rd | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 45 | — / — / — / — |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | steer10rd | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 54 | — / — / — / — |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | steer10rd | p5-before | 24 / 31 | 24 / 31 / 24 / 31 / 31 / 31 | 1 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 34] | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 37 | — / — / — / — |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | steer10rd | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 1 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 34] | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 53 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run1` | steer10 | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 42 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run1` | steer10 | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 52 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run2` | steer10 | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 38 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run2` | steer10 | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | none | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 51 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run3` | steer10 | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 8 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 27] | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 41 | — / — / — / — |
 | `steer10agecaprsv32wmstrict-64g/run3` | steer10 | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 8 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 27] | 60 / 58 (4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64) | 50 | — / — / — / — |
+| `steer10agecaprsv32wmstrict-64g/run4` | steer10 | p5-before | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 39 x compound page not on LRU (not hugetlb); 27 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 6,9,27] | 49 / 47 (4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,45,46,47,48,49,51,52,54,59,64) | 41 | — / — / — / — |
+| `steer10agecaprsv32wmstrict-64g/run4` | steer10 | p5-after-compact | 31 / 31 | 31 / 31 / 31 / 31 / 31 / 31 | 39 x compound page not on LRU (not hugetlb); 27 x test_pages_isolated: not a free buddy after isolation + migration [Normal: 6,9,27] | 49 / 47 (4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,45,46,47,48,49,51,52,54,59,64) | 42 | — / — / — / — |
 
 ### --reserve
 
 | run | tag | r | zone | regions in zone | tainted (label) | nominal reserve = tainted x r blocks, share of zone blocks | free whole blocks inside tainted regions, capped at r per region (held) ; uncapped | tainted regions below r (`T`) | wm: avail / low |
 |---|---|---|---|---|---|---|---|---|---|
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | pA-aged | 32 | Normal | 125 | 0 (∅) | 0 blocks, 0.00 % of None | 0 ; 0 | 0 (∅) | — / — |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-128g/run1` | p5-before | 32 | Normal | 125 | 0 (∅) | 0 blocks, 0.00 % of None | 0 ; 0 | 0 (∅) | — / — |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29847 | 33 ; 206 | 3 (62,63,64) | 28813 / 0 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
 | `steer10rdagecaprsv32wmstrictacct-64g/run1` | p5-before | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29669 | 33 ; 70 | 3 (62,63,64) | 28906 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29842 | 33 ; 198 | 3 (62,63,64) | 28454 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 947 | 0 (∅) | 1395 / 0 |
+| `steer10rdagecaprsv32wmstrictacct-64g/run2` | p5-before | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29649 | 33 ; 65 | 3 (62,63,64) | 28834 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run1` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run1` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29843 | 33 ; 201 | 3 (62,63,64) | 28258 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run1` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
@@ -3411,9 +3478,394 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | `steer10agecaprsv32wmstrict-64g/run3` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29845 | 33 ; 205 | 3 (62,63,64) | 28506 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run3` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
 | `steer10agecaprsv32wmstrict-64g/run3` | p5-before | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29718 | 33 ; 62 | 3 (62,63,64) | 28999 / 0 |
+| `steer10agecaprsv32wmstrict-64g/run4` | pA-aged | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
+| `steer10agecaprsv32wmstrict-64g/run4` | pA-aged | 32 | Normal | 61 | 4 (61,62,63,64) | 128 blocks, 0.43 % of 29844 | 33 ; 229 | 3 (62,63,64) | 28653 / 0 |
+| `steer10agecaprsv32wmstrict-64g/run4` | p5-before | 32 | DMA | 3 | 2 (1,3) | 64 blocks, 4.35 % of 1472 | 64 ; 959 | 0 (∅) | 1407 / 0 |
+| `steer10agecaprsv32wmstrict-64g/run4` | p5-before | 32 | Normal | 61 | 15 (6,27,40,44,50,53,55,56,57,58,60,61,62,63,64) | 480 blocks, 1.62 % of 29642 | 385 ; 5446 | 3 (62,63,64) | 28581 / 0 |
 
 ### --regions
 
+
+#### `gigaagecap-128g/run1` (giga) at p0-boot — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 164363 / 512 {'Unmovable': 512} | 512 / 161725 | 190 | 3011 | 161723 |
+| 5 | Normal | 512 | 0 | 157554 / 512 {'Unmovable': 512} | 512 / 154041 | 202 | 4359 | 154037 |
+| 6 | Normal | 512 | 0 | 162841 / 512 {'Unmovable': 512} | 512 / 162431 | 193 | 449 | 162431 |
+| 7 | Normal | 512 | 0 | 149686 / 512 {'Unmovable': 512} | 512 / 151348 | 212 | 143 | 153336 |
+| 8 | Normal | 42 | 0 | 11720 / 41 {'Unmovable': 11, 'Reclaimable': 30} | 100 / 17429 | 312 | 76197 | 26085 |
+| 126 | Normal | 0 | 0 | 0 / 0  | 188 / 96240 | 324 | 16 | 0 |
+| 127 | Normal | 0 | 0 | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | 0 | 0 | 0 / 0  | 512 / 262048 | 0 | 96 | 0 |
+
+#### `gigaagecap-128g/run1` (giga) at pA-aged — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 165824 / 512 {'Unmovable': 512} | 512 / 163834 | 186 | 2182 | 164340 |
+| 5 | Normal | 512 | 0 | 158034 / 512 {'Unmovable': 512} | 512 / 156046 | 201 | 2189 | 156645 |
+| 6 | Normal | 512 | 0 | 166479 / 512 {'Unmovable': 512} | 512 / 165120 | 185 | 1505 | 165459 |
+| 7 | Normal | 512 | 0 | 155865 / 512 {'Unmovable': 512} | 512 / 153877 | 206 | 2161 | 154461 |
+| 8 | Normal | 176 | 0 | 11690 / 176 {'Unmovable': 11, 'Reclaimable': 165} | 177 / 11682 | 489 | 18 | 11699 |
+| 9 | Normal | 3 | 0 | 43 / 3 {'Reclaimable': 3} | 3 / 43 | 511 | 12 | 51 |
+| 10 | Normal | 2 | 0 | 80 / 2 {'Reclaimable': 2} | 2 / 80 | 511 | 9 | 91 |
+| 11 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 4 | 4 |
+| 12 | Normal | 4 | 0 | 118 / 4 {'Reclaimable': 4} | 5 / 119 | 511 | 17 | 133 |
+| 13 | Normal | 2 | 0 | 18 / 2 {'Reclaimable': 2} | 3 / 19 | 511 | 13 | 29 |
+| 14 | Normal | 4 | 0 | 89 / 4 {'Reclaimable': 4} | 5 / 90 | 511 | 45 | 120 |
+| 15 | Normal | 3 | 0 | 105 / 3 {'Reclaimable': 3} | 4 / 108 | 511 | 16 | 145 |
+| 16 | Normal | 2 | 0 | 30 / 2 {'Reclaimable': 2} | 4 / 35 | 511 | 24 | 78 |
+| 17 | Normal | 7 | 0 | 186 / 7 {'Reclaimable': 7} | 10 / 201 | 511 | 8 | 202 |
+| 18 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 15 | 73 |
+| 19 | Normal | 4 | 0 | 55 / 4 {'Reclaimable': 4} | 10 / 68 | 511 | 42 | 105 |
+| 20 | Normal | 0 | 0 | 0 / 0  | 3 / 14 | 511 | 23 | 113 |
+| 21 | Normal | 4 | 0 | 86 / 4 {'Reclaimable': 4} | 8 / 103 | 511 | 26 | 100 |
+| 22 | Normal | 3 | 0 | 85 / 3 {'Reclaimable': 3} | 3 / 85 | 511 | 12 | 93 |
+| 23 | Normal | 3 | 0 | 75 / 3 {'Reclaimable': 3} | 5 / 80 | 511 | 22 | 85 |
+| 25 | Normal | 1 | 0 | 34 / 1 {'Reclaimable': 1} | 2 / 35 | 511 | 43 | 99 |
+| 27 | Normal | 2 | 0 | 45 / 2 {'Reclaimable': 2} | 3 / 47 | 511 | 11 | 90 |
+| 28 | Normal | 3 | 0 | 74 / 3 {'Reclaimable': 3} | 3 / 74 | 511 | 22 | 84 |
+| 29 | Normal | 3 | 0 | 66 / 3 {'Reclaimable': 3} | 4 / 67 | 511 | 13 | 85 |
+| 30 | Normal | 4 | 0 | 72 / 4 {'Reclaimable': 4} | 4 / 72 | 511 | 27 | 97 |
+| 31 | Normal | 1 | 0 | 51 / 1 {'Reclaimable': 1} | 1 / 51 | 511 | 34 | 61 |
+| 33 | Normal | 1 | 0 | 10 / 1 {'Reclaimable': 1} | 3 / 19 | 511 | 5 | 17 |
+| 34 | Normal | 2 | 0 | 29 / 2 {'Reclaimable': 2} | 4 / 31 | 511 | 33 | 116 |
+| 35 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 37 | 71 |
+| 36 | Normal | 4 | 0 | 118 / 4 {'Reclaimable': 4} | 7 / 121 | 511 | 27 | 171 |
+| 38 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 25 | 47 |
+| 39 | Normal | 1 | 0 | 32 / 1 {'Reclaimable': 1} | 5 / 44 | 511 | 28 | 76 |
+| 40 | Normal | 2 | 0 | 24 / 2 {'Reclaimable': 2} | 4 / 40 | 511 | 10 | 38 |
+| 41 | Normal | 1 | 0 | 39 / 1 {'Reclaimable': 1} | 1 / 39 | 511 | 0 | 39 |
+| 42 | Normal | 5 | 0 | 113 / 5 {'Reclaimable': 5} | 6 / 114 | 511 | 38 | 155 |
+| 43 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 18 | 42 |
+| 45 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 21 | 107 |
+| 47 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 27 | 53 |
+| 48 | Normal | 0 | 0 | 0 / 0  | 4 / 4 | 511 | 22 | 54 |
+| 49 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 24 | 148 |
+| 50 | Normal | 0 | 0 | 0 / 0  | 4 / 5 | 511 | 28 | 84 |
+| 51 | Normal | 1 | 0 | 30 / 1 {'Reclaimable': 1} | 4 / 33 | 511 | 32 | 70 |
+| 52 | Normal | 1 | 0 | 23 / 1 {'Reclaimable': 1} | 2 / 24 | 511 | 22 | 61 |
+| 54 | Normal | 5 | 0 | 96 / 5 {'Reclaimable': 5} | 5 / 96 | 511 | 12 | 136 |
+| 55 | Normal | 5 | 0 | 126 / 5 {'Reclaimable': 5} | 10 / 132 | 511 | 54 | 212 |
+| 56 | Normal | 1 | 0 | 6 / 1 {'Reclaimable': 1} | 3 / 24 | 511 | 19 | 55 |
+| 57 | Normal | 2 | 0 | 40 / 2 {'Reclaimable': 2} | 5 / 47 | 511 | 31 | 89 |
+| 58 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 50 | 82 |
+| 59 | Normal | 0 | 0 | 0 / 0  | 2 / 18 | 511 | 45 | 47 |
+| 60 | Normal | 0 | 0 | 0 / 0  | 3 / 19 | 511 | 37 | 79 |
+| 62 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 15 | 45 |
+| 63 | Normal | 3 | 0 | 86 / 3 {'Reclaimable': 3} | 4 / 87 | 511 | 28 | 158 |
+| 64 | Normal | 0 | 0 | 0 / 0  | 4 / 4 | 511 | 31 | 141 |
+| 65 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 24 | 16 |
+| 66 | Normal | 1 | 0 | 12 / 1 {'Reclaimable': 1} | 4 / 16 | 511 | 32 | 96 |
+| 67 | Normal | 2 | 0 | 52 / 2 {'Reclaimable': 2} | 3 / 53 | 511 | 16 | 132 |
+| 68 | Normal | 1 | 0 | 12 / 1 {'Reclaimable': 1} | 9 / 36 | 511 | 103 | 97 |
+| 69 | Normal | 4 | 0 | 64 / 4 {'Reclaimable': 4} | 4 / 64 | 511 | 24 | 72 |
+| 70 | Normal | 0 | 0 | 0 / 0  | 1 / 2 | 511 | 22 | 90 |
+| 71 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 18 | 42 |
+| 73 | Normal | 0 | 0 | 0 / 0  | 2 / 32 | 511 | 28 | 40 |
+| 75 | Normal | 0 | 0 | 0 / 0  | 1 / 16 | 511 | 18 | 10 |
+| 76 | Normal | 0 | 0 | 0 / 0  | 1 / 16 | 511 | 9 | 39 |
+| 77 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 20 | 80 |
+| 78 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 14 | 10 |
+| 79 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 11 | 9 |
+| 80 | Normal | 0 | 0 | 0 / 0  | 4 / 20 | 511 | 47 | 49 |
+| 81 | Normal | 0 | 0 | 0 / 0  | 3 / 3 | 511 | 16 | 12 |
+| 82 | Normal | 0 | 0 | 0 / 0  | 4 / 4 | 511 | 31 | 77 |
+| 83 | Normal | 0 | 0 | 0 / 0  | 3 / 3 | 511 | 41 | 43 |
+| 84 | Normal | 0 | 0 | 0 / 0  | 3 / 6 | 511 | 36 | 68 |
+| 85 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 26 | 50 |
+| 87 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 46 | 119 |
+| 88 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 39 | 109 |
+| 90 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 39 | 89 |
+| 91 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 33 | 15 |
+| 92 | Normal | 0 | 0 | 0 / 0  | 3 / 3 | 511 | 52 | 84 |
+| 93 | Normal | 0 | 0 | 0 / 0  | 3 / 3 | 511 | 43 | 89 |
+| 95 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 59 | 193 |
+| 96 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 20 | 12 |
+| 97 | Normal | 0 | 0 | 0 / 0  | 4 / 5 | 511 | 44 | 24 |
+| 98 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 28 | 80 |
+| 99 | Normal | 0 | 0 | 0 / 0  | 3 / 4 | 511 | 33 | 79 |
+| 100 | Normal | 0 | 0 | 0 / 0  | 4 / 4 | 511 | 30 | 110 |
+| 101 | Normal | 0 | 0 | 0 / 0  | 3 / 6 | 511 | 35 | 117 |
+| 102 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 25 | 107 |
+| 104 | Normal | 0 | 0 | 0 / 0  | 5 / 9 | 511 | 50 | 122 |
+| 105 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 36 | 48 |
+| 106 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 38 | 46 |
+| 107 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 13 | 7 |
+| 110 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 41 | 51 |
+| 111 | Normal | 0 | 0 | 0 / 0  | 5 / 99 | 511 | 23 | 57 |
+| 112 | Normal | 0 | 0 | 0 / 0  | 3 / 4 | 511 | 33 | 15 |
+| 113 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 25 | 47 |
+| 114 | Normal | 0 | 0 | 0 / 0  | 3 / 3 | 511 | 33 | 91 |
+| 115 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 27 | 9 |
+| 116 | Normal | 0 | 0 | 0 / 0  | 6 / 6 | 511 | 31 | 53 |
+| 117 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 35 | 57 |
+| 118 | Normal | 0 | 0 | 0 / 0  | 7 / 7 | 511 | 60 | 80 |
+| 119 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 32 | 36 |
+| 120 | Normal | 0 | 0 | 0 / 0  | 3 / 34 | 511 | 46 | 134 |
+| 121 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 48 | 52 |
+| 123 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 91 | 189 |
+| 124 | Normal | 0 | 0 | 0 / 0  | 3 / 34 | 511 | 47 | 161 |
+| 125 | Normal | 0 | 0 | 0 / 0  | 88 / 359 | 484 | 13014 | 958 |
+| 126 | Normal | 0 | 0 | 0 / 0  | 294 / 97469 | 297 | 10938 | 2558 |
+| 127 | Normal | 0 | 0 | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | 0 | 0 | 0 / 0  | 512 / 262053 | 0 | 36 | 16 |
+
+#### `gigaagecap-128g/run1` (giga) at p5-before — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 0 | 0 | 0 / 0  | 29 / 13872 | 484 | 0 | 0 |
+| 3 | DMA | 0 | 0 | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 | 0 | 2048 |
+| 4 | Normal | 512 | 0 | 174435 / 512 {'Unmovable': 512} | 512 / 164120 | 170 | 10347 | 164450 |
+| 5 | Normal | 512 | 0 | 167048 / 512 {'Unmovable': 512} | 512 / 156256 | 185 | 10815 | 156591 |
+| 6 | Normal | 512 | 0 | 172765 / 512 {'Unmovable': 512} | 512 / 165364 | 174 | 7417 | 165611 |
+| 7 | Normal | 512 | 0 | 165583 / 512 {'Unmovable': 512} | 512 / 154167 | 187 | 11440 | 154490 |
+| 8 | Normal | 176 | 0 | 38024 / 176 {'Unmovable': 11, 'Reclaimable': 165} | 179 / 37984 | 437 | 300 | 38013 |
+| 9 | Normal | 3 | 0 | 581 / 3 {'Reclaimable': 3} | 5 / 589 | 509 | 597 | 664 |
+| 10 | Normal | 2 | 0 | 292 / 2 {'Reclaimable': 2} | 3 / 293 | 510 | 142 | 374 |
+| 12 | Normal | 4 | 0 | 822 / 4 {'Reclaimable': 4} | 5 / 823 | 509 | 194 | 844 |
+| 13 | Normal | 2 | 0 | 253 / 2 {'Reclaimable': 2} | 4 / 266 | 511 | 203 | 298 |
+| 14 | Normal | 4 | 0 | 792 / 4 {'Reclaimable': 4} | 12 / 819 | 508 | 1066 | 982 |
+| 15 | Normal | 3 | 0 | 626 / 3 {'Reclaimable': 3} | 6 / 636 | 510 | 102 | 652 |
+| 16 | Normal | 2 | 0 | 329 / 2 {'Reclaimable': 2} | 2 / 329 | 510 | 190 | 419 |
+| 17 | Normal | 7 | 0 | 1317 / 7 {'Reclaimable': 7} | 8 / 1318 | 509 | 103 | 1358 |
+| 19 | Normal | 4 | 0 | 524 / 4 {'Reclaimable': 4} | 9 / 546 | 510 | 371 | 617 |
+| 21 | Normal | 4 | 0 | 869 / 4 {'Reclaimable': 4} | 8 / 884 | 508 | 636 | 921 |
+| 22 | Normal | 3 | 0 | 577 / 3 {'Reclaimable': 3} | 4 / 586 | 510 | 159 | 618 |
+| 23 | Normal | 3 | 0 | 590 / 3 {'Reclaimable': 3} | 4 / 593 | 509 | 660 | 626 |
+| 25 | Normal | 1 | 0 | 119 / 1 {'Reclaimable': 1} | 4 / 144 | 510 | 394 | 165 |
+| 27 | Normal | 2 | 0 | 323 / 2 {'Reclaimable': 2} | 4 / 325 | 510 | 650 | 345 |
+| 28 | Normal | 3 | 0 | 563 / 3 {'Reclaimable': 3} | 4 / 569 | 510 | 206 | 629 |
+| 29 | Normal | 3 | 0 | 577 / 3 {'Reclaimable': 3} | 3 / 577 | 509 | 657 | 600 |
+| 30 | Normal | 4 | 0 | 797 / 4 {'Reclaimable': 4} | 6 / 805 | 509 | 279 | 1038 |
+| 31 | Normal | 1 | 0 | 158 / 1 {'Reclaimable': 1} | 3 / 161 | 511 | 191 | 183 |
+| 33 | Normal | 1 | 0 | 175 / 1 {'Reclaimable': 1} | 2 / 176 | 511 | 37 | 186 |
+| 34 | Normal | 2 | 0 | 213 / 2 {'Reclaimable': 2} | 3 / 215 | 509 | 1210 | 251 |
+| 36 | Normal | 4 | 0 | 851 / 4 {'Reclaimable': 4} | 8 / 870 | 508 | 730 | 881 |
+| 39 | Normal | 1 | 0 | 225 / 1 {'Reclaimable': 1} | 3 / 227 | 510 | 651 | 262 |
+| 40 | Normal | 2 | 0 | 372 / 2 {'Reclaimable': 2} | 3 / 388 | 511 | 88 | 396 |
+| 41 | Normal | 1 | 0 | 216 / 1 {'Reclaimable': 1} | 1 / 216 | 511 | 0 | 216 |
+| 42 | Normal | 5 | 0 | 858 / 5 {'Reclaimable': 5} | 7 / 861 | 509 | 195 | 1039 |
+| 51 | Normal | 1 | 0 | 227 / 1 {'Reclaimable': 1} | 1 / 227 | 510 | 192 | 331 |
+| 52 | Normal | 1 | 0 | 237 / 1 {'Reclaimable': 1} | 2 / 238 | 511 | 101 | 320 |
+| 54 | Normal | 5 | 0 | 991 / 5 {'Reclaimable': 5} | 6 / 992 | 509 | 114 | 1005 |
+| 55 | Normal | 5 | 0 | 820 / 5 {'Reclaimable': 5} | 10 / 827 | 509 | 301 | 967 |
+| 56 | Normal | 1 | 0 | 135 / 1 {'Reclaimable': 1} | 2 / 136 | 510 | 629 | 154 |
+| 57 | Normal | 2 | 0 | 381 / 2 {'Reclaimable': 2} | 4 / 383 | 510 | 199 | 422 |
+| 63 | Normal | 3 | 0 | 584 / 3 {'Reclaimable': 3} | 9 / 593 | 509 | 346 | 726 |
+| 66 | Normal | 1 | 0 | 241 / 1 {'Reclaimable': 1} | 3 / 243 | 509 | 745 | 376 |
+| 67 | Normal | 2 | 0 | 356 / 2 {'Reclaimable': 2} | 3 / 358 | 510 | 126 | 414 |
+| 68 | Normal | 1 | 0 | 114 / 1 {'Reclaimable': 1} | 6 / 151 | 509 | 989 | 325 |
+| 69 | Normal | 4 | 0 | 651 / 4 {'Reclaimable': 4} | 7 / 657 | 510 | 193 | 698 |
+| 116 | Normal | 0 | 0 | 0 / 0  | 1 / 1 | 511 | 220 | 44 |
+| 117 | Normal | 0 | 0 | 0 / 0  | 3 / 4 | 511 | 201 | 111 |
+| 118 | Normal | 0 | 0 | 0 / 0  | 7 / 11 | 509 | 1031 | 233 |
+| 119 | Normal | 0 | 0 | 0 / 0  | 2 / 65 | 511 | 167 | 41 |
+| 120 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 510 | 364 | 156 |
+| 121 | Normal | 0 | 0 | 0 / 0  | 3 / 4 | 510 | 317 | 315 |
+| 122 | Normal | 0 | 0 | 0 / 0  | 2 / 2 | 511 | 379 | 45 |
+| 123 | Normal | 0 | 0 | 0 / 0  | 4 / 10 | 510 | 598 | 114 |
+| 124 | Normal | 0 | 0 | 0 / 0  | 4 / 8 | 510 | 508 | 132 |
+| 125 | Normal | 0 | 0 | 0 / 0  | 55 / 285 | 467 | 20042 | 2670 |
+| 126 | Normal | 0 | 0 | 0 / 0  | 288 / 96664 | 275 | 20990 | 3927 |
+| 127 | Normal | 0 | 0 | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | 0 | 0 | 0 / 0  | 512 / 262049 | 0 | 72 | 24 |
+
+#### `steer10rdagecaprsv32wmstrictacct-128g/run1` (steer10rd) at p0-boot — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 4 | Normal | — | — | 163885 / 512 {'Unmovable': 512} | 512 / 162148 | 190 | 2550 | 162186 |
+| 5 | Normal | — | — | 157045 / 512 {'Unmovable': 512} | 512 / 154970 | 201 | 3747 | 155037 |
+| 6 | Normal | — | — | 163064 / 512 {'Unmovable': 512} | 512 / 162834 | 193 | 364 | 162836 |
+| 7 | Normal | — | — | 150487 / 512 {'Unmovable': 512} | 512 / 149689 | 213 | 1310 | 151439 |
+| 8 | Normal | — | — | 11716 / 38 {'Unmovable': 11, 'Reclaimable': 27} | 105 / 18437 | 314 | 76194 | 24805 |
+| 126 | Normal | — | — | 0 / 0  | 188 / 96240 | 324 | 16 | 0 |
+| 127 | Normal | — | — | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | — | — | 0 / 0  | 512 / 262016 | 0 | 128 | 0 |
+
+#### `steer10rdagecaprsv32wmstrictacct-128g/run1` (steer10rd) at pA-aged — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 4 | Normal | — | — | 166105 / 512 {'Unmovable': 512} | 512 / 163734 | 186 | 2518 | 164304 |
+| 5 | Normal | — | — | 158941 / 512 {'Unmovable': 512} | 512 / 155976 | 199 | 3123 | 156725 |
+| 6 | Normal | — | — | 167387 / 512 {'Unmovable': 512} | 512 / 165400 | 184 | 2092 | 165824 |
+| 7 | Normal | — | — | 156483 / 512 {'Unmovable': 512} | 512 / 153616 | 204 | 3015 | 154299 |
+| 8 | Normal | — | — | 8760 / 44 {'Unmovable': 11, 'Reclaimable': 33} | 49 / 8756 | 494 | 66 | 8789 |
+| 9 | Normal | — | — | 9 / 1 {'Reclaimable': 1} | 4 / 13 | 511 | 40 | 33 |
+| 10 | Normal | — | — | 28 / 2 {'Reclaimable': 2} | 2 / 28 | 511 | 10 | 50 |
+| 11 | Normal | — | — | 0 / 0  | 3 / 5 | 511 | 34 | 26 |
+| 12 | Normal | — | — | 173 / 7 {'Reclaimable': 7} | 8 / 174 | 511 | 13 | 194 |
+| 13 | Normal | — | — | 37 / 3 {'Reclaimable': 3} | 4 / 39 | 511 | 40 | 85 |
+| 14 | Normal | — | — | 56 / 4 {'Reclaimable': 4} | 4 / 56 | 511 | 32 | 60 |
+| 15 | Normal | — | — | 71 / 3 {'Reclaimable': 3} | 4 / 75 | 511 | 14 | 77 |
+| 16 | Normal | — | — | 68 / 4 {'Reclaimable': 4} | 5 / 70 | 511 | 18 | 78 |
+| 17 | Normal | — | — | 21 / 1 {'Reclaimable': 1} | 4 / 27 | 511 | 47 | 98 |
+| 18 | Normal | — | — | 172 / 8 {'Reclaimable': 8} | 11 / 177 | 511 | 48 | 184 |
+| 19 | Normal | — | — | 95 / 4 {'Reclaimable': 4} | 6 / 99 | 511 | 21 | 136 |
+| 20 | Normal | — | — | 53 / 3 {'Reclaimable': 3} | 3 / 53 | 511 | 63 | 60 |
+| 21 | Normal | — | — | 0 / 0  | 1 / 2 | 511 | 21 | 25 |
+| 22 | Normal | — | — | 121 / 6 {'Reclaimable': 6} | 8 / 126 | 511 | 14 | 141 |
+| 23 | Normal | — | — | 30 / 2 {'Reclaimable': 2} | 5 / 40 | 511 | 51 | 43 |
+| 24 | Normal | — | — | 30 / 2 {'Reclaimable': 2} | 3 / 32 | 511 | 39 | 41 |
+| 25 | Normal | — | — | 181 / 9 {'Reclaimable': 9} | 10 / 183 | 511 | 12 | 185 |
+| 26 | Normal | — | — | 128 / 6 {'Reclaimable': 6} | 7 / 129 | 511 | 12 | 132 |
+| 27 | Normal | — | — | 128 / 5 {'Reclaimable': 5} | 5 / 128 | 511 | 26 | 154 |
+| 28 | Normal | — | — | 55 / 4 {'Reclaimable': 4} | 4 / 55 | 511 | 14 | 63 |
+| 29 | Normal | — | — | 13 / 1 {'Reclaimable': 1} | 1 / 13 | 511 | 27 | 40 |
+| 30 | Normal | — | — | 111 / 6 {'Reclaimable': 6} | 7 / 112 | 511 | 39 | 122 |
+| 31 | Normal | — | — | 65 / 3 {'Reclaimable': 3} | 3 / 65 | 511 | 16 | 85 |
+| 32 | Normal | — | — | 50 / 2 {'Reclaimable': 2} | 3 / 52 | 511 | 49 | 53 |
+| 33 | Normal | — | — | 81 / 6 {'Reclaimable': 6} | 6 / 81 | 511 | 21 | 88 |
+| 34 | Normal | — | — | 10 / 1 {'Reclaimable': 1} | 2 / 14 | 511 | 18 | 14 |
+| 35 | Normal | — | — | 210 / 6 {'Reclaimable': 6} | 7 / 211 | 511 | 38 | 220 |
+| 36 | Normal | — | — | 161 / 8 {'Reclaimable': 8} | 8 / 161 | 511 | 28 | 185 |
+| 37 | Normal | — | — | 151 / 8 {'Reclaimable': 8} | 9 / 152 | 511 | 20 | 203 |
+| 38 | Normal | — | — | 196 / 10 {'Reclaimable': 10} | 12 / 200 | 511 | 21 | 235 |
+| 39 | Normal | — | — | 128 / 5 {'Reclaimable': 5} | 7 / 136 | 511 | 52 | 138 |
+| 41 | Normal | — | — | 104 / 7 {'Reclaimable': 7} | 10 / 113 | 511 | 28 | 116 |
+| 42 | Normal | — | — | 146 / 6 {'Reclaimable': 6} | 8 / 151 | 511 | 64 | 180 |
+| 43 | Normal | — | — | 52 / 4 {'Reclaimable': 4} | 6 / 57 | 511 | 43 | 117 |
+| 44 | Normal | — | — | 122 / 5 {'Reclaimable': 5} | 5 / 122 | 511 | 57 | 163 |
+| 45 | Normal | — | — | 131 / 6 {'Reclaimable': 6} | 8 / 139 | 511 | 33 | 170 |
+| 46 | Normal | — | — | 52 / 3 {'Reclaimable': 3} | 4 / 53 | 511 | 24 | 58 |
+| 47 | Normal | — | — | 53 / 4 {'Reclaimable': 4} | 5 / 54 | 511 | 37 | 94 |
+| 48 | Normal | — | — | 165 / 7 {'Reclaimable': 7} | 7 / 165 | 511 | 33 | 174 |
+| 49 | Normal | — | — | 210 / 9 {'Reclaimable': 9} | 10 / 214 | 511 | 81 | 237 |
+| 50 | Normal | — | — | 72 / 4 {'Reclaimable': 4} | 6 / 77 | 511 | 46 | 108 |
+| 51 | Normal | — | — | 259 / 10 {'Reclaimable': 10} | 12 / 265 | 511 | 37 | 272 |
+| 52 | Normal | — | — | 64 / 4 {'Reclaimable': 4} | 5 / 65 | 511 | 47 | 91 |
+| 53 | Normal | — | — | 141 / 7 {'Reclaimable': 7} | 9 / 146 | 511 | 19 | 148 |
+| 54 | Normal | — | — | 99 / 4 {'Reclaimable': 4} | 4 / 99 | 511 | 8 | 103 |
+| 55 | Normal | — | — | 96 / 4 {'Reclaimable': 4} | 9 / 113 | 511 | 47 | 127 |
+| 56 | Normal | — | — | 82 / 3 {'Reclaimable': 3} | 6 / 91 | 511 | 60 | 96 |
+| 57 | Normal | — | — | 191 / 8 {'Reclaimable': 8} | 11 / 215 | 511 | 46 | 203 |
+| 59 | Normal | — | — | 22 / 1 {'Reclaimable': 1} | 1 / 22 | 511 | 39 | 33 |
+| 60 | Normal | — | — | 5 / 1 {'Reclaimable': 1} | 2 / 13 | 511 | 72 | 17 |
+| 61 | Normal | — | — | 18 / 1 {'Reclaimable': 1} | 1 / 18 | 511 | 17 | 27 |
+| 62 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 20 | 24 |
+| 63 | Normal | — | — | 17 / 1 {'Reclaimable': 1} | 3 / 29 | 511 | 47 | 90 |
+| 64 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 50 | 28 |
+| 67 | Normal | — | — | 0 / 0  | 2 / 9 | 511 | 27 | 41 |
+| 68 | Normal | — | — | 81 / 2 {'Reclaimable': 2} | 2 / 81 | 511 | 23 | 90 |
+| 69 | Normal | — | — | 0 / 0  | 2 / 9 | 511 | 27 | 23 |
+| 70 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 29 | 29 |
+| 71 | Normal | — | — | 0 / 0  | 2 / 10 | 511 | 39 | 49 |
+| 74 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 14 | 40 |
+| 75 | Normal | — | — | 0 / 0  | 2 / 13 | 511 | 21 | 13 |
+| 77 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 36 | 38 |
+| 79 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 68 | 44 |
+| 80 | Normal | — | — | 0 / 0  | 1 / 4 | 511 | 34 | 30 |
+| 81 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 26 | 12 |
+| 82 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 34 | 54 |
+| 83 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 12 | 18 |
+| 84 | Normal | — | — | 0 / 0  | 2 / 9 | 511 | 46 | 18 |
+| 85 | Normal | — | — | 0 / 0  | 3 / 10 | 511 | 20 | 22 |
+| 86 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 55 | 41 |
+| 89 | Normal | — | — | 0 / 0  | 1 / 9 | 511 | 42 | 50 |
+| 90 | Normal | — | — | 0 / 0  | 4 / 18 | 511 | 35 | 15 |
+| 91 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 18 | 10 |
+| 93 | Normal | — | — | 0 / 0  | 2 / 16 | 511 | 29 | 51 |
+| 95 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 38 | 28 |
+| 96 | Normal | — | — | 0 / 0  | 1 / 8 | 511 | 28 | 24 |
+| 97 | Normal | — | — | 0 / 0  | 3 / 10 | 511 | 48 | 16 |
+| 98 | Normal | — | — | 0 / 0  | 3 / 10 | 511 | 42 | 100 |
+| 99 | Normal | — | — | 0 / 0  | 3 / 27 | 511 | 90 | 48 |
+| 100 | Normal | — | — | 0 / 0  | 1 / 16 | 511 | 15 | 27 |
+| 101 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 39 | 13 |
+| 104 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 35 | 15 |
+| 105 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 49 | 63 |
+| 106 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 36 | 28 |
+| 107 | Normal | — | — | 0 / 0  | 1 / 4 | 511 | 53 | 23 |
+| 108 | Normal | — | — | 0 / 0  | 2 / 5 | 511 | 51 | 15 |
+| 109 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 78 | 14 |
+| 114 | Normal | — | — | 0 / 0  | 2 / 6 | 511 | 58 | 78 |
+| 115 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 63 | 35 |
+| 117 | Normal | — | — | 0 / 0  | 1 / 1 | 511 | 74 | 36 |
+| 120 | Normal | — | — | 0 / 0  | 1 / 16 | 511 | 45 | 53 |
+| 124 | Normal | — | — | 0 / 0  | 2 / 5 | 511 | 61 | 47 |
+| 125 | Normal | — | — | 0 / 0  | 6 / 66 | 510 | 252 | 270 |
+| 126 | Normal | — | — | 0 / 0  | 345 / 97379 | 261 | 25723 | 6423 |
+| 127 | Normal | — | — | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | — | — | 0 / 0  | 512 / 262022 | 0 | 108 | 14 |
+
+#### `steer10rdagecaprsv32wmstrictacct-128g/run1` (steer10rd) at p5-before — regions with any content, of 128
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 4 | Normal | — | — | 170620 / 512 {'Unmovable': 512} | 512 / 164153 | 176 | 6567 | 165097 |
+| 5 | Normal | — | — | 164141 / 512 {'Unmovable': 512} | 512 / 156422 | 189 | 7809 | 157499 |
+| 6 | Normal | — | — | 171220 / 512 {'Unmovable': 512} | 512 / 165860 | 176 | 5432 | 166568 |
+| 7 | Normal | — | — | 162393 / 512 {'Unmovable': 512} | 512 / 154459 | 192 | 8018 | 155631 |
+| 8 | Normal | — | — | 14993 / 44 {'Unmovable': 11, 'Reclaimable': 33} | 53 / 14985 | 481 | 709 | 15101 |
+| 9 | Normal | — | — | 188 / 1 {'Reclaimable': 1} | 12 / 241 | 510 | 353 | 267 |
+| 10 | Normal | — | — | 442 / 2 {'Reclaimable': 2} | 5 / 459 | 510 | 97 | 481 |
+| 12 | Normal | — | — | 1534 / 7 {'Reclaimable': 7} | 9 / 1538 | 508 | 113 | 1565 |
+| 13 | Normal | — | — | 642 / 3 {'Reclaimable': 3} | 12 / 695 | 509 | 245 | 781 |
+| 14 | Normal | — | — | 957 / 4 {'Reclaimable': 4} | 7 / 971 | 509 | 76 | 985 |
+| 15 | Normal | — | — | 723 / 3 {'Reclaimable': 3} | 4 / 731 | 510 | 26 | 729 |
+| 16 | Normal | — | — | 815 / 4 {'Reclaimable': 4} | 7 / 820 | 509 | 577 | 854 |
+| 17 | Normal | — | — | 692 / 3 {'Reclaimable': 3} | 10 / 728 | 510 | 164 | 760 |
+| 18 | Normal | — | — | 1964 / 8 {'Reclaimable': 8} | 16 / 1994 | 507 | 175 | 2037 |
+| 19 | Normal | — | — | 807 / 4 {'Reclaimable': 4} | 6 / 815 | 510 | 96 | 823 |
+| 20 | Normal | — | — | 640 / 3 {'Reclaimable': 3} | 7 / 651 | 510 | 106 | 710 |
+| 22 | Normal | — | — | 1404 / 6 {'Reclaimable': 6} | 9 / 1412 | 508 | 70 | 1470 |
+| 23 | Normal | — | — | 496 / 2 {'Reclaimable': 2} | 7 / 523 | 510 | 193 | 527 |
+| 24 | Normal | — | — | 357 / 2 {'Reclaimable': 2} | 9 / 386 | 510 | 153 | 540 |
+| 25 | Normal | — | — | 2402 / 9 {'Reclaimable': 9} | 12 / 2406 | 506 | 535 | 2491 |
+| 26 | Normal | — | — | 1527 / 6 {'Reclaimable': 6} | 10 / 1537 | 508 | 62 | 1553 |
+| 27 | Normal | — | — | 1128 / 5 {'Reclaimable': 5} | 12 / 1165 | 508 | 671 | 1241 |
+| 28 | Normal | — | — | 1118 / 4 {'Reclaimable': 4} | 7 / 1127 | 509 | 66 | 1140 |
+| 29 | Normal | — | — | 255 / 1 {'Reclaimable': 1} | 10 / 290 | 511 | 145 | 286 |
+| 30 | Normal | — | — | 1543 / 6 {'Reclaimable': 6} | 14 / 1576 | 508 | 161 | 1582 |
+| 31 | Normal | — | — | 733 / 3 {'Reclaimable': 3} | 5 / 748 | 510 | 57 | 788 |
+| 32 | Normal | — | — | 497 / 2 {'Reclaimable': 2} | 5 / 502 | 510 | 111 | 506 |
+| 33 | Normal | — | — | 1478 / 6 {'Reclaimable': 6} | 11 / 1509 | 508 | 125 | 1513 |
+| 34 | Normal | — | — | 262 / 1 {'Reclaimable': 1} | 6 / 306 | 511 | 115 | 299 |
+| 35 | Normal | — | — | 1541 / 6 {'Reclaimable': 6} | 10 / 1556 | 508 | 435 | 1578 |
+| 36 | Normal | — | — | 2018 / 8 {'Reclaimable': 8} | 11 / 2032 | 507 | 144 | 2106 |
+| 37 | Normal | — | — | 2003 / 8 {'Reclaimable': 8} | 13 / 2029 | 506 | 549 | 2062 |
+| 38 | Normal | — | — | 2659 / 10 {'Reclaimable': 10} | 13 / 2665 | 506 | 122 | 2681 |
+| 39 | Normal | — | — | 1192 / 5 {'Reclaimable': 5} | 10 / 1210 | 509 | 166 | 1274 |
+| 41 | Normal | — | — | 1800 / 7 {'Reclaimable': 7} | 11 / 1821 | 508 | 129 | 1823 |
+| 42 | Normal | — | — | 1524 / 6 {'Reclaimable': 6} | 15 / 1557 | 508 | 287 | 1645 |
+| 43 | Normal | — | — | 884 / 4 {'Reclaimable': 4} | 15 / 927 | 509 | 229 | 967 |
+| 44 | Normal | — | — | 1108 / 5 {'Reclaimable': 5} | 14 / 1156 | 508 | 702 | 1182 |
+| 45 | Normal | — | — | 1521 / 6 {'Reclaimable': 6} | 11 / 1530 | 508 | 125 | 1596 |
+| 46 | Normal | — | — | 801 / 3 {'Reclaimable': 3} | 9 / 827 | 508 | 722 | 855 |
+| 47 | Normal | — | — | 997 / 4 {'Reclaimable': 4} | 9 / 1016 | 509 | 125 | 1048 |
+| 48 | Normal | — | — | 1609 / 7 {'Reclaimable': 7} | 13 / 1621 | 508 | 154 | 1663 |
+| 49 | Normal | — | — | 2356 / 9 {'Reclaimable': 9} | 15 / 2387 | 506 | 182 | 2438 |
+| 50 | Normal | — | — | 872 / 4 {'Reclaimable': 4} | 16 / 989 | 509 | 265 | 1035 |
+| 51 | Normal | — | — | 2703 / 10 {'Reclaimable': 10} | 16 / 2734 | 505 | 699 | 2804 |
+| 52 | Normal | — | — | 918 / 4 {'Reclaimable': 4} | 12 / 939 | 509 | 223 | 967 |
+| 53 | Normal | — | — | 1794 / 7 {'Reclaimable': 7} | 11 / 1816 | 508 | 48 | 1898 |
+| 54 | Normal | — | — | 1012 / 4 {'Reclaimable': 4} | 7 / 1034 | 509 | 34 | 1026 |
+| 55 | Normal | — | — | 1345 / 6 {'Reclaimable': 6} | 14 / 1400 | 508 | 249 | 1432 |
+| 56 | Normal | — | — | 808 / 3 {'Reclaimable': 3} | 9 / 852 | 509 | 196 | 948 |
+| 57 | Normal | — | — | 2510 / 10 {'Reclaimable': 10} | 17 / 2541 | 506 | 195 | 2627 |
+| 59 | Normal | — | — | 208 / 1 {'Reclaimable': 1} | 8 / 259 | 511 | 150 | 290 |
+| 60 | Normal | — | — | 234 / 1 {'Reclaimable': 1} | 9 / 279 | 510 | 748 | 262 |
+| 61 | Normal | — | — | 224 / 1 {'Reclaimable': 1} | 7 / 289 | 511 | 109 | 267 |
+| 63 | Normal | — | — | 176 / 1 {'Reclaimable': 1} | 10 / 217 | 511 | 249 | 231 |
+| 68 | Normal | — | — | 544 / 2 {'Reclaimable': 2} | 10 / 589 | 509 | 632 | 592 |
+| 117 | Normal | — | — | 232 / 1 {'Reclaimable': 1} | 10 / 264 | 510 | 338 | 262 |
+| 126 | Normal | — | — | 0 / 0  | 417 / 101810 | 212 | 50668 | 6652 |
+| 127 | Normal | — | — | 0 / 0  | 512 / 262144 | 0 | 0 | 0 |
+| 128 | Normal | — | — | 0 / 0  | 512 / 262021 | 0 | 123 | 5 |
 
 #### `gigaagecap-64g/run1` (giga) at p0-boot — regions with any content, of 64
 
@@ -3738,6 +4190,116 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 63 | Normal | 511 | — | 145978 / 388 {'Unmovable': 388} | 511 / 190219 | 1 T | 18960 | 127844 |
 | 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 42 | 0 |
 
+#### `steer10rdagecaprsv32wmstrictacct-64g/run2` (steer10rd) at p0-boot — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 64 / 8478 | 352 c | 73112 | 15488 |
+| 61 | Normal | 158 | — | 48853 / 154 {'Reclaimable': 20, 'Unmovable': 134} | 154 / 49160 | 358 t | 0 | 49132 |
+| 62 | Normal | 512 | — | 158472 / 512 {'Unmovable': 512} | 512 / 161009 | 0 T | 2371 | 158762 |
+| 63 | Normal | 511 | — | 124477 / 388 {'Unmovable': 388} | 511 / 186411 | 0 T | 3477 | 123057 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 146 | 0 |
+
+#### `steer10rdagecaprsv32wmstrictacct-64g/run2` (steer10rd) at pA-aged — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 2 / 2 | 510 c | 10 | 6 |
+| 5 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 c | 3 | 21 |
+| 6 | Normal | 0 | — | 0 / 0  | 5 / 12 | 505 c | 24 | 56 |
+| 7 | Normal | 0 | — | 0 / 0  | 1 / 1 | 510 c | 7 | 41 |
+| 8 | Normal | 0 | — | 0 / 0  | 2 / 2 | 510 c | 2 | 30 |
+| 9 | Normal | 0 | — | 0 / 0  | 4 / 22 | 508 c | 66 | 54 |
+| 10 | Normal | 0 | — | 0 / 0  | 2 / 3 | 510 c | 13 | 27 |
+| 11 | Normal | 0 | — | 0 / 0  | 5 / 12 | 505 c | 38 | 66 |
+| 12 | Normal | 0 | — | 0 / 0  | 1 / 4 | 510 c | 14 | 2 |
+| 13 | Normal | 0 | — | 0 / 0  | 2 / 5 | 510 c | 25 | 23 |
+| 15 | Normal | 0 | — | 0 / 0  | 2 / 5 | 506 c | 42 | 46 |
+| 16 | Normal | 0 | — | 0 / 0  | 6 / 14 | 504 c | 41 | 55 |
+| 17 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 c | 7 | 17 |
+| 18 | Normal | 0 | — | 0 / 0  | 5 / 7 | 507 c | 29 | 67 |
+| 19 | Normal | 0 | — | 0 / 0  | 1 / 1 | 509 c | 23 | 9 |
+| 21 | Normal | 0 | — | 0 / 0  | 1 / 1 | 510 c | 7 | 41 |
+| 22 | Normal | 0 | — | 0 / 0  | 1 / 1 | 510 c | 11 | 5 |
+| 23 | Normal | 0 | — | 0 / 0  | 2 / 9 | 509 c | 25 | 7 |
+| 24 | Normal | 0 | — | 0 / 0  | 2 / 14 | 508 c | 48 | 72 |
+| 25 | Normal | 0 | — | 0 / 0  | 2 / 2 | 508 c | 22 | 74 |
+| 26 | Normal | 0 | — | 0 / 0  | 1 / 1 | 510 c | 13 | 35 |
+| 27 | Normal | 0 | — | 0 / 0  | 3 / 13 | 507 c | 41 | 71 |
+| 28 | Normal | 0 | — | 0 / 0  | 11 / 40 | 499 c | 79 | 169 |
+| 29 | Normal | 0 | — | 0 / 0  | 7 / 10 | 498 c | 82 | 150 |
+| 30 | Normal | 0 | — | 0 / 0  | 11 / 36 | 496 c | 98 | 110 |
+| 31 | Normal | 0 | — | 0 / 0  | 4 / 13 | 504 c | 51 | 101 |
+| 32 | Normal | 0 | — | 0 / 0  | 7 / 29 | 502 c | 74 | 86 |
+| 33 | Normal | 0 | — | 0 / 0  | 5 / 28 | 505 c | 60 | 92 |
+| 34 | Normal | 0 | — | 0 / 0  | 12 / 29 | 488 c | 131 | 301 |
+| 35 | Normal | 0 | — | 0 / 0  | 6 / 34 | 499 c | 98 | 86 |
+| 36 | Normal | 0 | — | 0 / 0  | 5 / 18 | 506 c | 72 | 56 |
+| 37 | Normal | 0 | — | 0 / 0  | 8 / 17 | 499 c | 94 | 170 |
+| 38 | Normal | 0 | — | 0 / 0  | 12 / 47 | 491 c | 136 | 256 |
+| 39 | Normal | 0 | — | 0 / 0  | 14 / 61 | 488 c | 197 | 315 |
+| 40 | Normal | 0 | — | 0 / 0  | 10 / 13 | 491 c | 113 | 167 |
+| 41 | Normal | 0 | — | 0 / 0  | 9 / 10 | 495 c | 100 | 196 |
+| 42 | Normal | 0 | — | 0 / 0  | 15 / 21 | 490 c | 169 | 245 |
+| 43 | Normal | 0 | — | 0 / 0  | 10 / 31 | 494 c | 149 | 211 |
+| 44 | Normal | 0 | — | 0 / 0  | 11 / 14 | 489 c | 140 | 148 |
+| 45 | Normal | 0 | — | 0 / 0  | 5 / 5 | 499 c | 107 | 117 |
+| 46 | Normal | 0 | — | 0 / 0  | 14 / 28 | 485 c | 162 | 286 |
+| 47 | Normal | 0 | — | 0 / 0  | 16 / 37 | 487 c | 169 | 255 |
+| 48 | Normal | 0 | — | 0 / 0  | 9 / 15 | 487 c | 147 | 309 |
+| 49 | Normal | 0 | — | 0 / 0  | 12 / 36 | 495 c | 115 | 261 |
+| 50 | Normal | 0 | — | 0 / 0  | 9 / 33 | 493 c | 138 | 142 |
+| 51 | Normal | 0 | — | 0 / 0  | 17 / 137 | 485 c | 171 | 405 |
+| 52 | Normal | 0 | — | 0 / 0  | 15 / 43 | 489 c | 194 | 214 |
+| 53 | Normal | 0 | — | 0 / 0  | 20 / 49 | 481 c | 165 | 339 |
+| 54 | Normal | 0 | — | 0 / 0  | 13 / 25 | 490 c | 144 | 216 |
+| 55 | Normal | 0 | — | 0 / 0  | 11 / 23 | 493 c | 169 | 167 |
+| 56 | Normal | 0 | — | 0 / 0  | 18 / 57 | 488 c | 190 | 338 |
+| 57 | Normal | 0 | — | 0 / 0  | 12 / 43 | 485 c | 161 | 367 |
+| 58 | Normal | 0 | — | 0 / 0  | 12 / 15 | 489 c | 127 | 153 |
+| 59 | Normal | 0 | — | 0 / 0  | 16 / 77 | 491 c | 201 | 303 |
+| 60 | Normal | 0 | — | 0 / 0  | 172 / 1019 | 313 c | 15634 | 4726 |
+| 61 | Normal | 448 | — | 49938 / 255 {'Reclaimable': 121, 'Unmovable': 134} | 309 / 49518 | 197 t | 2194 | 50260 |
+| 62 | Normal | 512 | — | 163353 / 512 {'Unmovable': 512} | 512 / 160042 | 0 T | 4337 | 159311 |
+| 63 | Normal | 511 | — | 130049 / 388 {'Unmovable': 388} | 511 / 188892 | 1 T | 4936 | 125477 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 262000 | 0 T | 6 | 12 |
+
+#### `steer10rdagecaprsv32wmstrictacct-64g/run2` (steer10rd) at p5-before — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 464 t | 0 | 2048 |
+| 34 | Normal | 0 | — | 0 / 0  | 5 / 18 | 503 c | 800 | 32 |
+| 37 | Normal | 0 | — | 0 / 0  | 3 / 43 | 508 c | 220 | 292 |
+| 39 | Normal | 0 | — | 0 / 0  | 5 / 17 | 505 c | 413 | 451 |
+| 40 | Normal | 0 | — | 0 / 0  | 11 / 96 | 497 c | 700 | 1076 |
+| 41 | Normal | 0 | — | 0 / 0  | 1 / 9 | 511 c | 10 | 86 |
+| 42 | Normal | 0 | — | 0 / 0  | 13 / 36 | 494 c | 958 | 1314 |
+| 43 | Normal | 0 | — | 0 / 0  | 2 / 8 | 510 c | 60 | 164 |
+| 44 | Normal | 0 | — | 0 / 0  | 8 / 19 | 497 c | 1129 | 919 |
+| 45 | Normal | 0 | — | 0 / 0  | 4 / 7 | 508 c | 182 | 266 |
+| 46 | Normal | 0 | — | 0 / 0  | 4 / 12 | 507 c | 212 | 364 |
+| 49 | Normal | 0 | — | 0 / 0  | 5 / 11 | 504 c | 688 | 336 |
+| 50 | Normal | 0 | — | 0 / 0  | 2 / 6 | 506 c | 344 | 360 |
+| 51 | Normal | 0 | — | 0 / 0  | 15 / 46 | 491 c | 1770 | 1366 |
+| 52 | Normal | 0 | — | 0 / 0  | 4 / 10 | 507 c | 262 | 218 |
+| 53 | Normal | 0 | — | 0 / 0  | 6 / 17 | 500 c | 1450 | 54 |
+| 54 | Normal | 0 | — | 0 / 0  | 5 / 20 | 502 c | 505 | 39 |
+| 55 | Normal | 0 | — | 0 / 0  | 9 / 39 | 501 c | 567 | 73 |
+| 57 | Normal | 0 | — | 0 / 0  | 2 / 11 | 504 c | 382 | 34 |
+| 58 | Normal | 0 | — | 0 / 0  | 11 / 33 | 496 c | 978 | 78 |
+| 59 | Normal | 0 | — | 0 / 0  | 8 / 31 | 500 c | 622 | 50 |
+| 60 | Normal | 0 | — | 0 / 0  | 149 / 1147 | 320 c | 31042 | 2878 |
+| 61 | Normal | 448 | — | 109192 / 388 {'Reclaimable': 254, 'Unmovable': 134} | 442 / 106690 | 64 t | 12390 | 108499 |
+| 62 | Normal | 512 | — | 175238 / 512 {'Unmovable': 512} | 512 / 161088 | 0 T | 15216 | 160396 |
+| 63 | Normal | 511 | — | 144362 / 388 {'Unmovable': 388} | 511 / 190000 | 1 T | 18217 | 126927 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 78 | 68 |
+
 #### `steer10agecaprsv32wmstrict-64g/run1` (steer10) at p0-boot — regions with any content, of 64
 
 | region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
@@ -4060,8 +4622,149 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 63 | Normal | 511 | — | 143397 / 388 {'Unmovable': 388} | 511 / 189451 | 1 T | 17093 | 127089 |
 | 64 | Normal | 512 | — | 0 / 0  | 512 / 262005 | 0 T | 43 | 7 |
 
+#### `steer10agecaprsv32wmstrict-64g/run4` (steer10) at p0-boot — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 53 / 3333 | 361 c | 72824 | 14067 |
+| 61 | Normal | 160 | — | 48115 / 155 {'Reclaimable': 21, 'Unmovable': 134} | 155 / 50431 | 357 t | 26 | 50949 |
+| 62 | Normal | 512 | — | 160148 / 512 {'Unmovable': 512} | 512 / 159956 | 0 T | 3308 | 158620 |
+| 63 | Normal | 511 | — | 123664 / 388 {'Unmovable': 388} | 511 / 185649 | 0 T | 2511 | 122801 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 146 | 0 |
+
+#### `steer10agecaprsv32wmstrict-64g/run4` (steer10) at pA-aged — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 4 | Normal | 0 | — | 0 / 0  | 5 / 18 | 506 c | 20 | 24 |
+| 5 | Normal | 0 | — | 0 / 0  | 4 / 14 | 503 c | 20 | 28 |
+| 6 | Normal | 0 | — | 0 / 0  | 5 / 22 | 502 c | 25 | 79 |
+| 7 | Normal | 0 | — | 0 / 0  | 1 / 4 | 508 c | 9 | 7 |
+| 8 | Normal | 0 | — | 0 / 0  | 2 / 4 | 509 c | 6 | 46 |
+| 9 | Normal | 0 | — | 0 / 0  | 1 / 22 | 505 c | 66 | 74 |
+| 10 | Normal | 0 | — | 0 / 0  | 3 / 20 | 507 c | 52 | 52 |
+| 11 | Normal | 0 | — | 0 / 0  | 2 / 4 | 505 c | 18 | 30 |
+| 12 | Normal | 0 | — | 0 / 0  | 2 / 2 | 508 c | 11 | 45 |
+| 13 | Normal | 0 | — | 0 / 0  | 1 / 1 | 505 c | 24 | 44 |
+| 14 | Normal | 0 | — | 0 / 0  | 1 / 9 | 504 c | 106 | 94 |
+| 15 | Normal | 0 | — | 0 / 0  | 1 / 2 | 506 c | 14 | 50 |
+| 16 | Normal | 0 | — | 0 / 0  | 1 / 1 | 508 c | 11 | 21 |
+| 17 | Normal | 0 | — | 0 / 0  | 1 / 8 | 508 c | 10 | 22 |
+| 18 | Normal | 0 | — | 0 / 0  | 2 / 16 | 508 c | 11 | 53 |
+| 19 | Normal | 0 | — | 0 / 0  | 1 / 8 | 509 c | 10 | 38 |
+| 20 | Normal | 0 | — | 0 / 0  | 2 / 4 | 510 c | 10 | 6 |
+| 21 | Normal | 0 | — | 0 / 0  | 2 / 9 | 509 c | 7 | 21 |
+| 22 | Normal | 0 | — | 0 / 0  | 1 / 2 | 508 c | 27 | 57 |
+| 23 | Normal | 0 | — | 0 / 0  | 2 / 2 | 507 c | 22 | 50 |
+| 25 | Normal | 0 | — | 0 / 0  | 9 / 76 | 498 c | 108 | 172 |
+| 26 | Normal | 0 | — | 0 / 0  | 1 / 11 | 502 c | 67 | 57 |
+| 27 | Normal | 0 | — | 0 / 0  | 6 / 23 | 498 c | 59 | 113 |
+| 28 | Normal | 0 | — | 0 / 0  | 5 / 12 | 505 c | 42 | 38 |
+| 29 | Normal | 0 | — | 0 / 0  | 5 / 71 | 505 c | 52 | 56 |
+| 30 | Normal | 0 | — | 0 / 0  | 3 / 34 | 501 c | 46 | 58 |
+| 31 | Normal | 0 | — | 0 / 0  | 7 / 16 | 499 c | 105 | 119 |
+| 32 | Normal | 0 | — | 0 / 0  | 4 / 28 | 495 c | 75 | 129 |
+| 33 | Normal | 0 | — | 0 / 0  | 6 / 51 | 493 c | 126 | 150 |
+| 34 | Normal | 0 | — | 0 / 0  | 4 / 23 | 501 c | 53 | 87 |
+| 35 | Normal | 0 | — | 0 / 0  | 2 / 2 | 502 c | 51 | 96 |
+| 36 | Normal | 0 | — | 0 / 0  | 6 / 9 | 499 c | 62 | 154 |
+| 37 | Normal | 0 | — | 0 / 0  | 8 / 42 | 497 c | 82 | 102 |
+| 38 | Normal | 0 | — | 0 / 0  | 4 / 41 | 499 c | 42 | 130 |
+| 39 | Normal | 0 | — | 0 / 0  | 4 / 27 | 503 c | 50 | 66 |
+| 40 | Normal | 0 | — | 0 / 0  | 4 / 40 | 501 c | 125 | 103 |
+| 41 | Normal | 0 | — | 0 / 0  | 6 / 9 | 497 c | 71 | 181 |
+| 42 | Normal | 0 | — | 0 / 0  | 8 / 58 | 497 c | 144 | 80 |
+| 43 | Normal | 0 | — | 0 / 0  | 6 / 40 | 496 c | 113 | 91 |
+| 44 | Normal | 0 | — | 0 / 0  | 3 / 3 | 499 c | 49 | 107 |
+| 45 | Normal | 0 | — | 0 / 0  | 7 / 38 | 497 c | 136 | 96 |
+| 46 | Normal | 0 | — | 0 / 0  | 6 / 36 | 496 c | 89 | 131 |
+| 47 | Normal | 0 | — | 0 / 0  | 1 / 17 | 503 c | 28 | 72 |
+| 48 | Normal | 0 | — | 0 / 0  | 5 / 6 | 497 c | 60 | 120 |
+| 49 | Normal | 0 | — | 0 / 0  | 7 / 21 | 497 c | 52 | 124 |
+| 50 | Normal | 0 | — | 0 / 0  | 1 / 4 | 506 c | 76 | 40 |
+| 51 | Normal | 0 | — | 0 / 0  | 9 / 13 | 495 c | 49 | 187 |
+| 52 | Normal | 0 | — | 0 / 0  | 7 / 38 | 492 c | 106 | 182 |
+| 53 | Normal | 0 | — | 0 / 0  | 5 / 24 | 498 c | 73 | 123 |
+| 54 | Normal | 0 | — | 0 / 0  | 8 / 18 | 498 c | 35 | 149 |
+| 55 | Normal | 0 | — | 0 / 0  | 4 / 35 | 498 c | 104 | 76 |
+| 56 | Normal | 0 | — | 0 / 0  | 11 / 20 | 486 c | 171 | 249 |
+| 57 | Normal | 0 | — | 0 / 0  | 11 / 19 | 489 c | 129 | 255 |
+| 58 | Normal | 0 | — | 0 / 0  | 8 / 59 | 491 c | 270 | 270 |
+| 59 | Normal | 0 | — | 0 / 0  | 12 / 118 | 490 c | 652 | 392 |
+| 60 | Normal | 0 | — | 0 / 0  | 91 / 1761 | 392 c | 15008 | 1912 |
+| 61 | Normal | 308 | — | 49688 / 255 {'Reclaimable': 121, 'Unmovable': 134} | 275 / 49237 | 228 t | 3194 | 49277 |
+| 62 | Normal | 512 | — | 164277 / 512 {'Unmovable': 512} | 512 / 160760 | 0 T | 4465 | 160901 |
+| 63 | Normal | 511 | — | 129880 / 388 {'Unmovable': 388} | 511 / 188527 | 1 T | 4901 | 126135 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 262002 | 0 T | 70 | 8 |
+
+#### `steer10agecaprsv32wmstrict-64g/run4` (steer10) at p5-before — regions with any content, of 64
+
+| region | zone | label: non-movable blocks (his nonmovable_blocks / our nm_blocks) | his nonmovable_seen | page_owner: non-movable pages / blocks (labels) | kpageflags content blocks / pages | free whole blocks (steer: marker) | movable pages | other pages |
+|---|---|---|---|---|---|---|---|---|
+| 1 | DMA | 37 | — | 0 / 0  | 29 / 13872 | 483 t | 0 | 0 |
+| 3 | DMA | 48 | — | 2048 / 4 {'CMA': 4} | 36 / 18432 | 476 t | 0 | 2048 |
+| 6 | Normal | 2 | — | 485 / 2 {'Reclaimable': 2} | 11 / 649 | 498 t | 593 | 684 |
+| 9 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 c | 17 | 7 |
+| 27 | Normal | 2 | — | 474 / 2 {'Reclaimable': 2} | 13 / 503 | 495 t | 748 | 758 |
+| 40 | Normal | 2 | — | 502 / 2 {'Reclaimable': 2} | 12 / 750 | 499 t | 725 | 945 |
+| 42 | Normal | 0 | — | 0 / 0  | 3 / 15 | 509 c | 162 | 22 |
+| 44 | Normal | 2 | — | 487 / 2 {'Reclaimable': 2} | 12 / 552 | 494 t | 2219 | 620 |
+| 45 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 c | 2 | 6 |
+| 47 | Normal | 0 | — | 0 / 0  | 1 / 1 | 511 c | 17 | 7 |
+| 50 | Normal | 2 | — | 283 / 2 {'Reclaimable': 2} | 7 / 358 | 504 t | 700 | 567 |
+| 51 | Normal | 0 | — | 0 / 0  | 3 / 9 | 509 c | 57 | 23 |
+| 53 | Normal | 2 | — | 539 / 2 {'Reclaimable': 2} | 9 / 610 | 496 t | 1154 | 649 |
+| 55 | Normal | 2 | — | 283 / 2 {'Reclaimable': 2} | 14 / 403 | 495 t | 1139 | 456 |
+| 56 | Normal | 2 | — | 512 / 2 {'Reclaimable': 2} | 20 / 656 | 482 t | 2829 | 1091 |
+| 57 | Normal | 2 | — | 470 / 2 {'Reclaimable': 2} | 22 / 693 | 487 t | 1911 | 1047 |
+| 58 | Normal | 2 | — | 491 / 2 {'Reclaimable': 2} | 16 / 562 | 489 t | 2548 | 687 |
+| 59 | Normal | 0 | — | 0 / 0  | 13 / 121 | 490 c | 3240 | 472 |
+| 60 | Normal | 6 | — | 1361 / 6 {'Reclaimable': 6} | 105 / 2588 | 380 t | 26100 | 5333 |
+| 61 | Normal | 356 | — | 107466 / 356 {'Reclaimable': 222, 'Unmovable': 134} | 377 / 103782 | 126 t | 8451 | 104098 |
+| 62 | Normal | 512 | — | 179065 / 512 {'Unmovable': 512} | 512 / 162664 | 0 T | 16569 | 162828 |
+| 63 | Normal | 511 | — | 146476 / 388 {'Unmovable': 388} | 511 / 190915 | 1 T | 18305 | 128611 |
+| 64 | Normal | 512 | — | 0 / 0  | 512 / 261998 | 0 T | 130 | 0 |
+
 ### --series
 
+
+#### `gigaagecap-128g/run1` (giga) — 12 samples, N = 128
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 | 69375 | 55 / 74 (9,10,12,13,14,15,16,17,18,19,21,22,23,24,25,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,44,50,51,52,53,54,55,56,57,60,61,62,63,66,67,68,69,70,71,72) | — | 0 / 376954 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 28 | 0.0 / 0.0 |
+| 17 | 30023 | 45 / 127 (9,10,12,13,14,15,16,17,18,19,21,22,23,24,25,27,28,29,30,31,33,34,36,38,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 475059 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 3801 | 0.2 / 2.7 |
+| 32 | 78296 | 45 / 128 (9,10,12,13,14,15,16,17,18,19,21,22,23,24,25,27,28,29,30,31,33,34,36,38,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 475477 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 7460 | 0.3 / 5.5 |
+| 47 | 74903 | 43 / 127 (9,10,12,13,14,15,16,17,18,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 399889 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 11271 | 0.3 / 8.2 |
+| 62 | 50257 | 43 / 127 (9,10,12,13,14,15,16,17,18,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 424440 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 15041 | 0.3 / 11.2 |
+| 77 | 74108 | 43 / 128 (9,10,12,13,14,15,16,17,18,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 398536 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 18636 | 0.3 / 13.8 |
+| 92 | 71274 | 43 / 127 (9,10,12,13,14,15,16,17,18,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 416701 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 22574 | 0.3 / 16.1 |
+| 108 | 34136 | 43 / 128 (9,10,12,13,14,15,16,17,18,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 413746 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 26219 | 0.5 / 18.5 |
+| 123 | 63335 | 42 / 127 (9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 348954 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.0 / 30004 | 0.6 / 20.0 |
+| 138 | 38724 | 42 / 127 (9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69,70) | — | 0 / 314741 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.1 / 33859 | 0.6 / 22.1 |
+| 153 | 74990 | 41 / 127 (9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69) | — | 0 / 352737 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.1 / 37366 | 0.7 / 25.2 |
+| 168 | 52229 | 41 / 127 (9,10,12,13,14,15,16,17,19,21,22,23,25,27,28,29,30,31,33,34,36,39,40,41,42,51,52,54,55,56,57,63,66,67,68,69) | — | 0 / 420209 | 2678 / 6 ; 180 ; 0 / 303 / 0 | 0 ; 0 / 0 ; 0 | — ; — (—) ; — ; — ; — / — | 0.1 / 41307 | 0.7 / 29.9 |
+
+#### `steer10rdagecaprsv32wmstrictacct-128g/run1` (steer10rd) — 12 samples, N = 128
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 | 70235 | 2 / 73 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.0 / 20 | 0.0 / 0.0 |
+| 17 | 25525 | 2 / 128 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.0 / 3822 | 0.0 / 8.3 |
+| 32 | 58606 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.1 / 7429 | 0.0 / 12.3 |
+| 47 | 59402 | 2 / 128 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.1 / 11323 | 0.0 / 17.1 |
+| 62 | 40738 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.1 / 14977 | 0.0 / 20.2 |
+| 77 | 64407 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.2 / 18689 | 0.0 / 22.4 |
+| 92 | 44452 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.2 / 22625 | 0.0 / 27.6 |
+| 108 | 39898 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.3 / 26267 | 0.0 / 35.7 |
+| 123 | 64386 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.4 / 30012 | 0.0 / 39.5 |
+| 138 | 39604 | 2 / 127 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.4 / 33787 | 0.0 / 43.2 |
+| 153 | 75765 | 2 / 128 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.5 / 37348 | 0.1 / 46.6 |
+| 168 | 62597 | 2 / 128 (∅) | all clean | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 0 ; 1340 (0) ; 0 ; 0 ; 0 / 0 | 0.6 / 41306 | 0.6 / 52.8 |
 
 #### `gigaagecap-64g/run1` (giga) — 12 samples, N = 64
 
@@ -4114,6 +4817,23 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 151 | 33359 | 6 / 63 (∅) | 61:194t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 1 ; 0 / 0 | 0.0 / 18936 | 2.0 / 14.6 |
 | 167 | 42246 | 6 / 60 (∅) | 61:195t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 1 ; 0 / 0 | 0.0 / 20871 | 2.3 / 16.7 |
 
+#### `steer10rdagecaprsv32wmstrictacct-64g/run2` (steer10rd) — 12 samples, N = 64
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 29871 | 6 / 37 (∅) | 61:66t 62:0T 63:0T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 0 ; 0 / 0 | 0.0 / 11 | 0.0 / 0.0 |
+| 16 | 13689 | 6 / 64 (∅) | 61:165t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 1840 | 0.1 / 1.6 |
+| 31 | 29921 | 6 / 63 (∅) | 61:193t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 3733 | 0.3 / 3.0 |
+| 46 | 16812 | 6 / 63 (∅) | 61:196t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 5639 | 0.6 / 3.5 |
+| 61 | 44596 | 6 / 63 (∅) | 61:198t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 7443 | 0.6 / 4.7 |
+| 76 | 49805 | 6 / 63 (∅) | 61:199t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 9370 | 0.9 / 6.1 |
+| 91 | 18558 | 6 / 63 (∅) | 61:197t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 11332 | 1.3 / 7.2 |
+| 106 | 30185 | 6 / 63 (∅) | 61:195t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 13111 | 1.6 / 7.6 |
+| 121 | 40894 | 6 / 63 (∅) | 61:196t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 15028 | 1.7 / 9.4 |
+| 136 | 34608 | 6 / 63 (∅) | 61:196t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.0 / 16875 | 1.8 / 10.8 |
+| 152 | 27717 | 6 / 64 (∅) | 61:195t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.1 / 18734 | 2.0 / 12.1 |
+| 167 | 27526 | 6 / 63 (∅) | 61:193t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 10 ; 2 / 52 | 0.1 / 20625 | 2.1 / 13.1 |
+
 #### `steer10agecaprsv32wmstrict-64g/run1` (steer10) — 12 samples, N = 64
 
 | t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
@@ -4165,6 +4885,23 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | 152 | 50222 | 6 / 63 (∅) | 61:197t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 673 ; 2 (2) ; 0 ; 0 ; 0 / 0 | 5.3 / 18908 | 0.0 / 15.3 |
 | 167 | 16604 | 6 / 63 (∅) | 61:195t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 673 ; 2 (2) ; 0 ; 0 ; 0 / 0 | 5.4 / 20859 | 0.0 / 16.2 |
 
+#### `steer10agecaprsv32wmstrict-64g/run4` (steer10) — 12 samples, N = 64
+
+| t (min) | MemFree MB | tainted regions label / content (label list beyond boot) | Normal tainted regions: free whole blocks (c clean, t ≥ r, T below r) | free_nonmovable DMA / Normal | his claims free / used ; from mixed ; full / partial / limit | his evac: requests ; scanned / cleared ; migrated | ours: claim_tainted ; claim_fresh (forced) ; mov_breach ; wm passes ; blocks tainted / clean | THP fallback / alloc (k) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 30177 | 6 / 38 (∅) | 61:66t 62:0T 63:0T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 0 ; 0 / 0 | 0.0 / 10 | 0.0 / 0.0 |
+| 16 | 27303 | 6 / 63 (∅) | 61:69t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 27 ; 32 / 417 | 1.5 / 1886 | 0.0 / 1.3 |
+| 31 | 29519 | 6 / 61 (∅) | 61:135t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 48 ; 110 / 788 | 1.6 / 3736 | 0.0 / 2.4 |
+| 46 | 31843 | 6 / 63 (∅) | 61:117t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 72 ; 248 / 1137 | 2.1 / 5689 | 0.0 / 4.2 |
+| 61 | 24151 | 6 / 63 (∅) | 61:96t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 104 ; 397 / 1542 | 2.2 / 7605 | 0.0 / 5.7 |
+| 76 | 33578 | 6 / 63 (∅) | 61:135t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 122 ; 556 / 1761 | 2.4 / 9444 | 0.0 / 7.1 |
+| 91 | 31327 | 6 / 63 (∅) | 61:139t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 160 ; 623 / 2236 | 2.6 / 11375 | 0.0 / 8.6 |
+| 106 | 19203 | 6 / 63 (∅) | 61:92t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 193 ; 643 / 2908 | 2.7 / 13256 | 0.0 / 11.0 |
+| 121 | 39907 | 6 / 63 (∅) | 61:137t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 225 ; 747 / 3490 | 2.8 / 15070 | 0.0 / 12.8 |
+| 136 | 33950 | 6 / 63 (∅) | 61:121t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 253 ; 854 / 3920 | 3.3 / 16992 | 0.0 / 14.2 |
+| 151 | 26065 | 6 / 60 (∅) | 61:124t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 287 ; 940 / 4140 | 3.6 / 18964 | 0.1 / 15.9 |
+| 167 | 16810 | 6 / 63 (∅) | 61:61t 62:0T 63:1T 64:0T | — / — | — / — ; — ; — / — / — | — ; — / — ; — | 672 ; 2 (2) ; 0 ; 318 ; 1015 / 4746 | 3.6 / 20919 | 0.1 / 16.6 |
+
 
 ## Corrected capability table (host/probe1g_table.py)
 
@@ -4182,6 +4919,8 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | gigaagecap/run5 | p5-after-compact | 0 / 3 | 3 / 8 | 2 / 5 | 1,7,8 | 0 / 8 | 0 / 3 | 0 / 3 | 0 / 3 | 4:compound page not on LRU (not hugetlb) 5:compound page not on LRU (not hugetlb) 6:compound page not on LRU (not hugetlb) 7:anon page, refcount>0 not on LRU 8:anon page, refcount>0 not on LRU 1:PageReserved 2:compound page not on LRU (not hugetlb) 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:compound page not on LRU (not hugetlb) 6:compound page not on LRU (not hugetlb) 7:anon page, refcount>0 not on LRU 8:anon page, refcount>0 not on LRU 1:PageReserved 2:compound page not on LRU (not hugetlb) 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:compound page not on LRU (not hugetlb) 6:compound page not on LRU (not hugetlb) 7:anon page, refcount>0 not on LRU 8:anon page, refcount>0 not on LRU 1:PageReserved 2:compound page not on LRU (not hugetlb) 3:PageReserved |
 | gigaagecap/run6 | p5-before | 1 / 3 | 3 / 8 | 1 / 5 | 1,2,8 | 1 / 8 | 1 / 3 | 1 / 3 | 1 / 3 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:compound page not on LRU (not hugetlb) 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:compound page not on LRU (not hugetlb) 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:compound page not on LRU (not hugetlb) 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved |
 | gigaagecap/run6 | p5-after-compact | 1 / 3 | 3 / 8 | 1 / 5 | 1,2,8 | 1 / 8 | 1 / 3 | 1 / 3 | 1 / 3 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 1:PageReserved 3:PageReserved |
+| gigaagecap-128g/run1 | p5-before | 62 / 62 | 86 / 128 | 84 / 125 | 1,2,11,18,20,24,26,32,35,37,38,43,44,45,46,47,48,49,50,53,58,59,60,61,62,64,65,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128 | 72 / 128 | 62 / 62 | 62 / 62 | 62 / 62 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 46:test_pages_isolated (ext4 bdev buffer page) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:test_pages_isolated (ext4 bdev buffer page) 63:compound page not on LRU (not hugetlb) 64:test_pages_isolated (ext4 bdev buffer page) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) 82:test_pages_isolated (ext4 bdev buffer page) 85:test_pages_isolated (ext4 bdev buffer page) 86:test_pages_isolated (ext4 bdev buffer page) 90:test_pages_isolated (ext4 bdev buffer page) 105:test_pages_isolated (ext4 bdev buffer page) 114:test_pages_isolated (ext4 bdev buffer page) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 46:test_pages_isolated (ext4 bdev buffer page) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:test_pages_isolated (ext4 bdev buffer page) 63:compound page not on LRU (not hugetlb) 64:test_pages_isolated (ext4 bdev buffer page) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) 82:test_pages_isolated (ext4 bdev buffer page) 85:test_pages_isolated (ext4 bdev buffer page) 86:test_pages_isolated (ext4 bdev buffer page) 90:test_pages_isolated (ext4 bdev buffer page) 105:test_pages_isolated (ext4 bdev buffer page) 114:test_pages_isolated (ext4 bdev buffer page) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) |
+| gigaagecap-128g/run1 | p5-after-compact | 62 / 62 | 86 / 128 | 84 / 125 | 1,2,11,18,20,24,26,32,35,37,38,43,44,45,46,47,48,49,50,53,58,59,60,61,62,64,65,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128 | 79 / 128 | 62 / 62 | 62 / 62 | 62 / 62 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 21:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 40:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 66:compound page not on LRU (not hugetlb) 67:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 69:compound page not on LRU (not hugetlb) |
 | gigaagecap-64g/run1 | p5-before | 31 / 31 | 45 / 64 | 43 / 61 | 1,2,8,9,10,18,21,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64 | 37 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 32:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 56:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 59:test_pages_isolated (ext4 bdev buffer page) 62:test_pages_isolated (ext4 bdev buffer page) 63:PageReserved 64:PageReserved 1:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 32:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 56:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 59:test_pages_isolated (ext4 bdev buffer page) 62:test_pages_isolated (ext4 bdev buffer page) 63:PageReserved 64:PageReserved 1:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) |
 | gigaagecap-64g/run1 | p5-after-compact | 31 / 31 | 45 / 64 | 43 / 61 | 1,2,8,9,10,18,21,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64 | 41 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:compound page not on LRU (not hugetlb) 11:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) |
 | gigaagecap-64g/run2 | p5-before | 31 / 31 | 50 / 64 | 48 / 61 | 1,2,7,8,10,11,14,15,18,21,22,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64 | 41 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 43:compound page not on LRU (not hugetlb) 46:test_pages_isolated (ext4 bdev buffer page) 56:test_pages_isolated (ext4 bdev buffer page) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 43:compound page not on LRU (not hugetlb) 46:test_pages_isolated (ext4 bdev buffer page) 56:test_pages_isolated (ext4 bdev buffer page) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) |
@@ -4248,6 +4987,8 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | steer10agecaprsv32wmstrict/run23 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10agecaprsv32wmstrict/run27 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10agecaprsv32wmstrict/run27 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10agecaprsv32wmstrict/run28 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10agecaprsv32wmstrict/run28 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10agecaprsv32wmstrict/run3 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 2 / 8 | 1 / 3 | 1 / 3 | 2 / 3 | 4:test_pages_isolated (ext4 bdev buffer page) 5:test_pages_isolated (ext4 bdev buffer page) 6:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved 3:PageReserved | 4:test_pages_isolated (ext4 bdev buffer page) 5:test_pages_isolated (ext4 bdev buffer page) 6:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved 3:PageReserved | 4:test_pages_isolated (ext4 bdev buffer page) 5:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved 3:PageReserved |
 | steer10agecaprsv32wmstrict/run3 | p5-after-compact | 2 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 3 / 8 | 2 / 3 | 2 / 3 | 3 / 3 | 4:test_pages_isolated (ext4 bdev buffer page) 5:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved 3:PageReserved | 4:test_pages_isolated (ext4 bdev buffer page) 5:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved 3:PageReserved | 4:test_pages_isolated (ext4 bdev buffer page) 7:compound page not on LRU (not hugetlb) 8:compound page not on LRU (not hugetlb) 1:PageReserved |
 | steer10agecaprsv32wmstrict/run4 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
@@ -4262,6 +5003,8 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | steer10agecaprsv32wmstrict-64g/run2 | p5-after-compact | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 51 / 64 | 31 / 31 | 31 / 31 | 31 / 31 |  |  |  |
 | steer10agecaprsv32wmstrict-64g/run3 | p5-before | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 41 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 21:test_pages_isolated (ext4 bdev buffer page) 23:test_pages_isolated (ext4 bdev buffer page) 24:test_pages_isolated (ext4 bdev buffer page) 25:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:test_pages_isolated (ext4 bdev buffer page) 28:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 38:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 43:test_pages_isolated (ext4 bdev buffer page) 44:test_pages_isolated (ext4 bdev buffer page) 46:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 49:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 51:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 60:test_pages_isolated (ext4 bdev buffer page) 61:compound page not on LRU (not hugetlb) 62:file/kernel page, refcount>0 not on LRU 63:file/kernel page, refcount>0 not on LRU 64:PageReserved 1:PageReserved | 21:test_pages_isolated (ext4 bdev buffer page) 23:test_pages_isolated (ext4 bdev buffer page) 24:test_pages_isolated (ext4 bdev buffer page) 25:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:test_pages_isolated (ext4 bdev buffer page) 28:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 38:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 43:test_pages_isolated (ext4 bdev buffer page) 44:test_pages_isolated (ext4 bdev buffer page) 46:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 49:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 51:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 60:test_pages_isolated (ext4 bdev buffer page) 61:compound page not on LRU (not hugetlb) 62:file/kernel page, refcount>0 not on LRU 63:file/kernel page, refcount>0 not on LRU 64:PageReserved 1:PageReserved | 27:test_pages_isolated (ext4 bdev buffer page) |
 | steer10agecaprsv32wmstrict-64g/run3 | p5-after-compact | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 50 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 27:test_pages_isolated (ext4 bdev buffer page) | 27:test_pages_isolated (ext4 bdev buffer page) | 27:test_pages_isolated (ext4 bdev buffer page) |
+| steer10agecaprsv32wmstrict-64g/run4 | p5-before | 31 / 31 | 49 / 64 | 47 / 61 | 1,2,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,45,46,47,48,49,51,52,54,59,64 | 41 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 40:compound page not on LRU (not hugetlb) 41:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 44:compound page not on LRU (not hugetlb) 45:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 50:compound page not on LRU (not hugetlb) 51:test_pages_isolated (ext4 bdev buffer page) 53:compound page not on LRU (not hugetlb) | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 40:compound page not on LRU (not hugetlb) 41:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 44:compound page not on LRU (not hugetlb) 45:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 50:compound page not on LRU (not hugetlb) 51:test_pages_isolated (ext4 bdev buffer page) 53:compound page not on LRU (not hugetlb) | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) |
+| steer10agecaprsv32wmstrict-64g/run4 | p5-after-compact | 31 / 31 | 49 / 64 | 47 / 61 | 1,2,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,41,42,43,45,46,47,48,49,51,52,54,59,64 | 42 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) | 6:compound page not on LRU (not hugetlb) 9:test_pages_isolated (ext4 bdev buffer page) 27:compound page not on LRU (not hugetlb) |
 | steer10agecaprsv32wmstrictlat/run1 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10agecaprsv32wmstrictlat/run1 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10agecaprsv32wmstrictlongcreep60/run1 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
@@ -4300,8 +5043,16 @@ Churn deltas are p0-boot → pA-aged; run deltas p0-boot → p5-before. Label vi
 | steer10pilotcaprsv32wmstrictpc6/run1 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10rdagecaprsv32wmstrictacct/run1 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10rdagecaprsv32wmstrictacct/run1 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10rdagecaprsv32wmstrictacct/run2 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10rdagecaprsv32wmstrictacct/run2 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10rdagecaprsv32wmstrictacct-128g/run1 | p5-before | 61 / 62 | 70 / 128 | 68 / 125 | 1,2,11,21,40,58,62,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,118,119,120,121,122,123,124,125,126,127,128 | 66 / 128 | 61 / 62 | 61 / 62 | 62 / 62 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 77:test_pages_isolated (ext4 bdev buffer page) 87:test_pages_isolated (ext4 bdev buffer page) 89:test_pages_isolated (ext4 bdev buffer page) 111:test_pages_isolated (ext4 bdev buffer page) 115:test_pages_isolated (ext4 bdev buffer page) 117:compound page not on LRU (not hugetlb) 126:PageReserved 127:PageReserved 128:PageReserved 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 77:test_pages_isolated (ext4 bdev buffer page) 87:test_pages_isolated (ext4 bdev buffer page) 89:test_pages_isolated (ext4 bdev buffer page) 111:test_pages_isolated (ext4 bdev buffer page) 115:test_pages_isolated (ext4 bdev buffer page) 117:compound page not on LRU (not hugetlb) 126:PageReserved 127:PageReserved 128:PageReserved 1:PageReserved 3:PageReserved | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 117:compound page not on LRU (not hugetlb) |
+| steer10rdagecaprsv32wmstrictacct-128g/run1 | p5-after-compact | 62 / 62 | 70 / 128 | 68 / 125 | 1,2,11,21,40,58,62,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,118,119,120,121,122,123,124,125,126,127,128 | 66 / 128 | 62 / 62 | 62 / 62 | 62 / 62 | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 117:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 117:compound page not on LRU (not hugetlb) | 4:compound page not on LRU (not hugetlb) 5:file/kernel page, refcount>0 not on LRU 6:file/kernel page, refcount>0 not on LRU 7:file/kernel page, refcount>0 not on LRU 8:file/kernel page, refcount>0 not on LRU 9:compound page not on LRU (not hugetlb) 10:compound page not on LRU (not hugetlb) 12:compound page not on LRU (not hugetlb) 13:compound page not on LRU (not hugetlb) 14:compound page not on LRU (not hugetlb) 15:compound page not on LRU (not hugetlb) 16:compound page not on LRU (not hugetlb) 17:compound page not on LRU (not hugetlb) 18:compound page not on LRU (not hugetlb) 19:compound page not on LRU (not hugetlb) 20:compound page not on LRU (not hugetlb) 22:compound page not on LRU (not hugetlb) 23:compound page not on LRU (not hugetlb) 24:compound page not on LRU (not hugetlb) 25:compound page not on LRU (not hugetlb) 26:compound page not on LRU (not hugetlb) 27:compound page not on LRU (not hugetlb) 28:compound page not on LRU (not hugetlb) 29:compound page not on LRU (not hugetlb) 30:compound page not on LRU (not hugetlb) 31:compound page not on LRU (not hugetlb) 32:compound page not on LRU (not hugetlb) 33:compound page not on LRU (not hugetlb) 34:compound page not on LRU (not hugetlb) 35:compound page not on LRU (not hugetlb) 36:compound page not on LRU (not hugetlb) 37:compound page not on LRU (not hugetlb) 38:compound page not on LRU (not hugetlb) 39:compound page not on LRU (not hugetlb) 41:compound page not on LRU (not hugetlb) 42:compound page not on LRU (not hugetlb) 43:compound page not on LRU (not hugetlb) 44:compound page not on LRU (not hugetlb) 45:compound page not on LRU (not hugetlb) 46:compound page not on LRU (not hugetlb) 47:compound page not on LRU (not hugetlb) 48:compound page not on LRU (not hugetlb) 49:compound page not on LRU (not hugetlb) 50:compound page not on LRU (not hugetlb) 51:compound page not on LRU (not hugetlb) 52:compound page not on LRU (not hugetlb) 53:compound page not on LRU (not hugetlb) 54:compound page not on LRU (not hugetlb) 55:compound page not on LRU (not hugetlb) 56:compound page not on LRU (not hugetlb) 57:compound page not on LRU (not hugetlb) 59:compound page not on LRU (not hugetlb) 60:compound page not on LRU (not hugetlb) 61:compound page not on LRU (not hugetlb) 63:compound page not on LRU (not hugetlb) 68:compound page not on LRU (not hugetlb) 117:compound page not on LRU (not hugetlb) |
 | steer10rdagecaprsv32wmstrictacct-64g/run1 | p5-before | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 45 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 10:test_pages_isolated (ext4 bdev buffer page) 11:test_pages_isolated (ext4 bdev buffer page) 18:test_pages_isolated (ext4 bdev buffer page) 21:test_pages_isolated (ext4 bdev buffer page) 25:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 38:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 52:test_pages_isolated (ext4 bdev buffer page) 54:test_pages_isolated (ext4 bdev buffer page) | 10:test_pages_isolated (ext4 bdev buffer page) 11:test_pages_isolated (ext4 bdev buffer page) 18:test_pages_isolated (ext4 bdev buffer page) 21:test_pages_isolated (ext4 bdev buffer page) 25:test_pages_isolated (ext4 bdev buffer page) 26:test_pages_isolated (ext4 bdev buffer page) 27:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 36:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 38:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 48:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 52:test_pages_isolated (ext4 bdev buffer page) 54:test_pages_isolated (ext4 bdev buffer page) |  |
 | steer10rdagecaprsv32wmstrictacct-64g/run1 | p5-after-compact | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 54 / 64 | 31 / 31 | 31 / 31 | 31 / 31 |  |  |  |
+| steer10rdagecaprsv32wmstrictacct-64g/run2 | p5-before | 24 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 37 / 64 | 24 / 31 | 24 / 31 | 31 / 31 | 6:test_pages_isolated (ext4 bdev buffer page) 9:test_pages_isolated (ext4 bdev buffer page) 10:test_pages_isolated (ext4 bdev buffer page) 11:test_pages_isolated (ext4 bdev buffer page) 16:test_pages_isolated (ext4 bdev buffer page) 20:test_pages_isolated (ext4 bdev buffer page) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 43:test_pages_isolated (ext4 bdev buffer page) 44:test_pages_isolated (ext4 bdev buffer page) 45:test_pages_isolated (ext4 bdev buffer page) 46:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 49:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 51:test_pages_isolated (ext4 bdev buffer page) 52:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 54:test_pages_isolated (ext4 bdev buffer page) 55:test_pages_isolated (ext4 bdev buffer page) 57:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 59:test_pages_isolated (ext4 bdev buffer page) 60:test_pages_isolated (ext4 bdev buffer page) 61:compound page not on LRU (not hugetlb) 62:file/kernel page, refcount>0 not on LRU 63:file/kernel page, refcount>0 not on LRU 64:PageReserved 1:PageReserved 3:PageReserved | 6:test_pages_isolated (ext4 bdev buffer page) 9:test_pages_isolated (ext4 bdev buffer page) 10:test_pages_isolated (ext4 bdev buffer page) 11:test_pages_isolated (ext4 bdev buffer page) 16:test_pages_isolated (ext4 bdev buffer page) 20:test_pages_isolated (ext4 bdev buffer page) 28:test_pages_isolated (ext4 bdev buffer page) 29:test_pages_isolated (ext4 bdev buffer page) 30:test_pages_isolated (ext4 bdev buffer page) 32:test_pages_isolated (ext4 bdev buffer page) 33:test_pages_isolated (ext4 bdev buffer page) 34:test_pages_isolated (ext4 bdev buffer page) 35:test_pages_isolated (ext4 bdev buffer page) 37:test_pages_isolated (ext4 bdev buffer page) 39:test_pages_isolated (ext4 bdev buffer page) 40:test_pages_isolated (ext4 bdev buffer page) 41:test_pages_isolated (ext4 bdev buffer page) 42:test_pages_isolated (ext4 bdev buffer page) 43:test_pages_isolated (ext4 bdev buffer page) 44:test_pages_isolated (ext4 bdev buffer page) 45:test_pages_isolated (ext4 bdev buffer page) 46:test_pages_isolated (ext4 bdev buffer page) 47:test_pages_isolated (ext4 bdev buffer page) 49:test_pages_isolated (ext4 bdev buffer page) 50:test_pages_isolated (ext4 bdev buffer page) 51:test_pages_isolated (ext4 bdev buffer page) 52:test_pages_isolated (ext4 bdev buffer page) 53:test_pages_isolated (ext4 bdev buffer page) 54:test_pages_isolated (ext4 bdev buffer page) 55:test_pages_isolated (ext4 bdev buffer page) 57:test_pages_isolated (ext4 bdev buffer page) 58:test_pages_isolated (ext4 bdev buffer page) 59:test_pages_isolated (ext4 bdev buffer page) 60:test_pages_isolated (ext4 bdev buffer page) 61:compound page not on LRU (not hugetlb) 62:file/kernel page, refcount>0 not on LRU 63:file/kernel page, refcount>0 not on LRU 64:PageReserved 1:PageReserved 3:PageReserved | 34:test_pages_isolated (ext4 bdev buffer page) |
+| steer10rdagecaprsv32wmstrictacct-64g/run2 | p5-after-compact | 31 / 31 | 60 / 64 | 58 / 61 | 1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,64 | 53 / 64 | 31 / 31 | 31 / 31 | 31 / 31 | 34:test_pages_isolated (ext4 bdev buffer page) | 34:test_pages_isolated (ext4 bdev buffer page) | 34:test_pages_isolated (ext4 bdev buffer page) |
+| steer10rdagecaprsv32wmstrictacctlat/run1 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
+| steer10rdagecaprsv32wmstrictacctlat/run1 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10rdpilotcaprsv32wmstrictacct/run1 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10rdpilotcaprsv32wmstrictacct/run1 | p5-after-compact | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |
 | steer10rdpilotcaprsv32wmstrictacct/run2 | p5-before | 1 / 3 | 5 / 8 | 3 / 5 | 1,2,4,5,6 | 1 / 8 |  |  |  |  |  |  |

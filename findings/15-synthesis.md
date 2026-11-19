@@ -341,7 +341,10 @@ no worse than the control's; every default stays. What remains of them is filed 
     THP fallback is 1.19 % against his tree's 2.56 % and our v2's 1.72 % in the same batch, and containment is our v2's.
     What his tree still lacks is the reserve itself: memory-full the storm opens one region on both trees for the same
     reason, and ours opens it because r = 32 was spent, his because r = 0. The two closures were measured separately; the
-    production mix with both on is the combination not run.
+    production mix with both on is the combination not run. At 128 GiB (125 `ZONE_NORMAL` gigablocks) his tree opens 50
+    regions in the first 13 s and his visit budget still cannot bind (it counts mixed gigablocks, at most 55 here); our v2
+    turned out not to run there at all — `STEER_MAX_REGIONS` = 64 switches steering off above 64 regions per zone — which is
+    the one implementation gap this note found on our side (`TODO.md`).
 12. **No formal refinement from kernel to model** (added 2026-11-03): slot = whole pageblock, `live` / `mov`
     as blocks, fragments uncounted (§3) is an informal mapping; `peak` in the theorem includes the
     start state's content; `claim_fresh` is not the `freeNever` quantity.
