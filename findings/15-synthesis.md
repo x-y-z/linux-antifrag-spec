@@ -471,6 +471,25 @@ no worse than the control's; every default stays. What remains of them is filed 
     r = 32, the control's cap stays 4096, and a refused THP fault already compacts by its gfp: v2's accounting is the fix, the residue
     70 failed `hi` requests per hour at 64 GiB, at most 2 of them THP faults in 3 h.
 
+21. **Evacuation's scanner and gate driven by the index, and liveness in Lean** (`31`, 2026-11-19; `steer-evac` patch 17 on
+    `steer-wm` 1–14 + 15, kernel `steer17`, one same-batch production-mix run of four 8 GiB guests: v2, v2 + evacuation as `23`,
+    v2 + evacuation with the index, the first form). `23`'s three opens closed. The **scanner** walks only the blocks patch 3's
+    index says can hold movable content the pass may move — never a wholly free block, a non-movable-labelled block only with a
+    recorded residue or on every 4th, deep, sweep — and skips 48 % of block visits: pfns scanned per page moved 91 → 31 at
+    **unchanged kcompactd CPU** (254 s in both arms, 17 µs per page moved, 4.9 µs above v2's watermark passes): `23` §3.5's budget
+    was a pfn count, the worker's cost is migration. The **gate** adds the LRU folios the scanner meets inside non-movable-labelled
+    blocks (`mixed_pages`) and now counts 1 161 of the 1 780 residue pages it was blind to — 2.3 blocks under its 8-block threshold,
+    all file pages, and it is right not to fire; the storm-opened region ends at 101 movable pages (v2: 24 k), 0 THP and 0 anon left
+    in either tainted region of the index arm. The **put-backs by class** (the kernel's measure of the pinned set): file pages with
+    buffer heads (the jbd2-held class B of `13`) 73–78 %, anon 17–20 %, plain file 5–6 %, **THP 0** in 15 M moves, non-LRU 0 — per
+    attempt and transient; no class stays behind for the run. Containment identical in all four arms (boot + 1 at the storm, 5 clean
+    regions, 0 breaches), 40 more whole free blocks in the tainted region at the quiet point, +40 % kcompactd CPU. A tainted region's
+    movable content can be removed; its label is kept by its non-movable content (346 pages in the storm's region, 103 k in the boot
+    region) and only the relabel gate of `25` §6.2 could clear it. **Lean**: `Liveness.lean` — `Live p s i j` (the gate's preconditions
+    with the pinned pages `p` explicit) gives `evacuate_progress`, `evacuate_drains` in exactly `mov i − p` steps, composed with
+    `ReserveInv` and the tagged trace (no miss, breach or fresh claim), and `sweeps_bounded`: progress in bounded sweeps unless pinned;
+    standard axioms, no `sorry`. Evacuation stays off in v2; if on, with `vm.steer_evac_index = 1`.
+
 ## 9. Reproduce
 
 ```bash

@@ -213,3 +213,52 @@ R1 and R4), and the redirect's residual relief on the memory-full 8 GiB pilot �
 → 234–254, the next region opened at minute 3–8 instead of at the storm, 0.4–13 k R4 refusals of the non-movable side). Neither the
 threshold, nor the boot confinement, nor the whole-block confinement is a candidate for the production form; the redirect stays off.
 The `mov_guard_refused` split (plain path 0–229 against bulk-refill continuation 95–260 per run) stays in the kernel as a reading aid.
+
+## 5. Item 2 at 8 GiB: r = 32 against 15 % of the region (77 blocks), batch R2
+
+Patch 16's `vm.steer_reserve_pct` sets r = pct × blocks per region (15 % of 512 = 77 whole pageblocks per tainted region, 39 424
+reserved pages against 16 384); the kcompactd watermark stays at its own 32 blocks in both arms (`vm.steer_wm_pct` 0: the pair isolates
+the reserve), everything else is v2. One batch, four 8 GiB guests: the pair on the 3 h production mix and the pair on the memory-full
+pilot (the pilot's v2 arm is its second run; its first is R1's).
+
+### 5.1 Containment: the same floor in all four arms
+
+| arm | `claim_fresh` churn → end | regions label / page_owner: churn → end ; clean | breaches ; R4 refusals ; `walk_miss` | tainted Normal region: whole free blocks pA-aged → end ; `nm_blocks` → | strict refusals, end (M) |
+|---|---|---|---|---|---|
+| production mix, r = 32 (v2) | 0 → 1 | 3 / 2 → 4 / 3 ; 5 | 0 ; 0 ; 0 | 160 → 0 ; 332 → 470 | 224 |
+| production mix, r = 77 | 0 → 1 | 3 / 2 → 4 / 3 ; 5 | 0 ; 0 ; 0 | 157 → 0 ; 326 → 465 | 249 |
+| pilot, r = 32 (v2, run 2) | 0 → 1 | 3 / 2 → 4 / 3 ; 5 | 0 ; 0 ; 0 | 119 → 2 ; 330 → 431 | 145 |
+| pilot, r = 77 | 0 → 1 | 3 / 2 → 4 / 3 ; 5 | 0 ; 0 ; 0 | 142 → 0 ; 342 → 459 | 166 |
+
+No region opened in either churn, one at the storm, 5 clean regions, 0 breaches, 0 R4 refusals, no walk miss — boot + 1 on both
+mixes at either r. The bound's ⌈peak/r⌉ term is at its floor of one on both mixes (the pilot's non-movable volume exceeds a region,
+the production mix's storm opens its one region at the pack's end) and a larger r cannot take it below one. What the larger reserve
+does is pack the non-movable side denser into the region it already has — on the pilot the boot region holds 459 labelled blocks at
+the end against 431 and the storm's region 156 against 196, with 142 against 119 whole free blocks idle in it at the quiet point —
+which is `03`'s inverted density invariant tightened by 2.4×, with nothing in the count to show for it on an 8 GiB guest.
+
+### 5.2 The bill (same batch)
+
+| arm | THP fault fallback / alloc = share (churn) | pgsteal direct / kswapd (M, churn) | allocstall (run) | compact stall / success / fail (k) | kswapd / kcompactd CPU s | kswapd wakes from refusals (k) ; `kswapd unbalanced` (k) | THP probe p99 µs |
+|---|---|---|---|---|---|---|---|
+| production mix, r = 32 (v2) | 0.3 k / 5 064 k = 0.01 % | 0.5 / 17.7 | 1 219 | 18.4 / 16.3 / 2.1 | 2.0 / 177.0 | 271 ; 16.6 | 114 |
+| production mix, r = 77 | 0.3 k / 5 060 k = 0.01 % | 0.8 / 33.9 | 1 963 | 29.8 / 26.6 / 3.3 | 3.4 / 181.5 | 274 ; 30.5 | 120 |
+| pilot, r = 32 (v2, run 2) | 8.1 k / 574 k = **1.39 %** | 36.6 / 273.7 | 216 525 | 101.1 / 43.3 / 57.8 | 52.5 / 42.0 | 108 ; 281 | 145 |
+| pilot, r = 77 | 12.3 k / 570 k = **2.11 %** | 46.3 / 279.6 | 305 945 | 119.1 / 51.1 / 68.0 | 62.8 / 42.6 | 123 ; 328 | 200 |
+
+On the memory-full pilot the 15 % reserve costs the requester outside v2's own spread: THP fallback 2.11 % against 1.39 % here and
+1.43–1.62 % in R1 and R4's v2 runs, stalls 306 k against 178–217 k over the three v2 runs, direct reclaim 1.27×, failed direct
+compactions 1.18×, kswapd CPU 1.2×, the THP probe's p99 1.4×. On the production mix, which has no THP pressure (fallback 0.01 % at
+either r), the difference is kswapd's: 1.9× the kswapd reclaim, 1.6× the stalls, 1.8× `kswapd unbalanced` — inside the 3.1× spread
+`28` measured for v2's kswapd volume across same-mix runs, so not attributable from one pair, but with the sign the pilot shows
+and 11 % more strict refusals (249 M against 224 M) behind it. kcompactd is unchanged (the watermark pass stayed at 32 blocks).
+
+### 5.3 What the pair says
+
+The reserve is the movable side's price for the bound's ⌈peak/r⌉ term (`10` §3b, `11`): it keeps r whole free blocks of every tainted
+region for the non-movable side so that the non-movable side's next claim finds room where taint already is. On an 8 GiB guest with a
+512-block region, r = 32 is 6 % of the region and already more than the non-movable side consumes between quiet points on either mix
+(the churn opens no region at r = 32; `27`, `28`: no v2 run has paid the term in the churn). Raising it to 15 % reserves 45 more
+blocks per tainted region that nothing claims — 90 MiB per region, 360 MiB over the 8 GiB guest's four tainted regions at the end,
+held out of movable use on a memory-full mix — and the strict refusal that enforces it is what the requester pays. The 64 GiB pair (§6) asks the other
+half of the question: whether r = 32 is too *small* where a region is the same 512 blocks but the zone has 61 of them.

@@ -37,6 +37,7 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | run | rule | kswapd CPU s churn / run | kcompactd CPU s churn / run | kcompactd wakes ; daemon migrate / free scanned (M) churn | pgmigrate_success churn (k) | wm: wakeups ; passes ; no-progress ; backoffs | wm blocks tainted / clean | wm: kswapd unbalanced ; suit continue ; finish continue (k) | wm migrate / free scanned (M) | compact_stall / success / fail run (k) | pgsteal kswapd / direct run (M) | allocstall run | THP fallback / alloc run (k) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `steer16pilotcaprsv32wmstrictacct/run1` | r = 32, wm 32 strict | 58.8 / 58.8 | 41.4 / 41.4 | 6928 ; 58.4 / 361.9 | 15322 | 711 ; 3798 ; 1940 ; 2776 | 3796 / 7942 | 297.9 ; 0.0 ; 1839.6 | 49.9 / 333.5 | 104.0 / 49.6 / 54.4 | 282.8 / 32.6 | 177950 | 9.5 / 575 |
+| `steer16pilotcaprsv32wmstrictacct/run2` | r = 32, wm 32 strict | 52.5 / 52.5 | 42.0 / 42.1 | 8573 ; 67.5 / 359.2 | 15032 | 718 ; 3837 ; 1930 ; 2770 | 4529 / 8780 | 280.6 ; 0.0 ; 1530.1 | 58.1 / 334.6 | 101.1 / 43.3 / 57.8 | 273.7 / 37.4 | 216525 | 8.1 / 574 |
 | `steer16pilotcaprsv32wmstrictacctbootrd/run1` | r = 32, wm 32 strict | 77.1 / 77.1 | 45.5 / 45.5 | 10078 ; 85.9 / 327.8 | 15936 | 532 ; 3188 ; 1930 ; 2748 | 4007 / 4441 | 270.7 ; 0.0 ; 2067.9 | 58.3 / 286.3 | 81.1 / 42.7 / 38.3 | 285.0 / 12.0 | 38622 | 6.1 / 564 |
 | `steer16pilotcaprsv32wmstrictrediracct/run1` | r = 32, wm 32 strict | 71.0 / 71.0 | 44.3 / 44.3 | 7810 ; 74.2 / 342.3 | 16119 | 586 ; 3307 ; 1926 ; 2731 | 4149 / 4903 | 280.8 ; 0.0 ; 2300.9 | 53.7 / 308.8 | 86.8 / 46.5 / 40.2 | 302.9 / 12.7 | 38386 | 5.4 / 590 |
 | `steer16pilotcaprsv32wmstrictrediracctrelabel/run1` | r = 32, wm 32 strict | 75.7 / 75.7 | 44.4 / 44.5 | 10603 ; 83.9 / 335.0 | 16210 | 566 ; 3271 ; 1901 ; 2735 | 4763 / 4521 | 276.5 ; 0.0 ; 2111.3 | 57.6 / 293.5 | 81.3 / 41.3 / 40.0 | 290.5 / 12.6 | 39477 | 6.0 / 571 |
@@ -59,6 +60,22 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
 - pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 332` (3 tainted); claims tainted/fresh 131/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 131, walk miss/steps 0/7406, index DMA:ok Normal:ok
 - p5-before: steer: nm blocks/region `37 0 48 0 0 0 164 444` (4 tainted); claims tainted/fresh 283/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 23, picks 307, walk miss/steps 0/41477, index DMA:ok Normal:ok
+
+#### `steer16pilotcaprsv32wmstrictacct/run2`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 35 / 0 / 0 | 98 / 0 / 0 |
+| 5 | 32 / 0 / 0 | 114 / 0 / 0 |
+| 6 | 46 / 0 / 0 | 137 / 0 / 0 |
+| 7 | 77 / 0 / 0 | 235 / 3759 / 113 {R100 U13} |
+| 8 | 386 / 60692 / 228 {R45 U183} | 504 / 89459 / 345 {R162 U183} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 330` (3 tainted); claims tainted/fresh 126/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 126, walk miss/steps 0/6607, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 196 431` (4 tainted); claims tainted/fresh 296/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 34, picks 331, walk miss/steps 0/27237, index DMA:ok Normal:ok
 
 #### `steer16pilotcaprsv32wmstrictacctbootrd/run1`
 
@@ -460,3 +477,338 @@ Churn deltas are p0-boot → pA-aged; 'run' deltas p0-boot → p5-before. CPU se
 | 18 | 3400 | `32c[43] 49c[62] 48c[58] 38c[45] 40t[115]` | 175 | 93303.2 | 0.0 / 0.0 / 93301.1 | 0 ; 0 | 919.9 ; 76903 | 5.9 / 426 | 21.2 / 202.7 | 40.7 / 30.0 |
 | 21 | 2927 | `78c[79] 82c[83] 72c[73] 62c[64] 47t[139]` | 309 | 112504.1 | 0.0 / 0.0 / 112501.7 | 0 ; 0 | 1068.9 ; 88428 | 7.1 / 497 | 24.7 / 238.6 | 48.4 / 34.3 |
 | 24 | 463 | `1c[3] 0c[3] 0c[7] 0c[12] 32T[127]` | 1 | 121333.2 | 0.0 / 0.0 / 121330.6 | 0 ; 0 | 1208.6 ; 98693 | 8.2 / 567 | 27.6 / 265.2 | 55.3 / 37.9 |
+
+## Batch R2 — 8 GiB, r = 32 against 15 % (77 blocks): production mix pair, pilot pair (steer16)
+
+### The new columns (f30_table.py --redirect)
+
+| run | rule | fresh claims (forced): churn → end ; first open (min) | regions label / page_owner: churn → end ; clean (po) end | breaches | strict refusals (k) ; redirect claim / steal / fail (k) | held: relabel / bootrd / whole (k) | guard refusals: plain / bulk / redirected | R4: nm_refused_strict / nm_walk_refused | Normal boot region: boot_nm ; nm → ; whole free → (pA-aged → end) | THP churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) | allocstall run | compact stall / success / fail churn (k) | kswapd / kcompactd CPU s churn |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct/run1` | r = 32, wm 32 strict + wm_account | 0 (0) → 1 (1) ; — | 3 / 2 → 4 / 3 ; 5 | 0 | 223516.9 ; 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 / 0 | 0 / 0 | 84 ; 332 → 470 ; 160t → 0T | 0.3 / 5064 = 0.01 % | 0.5 / 17.7 | 1219 | 18.4 / 16.3 / 2.1 | 2.0 / 177.0 |
+| `steer16agecaprsv32wmstrictacctpct15/run1` | r = 77 (15 %), wm 32 strict + wm_account | 0 (0) → 1 (1) ; — | 3 / 2 → 4 / 3 ; 5 | 0 | 249080.1 ; 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 / 0 | 0 / 0 | 84 ; 326 → 465 ; 157t → 0T | 0.3 / 5060 = 0.01 % | 0.8 / 33.9 | 1963 | 29.8 / 26.6 / 3.3 | 3.4 / 181.5 |
+| `steer16pilotcaprsv32wmstrictacct/run2` | r = 32, wm 32 strict + wm_account | 0 (0) → 1 (1) ; — | 3 / 2 → 4 / 3 ; 5 | 0 | 144648.9 ; 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 / 0 | 0 / 0 | 84 ; 330 → 431 ; 119t → 2T | 8.1 / 574 = 1.39 % | 36.6 / 273.7 | 216525 | 101.1 / 43.3 / 57.8 | 52.5 / 42.0 |
+| `steer16pilotcaprsv32wmstrictacctpct15/run1` | r = 77 (15 %), wm 32 strict + wm_account | 0 (0) → 1 (1) ; — | 3 / 2 → 4 / 3 ; 5 | 0 | 166419.0 ; 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 / 0 | 0 / 0 | 84 ; 342 → 459 ; 142t → 0T | 12.3 / 570 = 2.11 % | 46.3 / 279.6 | 305945 | 119.1 / 51.1 / 68.0 | 62.8 / 42.6 |
+
+### 26's columns (rd26_table.py)
+
+| run | rule | fresh claims (forced): churn → end | regions label / page_owner: after churn → end | clean regions (page_owner), end | breaches ; guard refusals | strict refusals (k) ; redirect claim / steal / fail (k) | kswapd wakes from refusals ; wm denials (k) | churn work: compiles / cache passes / tree cycles / anon rounds | THP faults churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) ; pgscan direct (M) | allocstall run | compact_stall / success / fail churn (k) | kswapd / kcompactd CPU s churn ; pageoutrun run | kcompactd wakes churn ; wm passes ; kswapd unbalanced (k) | THP probe p99 µs ; 1 GiB got, end |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct/run1` | r = 32, wm 32 strict + wm_account + refuse_kswapd | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 | 223516.9 ; 0.0 / 0.0 / 0.0 | 271365 ; 3236.7 | 139713 / 28580 / 3257 / 239 | 0.3 / 5064 = 0.01 % | 0.5 / 17.7 ; 0.5 | 1219 | 18.4 / 16.3 / 2.1 | 2.0 / 177.0 ; 2390 | 1221 ; 21869 ; 16.6 | 114 ; 1/3 |
+| `steer16agecaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 | 249080.1 ; 0.0 / 0.0 / 0.0 | 274177 ; 3432.2 | 139544 / 28580 / 3245 / 239 | 0.3 / 5060 = 0.01 % | 0.8 / 33.9 ; 0.9 | 1963 | 29.8 / 26.6 / 3.3 | 3.4 / 181.5 ; 4454 | 1418 ; 22342 ; 30.5 | 120 ; 1/3 |
+| `steer16pilotcaprsv32wmstrictacct/run2` | r = 32, wm 32 strict + wm_account + refuse_kswapd | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 | 144648.9 ; 0.0 / 0.0 / 0.0 | 108463 ; 1308.3 | 14669 / 1710 / 263 / 33 | 8.1 / 574 = 1.39 % | 36.6 / 273.7 ; 37.2 | 216525 | 101.1 / 43.3 / 57.8 | 52.5 / 42.0 ; 35672 | 8573 ; 3837 ; 280.6 | 145 ; 1/3 |
+| `steer16pilotcaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | 0 (0) → 1 (1) | 3 / 2 → 4 / 3 | 5 | 0 ; 0 | 166419.0 ; 0.0 / 0.0 / 0.0 | 122766 ; 1441.8 | 14253 / 1651 / 269 / 33 | 12.3 / 570 = 2.11 % | 46.3 / 279.6 ; 47.1 | 305945 | 119.1 / 51.1 / 68.0 | 62.8 / 42.6 ; 41229 | 10927 ; 3668 ; 328.0 | 200 ; 1/3 |
+
+### Where the whole-block picks went (rd26_table.py --pick)
+
+| run | rule | mov_picks (k) | head clean / tainted (k) | redirect clean / tainted | deferred (k) | refused strict (k) = share of picks | redirect claim / steal / fail (k) | guard refusals | overrides | walk miss | index_check (end) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct/run1` | r = 32, wm 32 strict + wm_account + refuse_kswapd | 236009 | 10072 / 2328 | 2776 / 216 | 90 | 223516.9 = 94.71 % | 0.0 / 0.0 / 0.0 | 0 | 0 | 0 | DMA:ok Normal:ok |
+| `steer16agecaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | 261653 | 10341 / 2086 | 3915 / 227 | 143 | 249080.1 = 95.19 % | 0.0 / 0.0 / 0.0 | 0 | 0 | 0 | DMA:ok Normal:ok |
+| `steer16pilotcaprsv32wmstrictacct/run2` | r = 32, wm 32 strict + wm_account + refuse_kswapd | 146438 | 1307 / 448 | 1718 / 216 | 32 | 144648.9 = 98.78 % | 0.0 / 0.0 / 0.0 | 0 | 0 | 0 | DMA:ok Normal:ok |
+| `steer16pilotcaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | 168209 | 1318 / 403 | 3693 / 532 | 65 | 166419.0 = 98.94 % | 0.0 / 0.0 / 0.0 | 0 | 0 | 0 | DMA:ok Normal:ok |
+
+### Cost side (wm_table.py --cost; every run of each arm is listed)
+
+| run | rule | kswapd CPU s churn / run | kcompactd CPU s churn / run | kcompactd wakes ; daemon migrate / free scanned (M) churn | pgmigrate_success churn (k) | wm: wakeups ; passes ; no-progress ; backoffs | wm blocks tainted / clean | wm: kswapd unbalanced ; suit continue ; finish continue (k) | wm migrate / free scanned (M) | compact_stall / success / fail run (k) | pgsteal kswapd / direct run (M) | allocstall run | THP fallback / alloc run (k) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct/run1` | r = 32, wm 32 strict | 2.0 / 2.0 | 177.0 / 177.0 | 1221 ; 290.1 / 1396.6 | 48335 | 3509 ; 21869 ; 9365 ; 12266 | 14442 / 94871 | 16.6 ; 0.0 ; 138.7 | 289.4 / 1396.5 | 18.4 / 16.3 / 2.1 | 17.7 / 1.4 | 1219 | 0.3 / 5065 |
+| `steer16agecaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict | 3.4 / 3.4 | 181.5 / 181.6 | 1418 ; 316.2 / 1462.0 | 50297 | 3442 ; 22342 ; 9641 ; 12559 | 11246 / 93402 | 30.5 ; 0.0 ; 249.3 | 315.4 / 1461.7 | 29.8 / 26.6 / 3.3 | 33.9 / 1.7 | 1963 | 0.3 / 5061 |
+| `steer16pilotcaprsv32wmstrictacct/run1` | r = 32, wm 32 strict | 58.8 / 58.8 | 41.4 / 41.4 | 6928 ; 58.4 / 361.9 | 15322 | 711 ; 3798 ; 1940 ; 2776 | 3796 / 7942 | 297.9 ; 0.0 ; 1839.6 | 49.9 / 333.5 | 104.0 / 49.6 / 54.4 | 282.8 / 32.6 | 177950 | 9.5 / 575 |
+| `steer16pilotcaprsv32wmstrictacct/run2` | r = 32, wm 32 strict | 52.5 / 52.5 | 42.0 / 42.1 | 8573 ; 67.5 / 359.2 | 15032 | 718 ; 3837 ; 1930 ; 2770 | 4529 / 8780 | 280.6 ; 0.0 ; 1530.1 | 58.1 / 334.6 | 101.1 / 43.3 / 57.8 | 273.7 / 37.4 | 216525 | 8.1 / 574 |
+| `steer16pilotcaprsv32wmstrictacctpct15/run1` | r = 77, wm 32 strict | 62.8 / 62.8 | 42.6 / 42.6 | 10927 ; 86.2 / 375.3 | 16225 | 682 ; 3668 ; 1877 ; 2724 | 4565 / 7964 | 328.0 ; 0.0 ; 2020.9 | 76.5 / 340.4 | 119.1 / 51.1 / 68.0 | 279.6 / 47.0 | 305945 | 12.3 / 571 |
+
+### Per-region taint after the churn and at the end
+
+
+#### `steer16agecaprsv32wmstrictacct/run1`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 30 / 0 / 0 | 47 / 0 / 0 |
+| 5 | 32 / 0 / 0 | 22 / 0 / 0 |
+| 6 | 35 / 0 / 0 | 41 / 0 / 0 |
+| 7 | 57 / 0 / 0 | 141 / 3398 / 70 {R65 U5} |
+| 8 | 351 / 61431 / 226 {R40 U186} | 508 / 97167 / 386 {R200 U186} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 332` (3 tainted); claims tainted/fresh 127/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 127, walk miss/steps 0/5938, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 148 470` (4 tainted); claims tainted/fresh 280/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 8, picks 289, walk miss/steps 0/38225, index DMA:ok Normal:ok
+
+#### `steer16agecaprsv32wmstrictacctpct15/run1`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 58 / 0 / 0 | 83 / 0 / 0 |
+| 5 | 43 / 0 / 0 | 54 / 0 / 0 |
+| 6 | 50 / 0 / 0 | 77 / 0 / 0 |
+| 7 | 42 / 0 / 0 | 155 / 4033 / 79 {R66 U13} |
+| 8 | 354 / 61330 / 224 {R40 U184} | 501 / 95015 / 381 {R197 U184} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 326` (3 tainted); claims tainted/fresh 127/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 127, walk miss/steps 0/5682, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 150 465` (4 tainted); claims tainted/fresh 281/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 9, picks 291, walk miss/steps 0/30048, index DMA:ok Normal:ok
+
+#### `steer16pilotcaprsv32wmstrictacct/run1`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 57 / 0 / 0 | 81 / 0 / 0 |
+| 5 | 54 / 0 / 0 | 73 / 0 / 0 |
+| 6 | 62 / 0 / 0 | 79 / 0 / 0 |
+| 7 | 115 / 0 / 0 | 228 / 2969 / 94 {R82 U12} |
+| 8 | 378 / 60650 / 226 {R43 U183} | 511 / 89505 / 360 {R177 U183} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 332` (3 tainted); claims tainted/fresh 131/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 131, walk miss/steps 0/7406, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 164 444` (4 tainted); claims tainted/fresh 283/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 23, picks 307, walk miss/steps 0/41477, index DMA:ok Normal:ok
+
+#### `steer16pilotcaprsv32wmstrictacct/run2`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 35 / 0 / 0 | 98 / 0 / 0 |
+| 5 | 32 / 0 / 0 | 114 / 0 / 0 |
+| 6 | 46 / 0 / 0 | 137 / 0 / 0 |
+| 7 | 77 / 0 / 0 | 235 / 3759 / 113 {R100 U13} |
+| 8 | 386 / 60692 / 228 {R45 U183} | 504 / 89459 / 345 {R162 U183} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 330` (3 tainted); claims tainted/fresh 126/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 126, walk miss/steps 0/6607, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 196 431` (4 tainted); claims tainted/fresh 296/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 34, picks 331, walk miss/steps 0/27237, index DMA:ok Normal:ok
+
+#### `steer16pilotcaprsv32wmstrictacctpct15/run1`
+
+| region | pA-aged | p5-before |
+|---|---|---|
+| *(content blocks / po nm pages / po nm blocks {labels})* | | |
+| 1 | 29 / 0 / 0 | 29 / 0 / 0 |
+| 3 | 33 / 512 / 1 {C1} | 33 / 512 / 1 {C1} |
+| 4 | 58 / 0 / 0 | 71 / 0 / 0 |
+| 5 | 56 / 0 / 0 | 36 / 0 / 0 |
+| 6 | 51 / 0 / 0 | 31 / 0 / 0 |
+| 7 | 65 / 0 / 0 | 186 / 17382 / 92 {R66 U26} |
+| 8 | 368 / 61008 / 233 {R48 U185} | 511 / 135670 / 375 {R190 U185} |
+| **regions tainted** | content 7, page_owner 2 | content 7, page_owner 3 |
+- pA-aged: steer: nm blocks/region `37 0 48 0 0 0 0 342` (3 tainted); claims tainted/fresh 129/0; steals tainted/fresh/refused 0/0/0; fresh forced 0, deferred 0, picks 129, walk miss/steps 0/5680, index DMA:ok Normal:ok
+- p5-before: steer: nm blocks/region `37 0 48 0 0 0 156 459` (4 tainted); claims tainted/fresh 278/1; steals tainted/fresh/refused 0/0/0; fresh forced 1, deferred 14, picks 293, walk miss/steps 0/27769, index DMA:ok Normal:ok
+
+### Phase-A sampler series (f30_table.py --series)
+
+#### `steer16agecaprsv32wmstrictacct/run1` — 12 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | `40c[78] 10c[79] 22c[82] 38c[102] 47t[99]` | 304 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 0.0 | — ; — | — / — ; — (—) |
+| 15 | 0 | `13c[185] 9c[192] 12c[169] 7c[183] 39t[153]` | 324 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 12017.9 | — ; — | — / — ; — (—) |
+| 30 | 0 | `78c[82] 80c[83] 98c[101] 66c[71] 40t[118]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 26685.5 | — ; — | — / — ; — (—) |
+| 45 | 0 | `16c[26] 11c[24] 24c[36] 4c[16] 35t[110]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 43694.8 | — ; — | — / — ; — (—) |
+| 61 | 0 | `2c[6] 5c[8] 3c[8] 6c[10] 32T[108]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 60515.5 | — ; — | — / — ; — (—) |
+| 76 | 0 | `0c[34] 0c[36] 28c[59] 0c[32] 38t[90]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 79139.2 | — ; — | — / — ; — (—) |
+| 91 | 0 | `26c[76] 17c[70] 25c[93] 29c[90] 49t[121]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 96800.7 | — ; — | — / — ; — (—) |
+| 106 | 0 | `0c[38] 0c[40] 0c[35] 0c[43] 32T[86]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 119039.3 | — ; — | — / — ; — (—) |
+| 121 | 0 | `12c[31] 56c[78] 34c[57] 10c[29] 52t[137]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 140144.0 | — ; — | — / — ; — (—) |
+| 136 | 0 | `149c[165] 121c[132] 190c[203] 107c[120] 79t[174]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 161466.1 | — ; — | — / — ; — (—) |
+| 152 | 0 | `199c[210] 262c[272] 188c[198] 232c[249] 99t[190]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 188225.0 | — ; — | — / — ; — (—) |
+| 167 | 0 | `65c[255] 66c[263] 62c[260] 55c[267] 85t[165]` | 332 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 206219.7 | — ; — | — / — ; — (—) |
+
+#### `steer16agecaprsv32wmstrictacctpct15/run1` — 12 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | `4c[9] 10c[13] 5c[7] 9c[11] 82t[119]` | 292 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 117.7 | — ; — | — / — ; — (—) |
+| 15 | 0 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[112]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 17911.9 | — ; — | — / — ; — (—) |
+| 30 | 0 | `0c[1] 0c[1] 0c[0] 0c[1] 77T[130]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 37435.6 | — ; — | — / — ; — (—) |
+| 45 | 0 | `0c[1] 2c[3] 42c[43] 0c[0] 77T[124]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 55043.9 | — ; — | — / — ; — (—) |
+| 61 | 0 | `1c[47] 0c[42] 0c[43] 1c[44] 77T[131]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 75683.2 | — ; — | — / — ; — (—) |
+| 76 | 0 | `38c[57] 0c[21] 0c[15] 0c[18] 77T[115]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 96792.1 | — ; — | — / — ; — (—) |
+| 91 | 0 | `46c[49] 46c[48] 56c[59] 28c[30] 90t[147]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 115890.4 | — ; — | — / — ; — (—) |
+| 106 | 0 | `0c[8] 11c[34] 22c[43] 2c[16] 87t[155]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 137219.9 | — ; — | — / — ; — (—) |
+| 121 | 0 | `0c[92] 1c[96] 0c[76] 0c[98] 77T[130]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 155101.8 | — ; — | — / — ; — (—) |
+| 137 | 0 | `0c[58] 0c[107] 0c[59] 0c[67] 77T[153]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 178378.6 | — ; — | — / — ; — (—) |
+| 152 | 0 | `0c[140] 43c[147] 0c[139] 0c[66] 77T[131]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 208318.0 | — ; — | — / — ; — (—) |
+| 167 | 0 | `2c[175] 4c[191] 4c[227] 5c[166] 77T[193]` | 326 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 229896.5 | — ; — | — / — ; — (—) |
+
+#### `steer16pilotcaprsv32wmstrictacct/run2` — 10 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | `0c[25] 0c[28] 0c[35] 0c[40] 32T[113]` | 310 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 1617.9 | — ; — | — / — ; — (—) |
+| 3 | 0 | `2c[6] 2c[5] 3c[6] 6c[12] 34t[127]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 19942.9 | — ; — | — / — ; — (—) |
+| 5 | 0 | `0c[7] 0c[5] 5c[9] 2c[12] 32T[110]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 31376.2 | — ; — | — / — ; — (—) |
+| 8 | 0 | `0c[0] 0c[1] 0c[0] 0c[0] 33t[105]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 43424.3 | — ; — | — / — ; — (—) |
+| 11 | 0 | `10c[130] 8c[132] 13c[131] 8c[123] 33t[153]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 60724.6 | — ; — | — / — ; — (—) |
+| 13 | 0 | `6c[10] 2c[9] 5c[14] 4c[16] 34t[139]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 69053.8 | — ; — | — / — ; — (—) |
+| 16 | 0 | `1c[60] 3c[55] 0c[75] 2c[82] 32T[162]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 84222.4 | — ; — | — / — ; — (—) |
+| 18 | 0 | `0c[156] 0c[148] 0c[150] 0c[147] 32T[125]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 102662.0 | — ; — | — / — ; — (—) |
+| 21 | 0 | `0c[175] 0c[167] 0c[138] 0c[145] 32T[127]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 123564.9 | — ; — | — / — ; — (—) |
+| 24 | 0 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[120]` | 330 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 136475.4 | — ; — | — / — ; — (—) |
+
+#### `steer16pilotcaprsv32wmstrictacctpct15/run1` — 10 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | `11c[56] 34c[81] 11c[57] 13c[55] 77T[146]` | 314 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 1752.1 | — ; — | — / — ; — (—) |
+| 3 | 0 | `0c[2] 1c[4] 2c[6] 5c[18] 80t[181]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 17860.8 | — ; — | — / — ; — (—) |
+| 5 | 0 | `1c[10] 1c[19] 1c[25] 0c[51] 77T[183]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 28153.3 | — ; — | — / — ; — (—) |
+| 8 | 0 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[127]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 51738.8 | — ; — | — / — ; — (—) |
+| 11 | 0 | `0c[13] 0c[15] 36c[45] 1c[15] 77T[132]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 74601.6 | — ; — | — / — ; — (—) |
+| 13 | 0 | `0c[1] 0c[0] 0c[3] 0c[12] 77T[183]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 84099.9 | — ; — | — / — ; — (—) |
+| 16 | 0 | `0c[10] 0c[5] 0c[12] 0c[19] 77T[169]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 98064.2 | — ; — | — / — ; — (—) |
+| 18 | 0 | `0c[51] 0c[49] 0c[52] 0c[59] 77T[160]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 113653.7 | — ; — | — / — ; — (—) |
+| 21 | 0 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[132]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 136562.5 | — ; — | — / — ; — (—) |
+| 24 | 0 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[170]` | 342 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 155631.4 | — ; — | — / — ; — (—) |
+
+### Phase-A sampler series (rd26_table.py --series)
+
+#### `steer16agecaprsv32wmstrictacct/run1` — 12 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 3751 | `40c[78] 10c[79] 22c[82] 38c[102] 47t[99]` | 125 | 0.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 0.3 ; 4 | 0.0 / 1 | 0.0 / 0.0 | 0.0 / 0.1 |
+| 15 | 4430 | `13c[185] 9c[192] 12c[169] 7c[183] 39t[153]` | 48 | 12017.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 214.8 ; 17356 | 0.0 / 363 | 0.0 / 1.4 | 0.2 / 17.0 |
+| 30 | 3658 | `78c[82] 80c[83] 98c[101] 66c[71] 40t[118]` | 330 | 26685.5 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 449.6 ; 39046 | 0.0 / 737 | 0.0 / 2.8 | 0.4 / 32.0 |
+| 45 | 3346 | `16c[26] 11c[24] 24c[36] 4c[16] 35t[110]` | 58 | 43694.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 702.6 ; 62193 | 0.1 / 1140 | 0.1 / 4.5 | 0.5 / 47.0 |
+| 61 | 2474 | `2c[6] 5c[8] 3c[8] 6c[10] 32T[108]` | 16 | 60515.5 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 968.4 ; 82457 | 0.1 / 1555 | 0.1 / 7.1 | 0.8 / 63.6 |
+| 76 | 3413 | `0c[34] 0c[36] 28c[59] 0c[32] 38t[90]` | 34 | 79139.2 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1231.1 ; 105836 | 0.1 / 1975 | 0.2 / 8.6 | 1.0 / 78.7 |
+| 91 | 3802 | `26c[76] 17c[70] 25c[93] 29c[90] 49t[121]` | 114 | 96800.7 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1506.4 ; 128126 | 0.2 / 2390 | 0.2 / 9.7 | 1.1 / 93.2 |
+| 106 | 2755 | `0c[38] 0c[40] 0c[35] 0c[43] 32T[86]` | 0 | 119039.3 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1778.9 ; 154934 | 0.2 / 2806 | 0.3 / 10.9 | 1.2 / 107.6 |
+| 121 | 3601 | `12c[31] 56c[78] 34c[57] 10c[29] 52t[137]` | 132 | 140144.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2057.8 ; 179340 | 0.2 / 3226 | 0.3 / 12.5 | 1.4 / 123.4 |
+| 136 | 3676 | `149c[165] 121c[132] 190c[203] 107c[120] 79t[174]` | 614 | 161466.1 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2354.4 ; 202783 | 0.2 / 3711 | 0.4 / 13.3 | 1.5 / 136.3 |
+| 152 | 3484 | `199c[210] 262c[272] 188c[198] 232c[249] 99t[190]` | 948 | 188225.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2711.9 ; 229382 | 0.2 / 4221 | 0.4 / 14.3 | 1.6 / 148.7 |
+| 167 | 3606 | `65c[255] 66c[263] 62c[260] 55c[267] 85t[165]` | 301 | 206219.7 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 3011.3 ; 250515 | 0.2 / 4684 | 0.4 / 16.8 | 1.9 / 163.1 |
+
+#### `steer16agecaprsv32wmstrictacctpct15/run1` — 12 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 3181 | `4c[9] 10c[13] 5c[7] 9c[11] 82t[119]` | 33 | 117.7 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 0.7 ; 159 | 0.0 / 1 | 0.0 / 0.0 | 0.0 / 0.4 |
+| 15 | 2615 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[112]` | 0 | 17911.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 224.9 ; 21064 | 0.1 / 356 | 0.1 / 1.7 | 0.2 / 16.4 |
+| 30 | 2850 | `0c[1] 0c[1] 0c[0] 0c[1] 77T[130]` | 0 | 37435.6 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 452.3 ; 43797 | 0.1 / 735 | 0.1 / 4.0 | 0.5 / 31.2 |
+| 45 | 3266 | `0c[1] 2c[3] 42c[43] 0c[0] 77T[124]` | 44 | 55043.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 696.5 ; 66023 | 0.1 / 1137 | 0.2 / 6.2 | 0.7 / 47.5 |
+| 61 | 2592 | `1c[47] 0c[42] 0c[43] 1c[44] 77T[131]` | 2 | 75683.2 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 976.2 ; 88285 | 0.1 / 1551 | 0.2 / 7.8 | 0.9 / 63.7 |
+| 76 | 3366 | `38c[57] 0c[21] 0c[15] 0c[18] 77T[115]` | 38 | 96792.1 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1257.8 ; 110954 | 0.1 / 1976 | 0.3 / 11.8 | 1.3 / 80.2 |
+| 91 | 3551 | `46c[49] 46c[48] 56c[59] 28c[30] 90t[147]` | 189 | 115890.4 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1530.0 ; 133808 | 0.2 / 2395 | 0.4 / 16.5 | 1.9 / 95.5 |
+| 106 | 2701 | `0c[8] 11c[34] 22c[43] 2c[16] 87t[155]` | 45 | 137219.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1820.8 ; 157480 | 0.3 / 2811 | 0.5 / 19.0 | 2.1 / 111.8 |
+| 121 | 3744 | `0c[92] 1c[96] 0c[76] 0c[98] 77T[130]` | 1 | 155101.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2096.6 ; 178009 | 0.3 / 3232 | 0.6 / 21.3 | 2.4 / 127.9 |
+| 137 | 2728 | `0c[58] 0c[107] 0c[59] 0c[67] 77T[153]` | 0 | 178378.6 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2444.9 ; 201738 | 0.3 / 3713 | 0.7 / 23.8 | 2.6 / 139.6 |
+| 152 | 1647 | `0c[140] 43c[147] 0c[139] 0c[66] 77T[131]` | 43 | 208318.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 2842.9 ; 228883 | 0.3 / 4207 | 0.8 / 28.0 | 2.8 / 151.6 |
+| 167 | 2246 | `2c[175] 4c[191] 4c[227] 5c[166] 77T[193]` | 15 | 229896.5 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 3156.3 ; 252925 | 0.3 / 4661 | 0.8 / 31.6 | 3.1 / 167.5 |
+
+#### `steer16pilotcaprsv32wmstrictacct/run2` — 10 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 1117 | `0c[25] 0c[28] 0c[35] 0c[40] 32T[113]` | 0 | 1617.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 4.0 ; 611 | 0.0 / 1 | 0.0 / 0.0 | 0.0 / 0.4 |
+| 3 | 473 | `2c[6] 2c[5] 3c[6] 6c[12] 34t[127]` | 15 | 19942.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 189.4 ; 13382 | 1.0 / 71 | 5.6 / 38.2 | 6.8 / 5.1 |
+| 5 | 452 | `0c[7] 0c[5] 5c[9] 2c[12] 32T[110]` | 7 | 31376.2 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 296.2 ; 23343 | 1.4 / 121 | 7.3 / 61.2 | 10.3 / 9.2 |
+| 8 | 710 | `0c[0] 0c[1] 0c[0] 0c[0] 33t[105]` | 1 | 43424.3 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 446.0 ; 33516 | 2.3 / 182 | 10.9 / 100.4 | 16.6 / 14.2 |
+| 11 | 1866 | `10c[130] 8c[132] 13c[131] 8c[123] 33t[153]` | 40 | 60724.6 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 585.5 ; 45600 | 3.8 / 253 | 15.5 / 129.3 | 23.1 / 19.3 |
+| 13 | 551 | `6c[10] 2c[9] 5c[14] 4c[16] 34t[139]` | 19 | 69053.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 725.7 ; 54499 | 4.6 / 320 | 18.4 / 156.4 | 28.6 / 23.2 |
+| 16 | 1023 | `1c[60] 3c[55] 0c[75] 2c[82] 32T[162]` | 6 | 84222.4 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 864.2 ; 64711 | 5.3 / 384 | 21.8 / 184.2 | 33.6 / 26.7 |
+| 18 | 3264 | `0c[156] 0c[148] 0c[150] 0c[147] 32T[125]` | 0 | 102662.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 988.1 ; 78074 | 5.8 / 429 | 25.2 / 208.1 | 39.0 / 31.1 |
+| 21 | 2287 | `0c[175] 0c[167] 0c[138] 0c[145] 32T[127]` | 0 | 123564.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1144.9 ; 91343 | 6.9 / 503 | 31.0 / 243.1 | 46.9 / 36.5 |
+| 24 | 427 | `0c[0] 0c[0] 0c[0] 0c[0] 32T[120]` | 0 | 136475.4 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1284.2 ; 103928 | 8.1 / 572 | 35.1 / 269.5 | 51.5 / 40.9 |
+
+#### `steer16pilotcaprsv32wmstrictacctpct15/run1` — 10 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 2122 | `11c[56] 34c[81] 11c[57] 13c[55] 77T[146]` | 69 | 1752.1 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 3.8 ; 666 | 0.0 / 2 | 0.0 / 0.1 | 0.1 / 0.1 |
+| 3 | 781 | `0c[2] 1c[4] 2c[6] 5c[18] 80t[181]` | 11 | 17860.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 184.5 ; 14319 | 1.8 / 72 | 6.4 / 34.2 | 8.7 / 4.7 |
+| 5 | 883 | `1c[10] 1c[19] 1c[25] 0c[51] 77T[183]` | 3 | 28153.3 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 304.5 ; 23899 | 2.7 / 119 | 8.3 / 53.5 | 13.2 / 8.9 |
+| 8 | 629 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[127]` | 0 | 51738.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 467.9 ; 39277 | 4.2 / 180 | 14.6 / 88.2 | 20.7 / 13.4 |
+| 11 | 1547 | `0c[13] 0c[15] 36c[45] 1c[15] 77T[132]` | 37 | 74601.6 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 629.9 ; 52320 | 6.2 / 249 | 20.8 / 115.4 | 27.8 / 18.8 |
+| 13 | 1804 | `0c[1] 0c[0] 0c[3] 0c[12] 77T[183]` | 0 | 84099.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 776.4 ; 63000 | 7.2 / 315 | 24.6 / 150.8 | 35.6 / 23.7 |
+| 16 | 743 | `0c[10] 0c[5] 0c[12] 0c[19] 77T[169]` | 0 | 98064.2 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 950.4 ; 75518 | 8.4 / 378 | 29.2 / 187.6 | 42.1 / 28.1 |
+| 18 | 2221 | `0c[51] 0c[49] 0c[52] 0c[59] 77T[160]` | 0 | 113653.7 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1076.0 ; 86445 | 9.1 / 427 | 31.9 / 214.5 | 47.6 / 31.2 |
+| 21 | 1652 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[132]` | 0 | 136562.5 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1247.9 ; 101321 | 10.8 / 500 | 39.4 / 248.5 | 55.6 / 37.7 |
+| 24 | 686 | `0c[0] 0c[0] 0c[0] 0c[0] 77T[170]` | 0 | 155631.4 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 1404.8 ; 116539 | 12.3 / 568 | 44.8 / 271.2 | 61.2 / 41.4 |
+
+## Batch B2 — 64 GiB production mix, r = 32 against 15 % (steer16)
+
+### The new columns (f30_table.py --redirect)
+
+| run | rule | fresh claims (forced): churn → end ; first open (min) | regions label / page_owner: churn → end ; clean (po) end | breaches | strict refusals (k) ; redirect claim / steal / fail (k) | held: relabel / bootrd / whole (k) | guard refusals: plain / bulk / redirected | R4: nm_refused_strict / nm_walk_refused | Normal boot region: boot_nm ; nm → ; whole free → (pA-aged → end) | THP churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) | allocstall run | compact stall / success / fail churn (k) | kswapd / kcompactd CPU s churn |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct-64g/run1` | r = 32, wm 32 strict + wm_account | (churn not finished) | | | | | | | | | | | | |
+| `steer16agecaprsv32wmstrictacctpct15-64g/run1` | r = 77 (15 %), wm 32 strict + wm_account | (churn not finished) | | | | | | | | | | | | |
+
+### 26's columns (rd26_table.py)
+
+| run | rule | fresh claims (forced): churn → end | regions label / page_owner: after churn → end | clean regions (page_owner), end | breaches ; guard refusals | strict refusals (k) ; redirect claim / steal / fail (k) | kswapd wakes from refusals ; wm denials (k) | churn work: compiles / cache passes / tree cycles / anon rounds | THP faults churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) ; pgscan direct (M) | allocstall run | compact_stall / success / fail churn (k) | kswapd / kcompactd CPU s churn ; pageoutrun run | kcompactd wakes churn ; wm passes ; kswapd unbalanced (k) | THP probe p99 µs ; 1 GiB got, end |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct-64g/run1` | r = 32, wm 32 strict + wm_account + refuse_kswapd | (churn not finished) | | | | | | | | | | | | | | |
+| `steer16agecaprsv32wmstrictacctpct15-64g/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | (churn not finished) | | | | | | | | | | | | | | |
+
+### Where the whole-block picks went (rd26_table.py --pick)
+
+| run | rule | mov_picks (k) | head clean / tainted (k) | redirect clean / tainted | deferred (k) | refused strict (k) = share of picks | redirect claim / steal / fail (k) | guard refusals | overrides | walk miss | index_check (end) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct-64g/run1` | r = 32, wm 32 strict + wm_account + refuse_kswapd | (churn not finished) | | | | | | | | | |
+| `steer16agecaprsv32wmstrictacctpct15-64g/run1` | r = 77, wm 32 strict + wm_account + refuse_kswapd | (churn not finished) | | | | | | | | | |
+
+### Cost side (wm_table.py --cost; every run of each arm is listed)
+
+| run | rule | kswapd CPU s churn / run | kcompactd CPU s churn / run | kcompactd wakes ; daemon migrate / free scanned (M) churn | pgmigrate_success churn (k) | wm: wakeups ; passes ; no-progress ; backoffs | wm blocks tainted / clean | wm: kswapd unbalanced ; suit continue ; finish continue (k) | wm migrate / free scanned (M) | compact_stall / success / fail run (k) | pgsteal kswapd / direct run (M) | allocstall run | THP fallback / alloc run (k) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `steer16agecaprsv32wmstrictacct-64g/run1` | r = 32, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+| `steer16agecaprsv32wmstrictacctpct15-64g/run1` | r = 77, wm 32 strict | (churn not finished) | | | | | | | | | | | |
+
+### Per-region taint after the churn and at the end
+
+
+#### `steer16agecaprsv32wmstrictacct-64g/run1`
+
+(no taint files)
+
+#### `steer16agecaprsv32wmstrictacctpct15-64g/run1`
+
+(no taint files)
+
+### Phase-A sampler series (f30_table.py --series)
+
+#### `steer16agecaprsv32wmstrictacct-64g/run1` — 4 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | `394c[394] 9c[9] 14c[14] 15c[15] 23c[23] 15c[15] 30c[30] 23c[23] 23c[23] 28c[28] 16c[16] 21c[21] 24c[24] 20c[20] 13c[13] 19c[19] 19c[19] 26c[26] 22c[22] 13c[13] 95c[95] 98c[98] 100c[100] 101c[101] 145c[145] 151c[151] 62c[62] 39c[39] 200c[200] 186c[186] 78c[78] 32c[32] 0c[0] 44c[44] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 67t[163] 0T[142] 0T[103] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 0.0 | — ; — | — / — ; — (—) |
+| 16 | 2 | `78c[108] 116c[144] 122c[156] 92c[113] 98c[112] 112c[145] 110c[125] 98c[121] 104c[126] 114c[130] 112c[137] 118c[142] 104c[126] 118c[136] 100c[126] 114c[139] 114c[132] 92c[118] 110c[137] 96c[134] 102c[136] 96c[123] 114c[146] 82c[119] 106c[142] 88c[115] 116c[152] 100c[134] 90c[151] 70c[100] 94c[138] 118c[148] 104c[131] 100c[133] 76c[173] 72c[156] 90c[171] 98c[181] 72c[157] 92c[184] 72c[155] 84c[148] 74c[157] 96c[191] 88c[177] 86c[161] 82c[186] 88c[178] 90c[179] 74c[172] 90c[172] 88c[185] 72c[169] 78c[172] 74c[192] 52c[178] 64c[209] 173t[349] 0T[145] 1T[78] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 0.8 | — ; — | — / — ; — (—) |
+| 31 | 2 | `166c[234] 202c[271] 188c[244] 192c[255] 172c[241] 218c[275] 186c[249] 198c[263] 212c[259] 200c[255] 210c[269] 222c[283] 230c[287] 202c[257] 194c[258] 186c[254] 186c[259] 208c[262] 184c[248] 182c[258] 198c[253] 180c[241] 156c[236] 152c[238] 154c[244] 134c[208] 176c[246] 150c[240] 170c[266] 170c[255] 160c[257] 160c[232] 156c[225] 178c[269] 162c[246] 150c[256] 140c[240] 124c[223] 124c[234] 159c[260] 156c[263] 150c[247] 142c[250] 162c[257] 140c[246] 174c[281] 148c[245] 148c[274] 148c[262] 154c[262] 182c[285] 142c[257] 166c[266] 126c[244] 134c[263] 110c[250] 104c[294] 185t[368] 0T[164] 1T[102] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 1.3 | — ; — | — / — ; — (—) |
+| 46 | 2 | `306c[319] 286c[299] 292c[303] 270c[278] 294c[303] 262c[276] 268c[277] 262c[272] 274c[285] 266c[280] 260c[267] 270c[280] 262c[275] 238c[250] 286c[295] 234c[248] 238c[252] 252c[261] 216c[226] 229c[240] 264c[272] 252c[262] 198c[211] 214c[227] 222c[233] 228c[240] 226c[236] 234c[248] 210c[226] 198c[212] 216c[227] 214c[224] 214c[232] 174c[189] 212c[225] 238c[252] 228c[238] 226c[239] 208c[218] 202c[216] 230c[243] 224c[233] 224c[236] 210c[221] 221c[233] 206c[220] 212c[224] 208c[220] 182c[199] 228c[242] 206c[221] 186c[196] 204c[217] 212c[219] 192c[201] 150c[160] 86c[98] 185t[322] 0T[161] 1T[100] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 2.2 | — ; — | — / — ; — (—) |
+
+#### `steer16agecaprsv32wmstrictacctpct15-64g/run1` — 4 samples
+
+| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | `398c[403] 2c[44] 2c[55] 0c[54] 0c[55] 8c[63] 6c[55] 0c[56] 2c[62] 10c[69] 4c[55] 10c[72] 8c[62] 4c[65] 18c[78] 18c[84] 8c[75] 6c[63] 10c[37] 12c[71] 78c[136] 104c[166] 96c[158] 34c[93] 50c[106] 118c[179] 0c[93] 0c[79] 0c[81] 0c[79] 0c[66] 2c[21] 0c[0] 236c[236] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 66T[149] 0T[157] 0T[113] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 0.0 | — ; — | — / — ; — (—) |
+| 16 | 2 | `176c[190] 206c[227] 220c[239] 222c[241] 204c[223] 204c[245] 146c[217] 202c[264] 170c[239] 150c[219] 176c[234] 140c[205] 196c[247] 166c[240] 184c[247] 118c[185] 156c[221] 164c[223] 170c[251] 132c[212] 152c[205] 144c[198] 188c[257] 170c[242] 170c[238] 174c[244] 172c[232] 170c[216] 168c[235] 172c[224] 172c[237] 148c[214] 202c[270] 170c[239] 118c[207] 146c[223] 178c[247] 162c[248] 168c[250] 182c[243] 172c[243] 152c[239] 158c[227] 150c[236] 138c[217] 138c[222] 165c[251] 134c[225] 154c[235] 178c[264] 160c[250] 134c[252] 164c[246] 142c[230] 160c[251] 128c[260] 86c[282] 174t[349] 0T[154] 1T[93] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 0.7 | — ; — | — / — ; — (—) |
+| 31 | 2 | `258c[271] 292c[306] 260c[270] 268c[276] 282c[294] 280c[302] 250c[302] 222c[286] 246c[313] 232c[297] 256c[325] 248c[319] 246c[309] 244c[300] 260c[319] 232c[297] 236c[301] 240c[318] 266c[323] 246c[325] 234c[293] 232c[313] 262c[328] 216c[293] 226c[302] 230c[304] 250c[321] 210c[283] 216c[297] 244c[309] 226c[299] 228c[294] 232c[299] 232c[310] 242c[318] 250c[327] 248c[314] 200c[280] 240c[320] 230c[308] 220c[297] 216c[290] 244c[314] 224c[307] 216c[316] 222c[312] 220c[305] 262c[346] 212c[295] 216c[316] 244c[339] 214c[298] 230c[326] 214c[305] 214c[314] 194c[316] 124c[331] 183t[373] 0T[162] 1T[99] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 1.5 | — ; — | — / — ; — (—) |
+| 46 | 2 | `218c[238] 256c[270] 227c[241] 206c[225] 240c[258] 245c[263] 252c[266] 220c[241] 232c[250] 242c[263] 223c[241] 214c[232] 251c[266] 242c[261] 257c[277] 244c[260] 224c[240] 237c[253] 224c[243] 240c[259] 259c[271] 222c[242] 242c[257] 241c[257] 235c[251] 248c[263] 234c[247] 212c[233] 214c[235] 220c[242] 204c[230] 183c[207] 183c[212] 150c[183] 172c[202] 132c[169] 167c[200] 180c[210] 172c[207] 170c[204] 152c[186] 162c[193] 155c[186] 173c[204] 175c[204] 171c[203] 154c[188] 170c[200] 178c[206] 138c[173] 128c[165] 154c[190] 169c[201] 166c[199] 184c[214] 135c[176] 84c[141] 184t[318] 0T[163] 1T[100] 0T[0]` | 512 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / — | 0 / 0 | 1.9 | — ; — | — / — ; — (—) |
+
+### Phase-A sampler series (rd26_table.py --series)
+
+#### `steer16agecaprsv32wmstrictacct-64g/run1` — 4 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 31462 | `394c[394] 9c[9] 14c[14] 15c[15] 23c[23] 15c[15] 30c[30] 23c[23] 23c[23] 28c[28] 16c[16] 21c[21] 24c[24] 20c[20] 13c[13] 19c[19] 19c[19] 26c[26] 22c[22] 13c[13] 95c[95] 98c[98] 100c[100] 101c[101] 145c[145] 151c[151] 62c[62] 39c[39] 200c[200] 186c[186] 78c[78] 32c[32] 0c[0] 44c[44] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 67t[163] 0T[142] 0T[103] 0T[0]` | 13909 | 0.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 0.0 ; 0 | 0.0 / 14 | 0.0 / 0.0 | 0.0 / 0.0 |
+| 16 | 21092 | `78c[108] 116c[144] 122c[156] 92c[113] 98c[112] 112c[145] 110c[125] 98c[121] 104c[126] 114c[130] 112c[137] 118c[142] 104c[126] 118c[136] 100c[126] 114c[139] 114c[132] 92c[118] 110c[137] 96c[134] 102c[136] 96c[123] 114c[146] 82c[119] 106c[142] 88c[115] 116c[152] 100c[134] 90c[151] 70c[100] 94c[138] 118c[148] 104c[131] 100c[133] 76c[173] 72c[156] 90c[171] 98c[181] 72c[157] 92c[184] 72c[155] 84c[148] 74c[157] 96c[191] 88c[177] 86c[161] 82c[186] 88c[178] 90c[179] 74c[172] 90c[172] 88c[185] 72c[169] 78c[172] 74c[192] 52c[178] 64c[209] 173t[349] 0T[145] 1T[78] 0T[0]` | 5495 | 0.8 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 17.9 ; 110 | 0.0 / 1906 | 0.0 / 0.2 | 0.2 / 1.4 |
+| 31 | 33163 | `166c[234] 202c[271] 188c[244] 192c[255] 172c[241] 218c[275] 186c[249] 198c[263] 212c[259] 200c[255] 210c[269] 222c[283] 230c[287] 202c[257] 194c[258] 186c[254] 186c[259] 208c[262] 184c[248] 182c[258] 198c[253] 180c[241] 156c[236] 152c[238] 154c[244] 134c[208] 176c[246] 150c[240] 170c[266] 170c[255] 160c[257] 160c[232] 156c[225] 178c[269] 162c[246] 150c[256] 140c[240] 124c[223] 124c[234] 159c[260] 156c[263] 150c[247] 142c[250] 162c[257] 140c[246] 174c[281] 148c[245] 148c[274] 148c[262] 154c[262] 182c[285] 142c[257] 166c[266] 126c[244] 134c[263] 110c[250] 104c[294] 185t[368] 0T[164] 1T[102] 0T[0]` | 9730 | 1.3 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 36.9 ; 200 | 0.0 / 3762 | 0.0 / 0.9 | 0.4 / 2.5 |
+| 46 | 31470 | `306c[319] 286c[299] 292c[303] 270c[278] 294c[303] 262c[276] 268c[277] 262c[272] 274c[285] 266c[280] 260c[267] 270c[280] 262c[275] 238c[250] 286c[295] 234c[248] 238c[252] 252c[261] 216c[226] 229c[240] 264c[272] 252c[262] 198c[211] 214c[227] 222c[233] 228c[240] 226c[236] 234c[248] 210c[226] 198c[212] 216c[227] 214c[224] 214c[232] 174c[189] 212c[225] 238c[252] 228c[238] 226c[239] 208c[218] 202c[216] 230c[243] 224c[233] 224c[236] 210c[221] 221c[233] 206c[220] 212c[224] 208c[220] 182c[199] 228c[242] 206c[221] 186c[196] 204c[217] 212c[219] 192c[201] 150c[160] 86c[98] 185t[322] 0T[161] 1T[100] 0T[0]` | 13177 | 2.2 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 62.3 ; 348 | 0.0 / 5695 | 0.0 / 2.0 | 0.7 / 4.1 |
+
+#### `steer16agecaprsv32wmstrictacctpct15-64g/run1` — 4 samples
+
+| t (min) | MemFree MB | Normal free blocks per region (c clean, t ok, T below r) | Normal avail | strict refusals (k) | redirect claim / steal / fail (k) | guard refusals ; breaches | wm denials (k) ; kswapd wakes | THP fallback / alloc (k) | pgsteal direct / kswapd (M) | kswapd / kcompactd CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 33474 | `398c[403] 2c[44] 2c[55] 0c[54] 0c[55] 8c[63] 6c[55] 0c[56] 2c[62] 10c[69] 4c[55] 10c[72] 8c[62] 4c[65] 18c[78] 18c[84] 8c[75] 6c[63] 10c[37] 12c[71] 78c[136] 104c[166] 96c[158] 34c[93] 50c[106] 118c[179] 0c[93] 0c[79] 0c[81] 0c[79] 0c[66] 2c[21] 0c[0] 236c[236] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 512c[512] 66T[149] 0T[157] 0T[113] 0T[0]` | 13020 | 0.0 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 0.0 ; 0 | 0.0 / 12 | 0.0 / 0.0 | 0.0 / 0.0 |
+| 16 | 30732 | `176c[190] 206c[227] 220c[239] 222c[241] 204c[223] 204c[245] 146c[217] 202c[264] 170c[239] 150c[219] 176c[234] 140c[205] 196c[247] 166c[240] 184c[247] 118c[185] 156c[221] 164c[223] 170c[251] 132c[212] 152c[205] 144c[198] 188c[257] 170c[242] 170c[238] 174c[244] 172c[232] 170c[216] 168c[235] 172c[224] 172c[237] 148c[214] 202c[270] 170c[239] 118c[207] 146c[223] 178c[247] 162c[248] 168c[250] 182c[243] 172c[243] 152c[239] 158c[227] 150c[236] 138c[217] 138c[222] 165c[251] 134c[225] 154c[235] 178c[264] 160c[250] 134c[252] 164c[246] 142c[230] 160c[251] 128c[260] 86c[282] 174t[349] 0T[154] 1T[93] 0T[0]` | 9438 | 0.7 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 17.1 ; 107 | 0.0 / 1953 | 0.0 / 0.2 | 0.1 / 2.2 |
+| 31 | 38898 | `258c[271] 292c[306] 260c[270] 268c[276] 282c[294] 280c[302] 250c[302] 222c[286] 246c[313] 232c[297] 256c[325] 248c[319] 246c[309] 244c[300] 260c[319] 232c[297] 236c[301] 240c[318] 266c[323] 246c[325] 234c[293] 232c[313] 262c[328] 216c[293] 226c[302] 230c[304] 250c[321] 210c[283] 216c[297] 244c[309] 226c[299] 228c[294] 232c[299] 232c[310] 242c[318] 250c[327] 248c[314] 200c[280] 240c[320] 230c[308] 220c[297] 216c[290] 244c[314] 224c[307] 216c[316] 222c[312] 220c[305] 262c[346] 212c[295] 216c[316] 244c[339] 214c[298] 230c[326] 214c[305] 214c[314] 194c[316] 124c[331] 183t[373] 0T[162] 1T[99] 0T[0]` | 13504 | 1.5 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 31.8 ; 207 | 0.0 / 3824 | 0.0 / 0.4 | 0.2 / 3.1 |
+| 46 | 29886 | `218c[238] 256c[270] 227c[241] 206c[225] 240c[258] 245c[263] 252c[266] 220c[241] 232c[250] 242c[263] 223c[241] 214c[232] 251c[266] 242c[261] 257c[277] 244c[260] 224c[240] 237c[253] 224c[243] 240c[259] 259c[271] 222c[242] 242c[257] 241c[257] 235c[251] 248c[263] 234c[247] 212c[233] 214c[235] 220c[242] 204c[230] 183c[207] 183c[212] 150c[183] 172c[202] 132c[169] 167c[200] 180c[210] 172c[207] 170c[204] 152c[186] 162c[193] 155c[186] 173c[204] 175c[204] 171c[203] 154c[188] 170c[200] 178c[206] 138c[173] 128c[165] 154c[190] 169c[201] 166c[199] 184c[214] 135c[176] 84c[141] 184t[318] 0T[163] 1T[100] 0T[0]` | 11489 | 1.9 | 0.0 / 0.0 / 0.0 | 0 ; 0 | 42.1 ; 303 | 0.0 / 5710 | 0.0 / 0.5 | 0.4 / 4.5 |
