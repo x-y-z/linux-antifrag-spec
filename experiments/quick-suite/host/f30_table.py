@@ -42,7 +42,7 @@ def steer_section(text):
             d['evac'][w[1]] = e
         elif w[0] == 'zone' and 'index_check' in w: d.setdefault('index', []).append(w[1] + ':' + w[w.index('index_check') + 1])
         elif w[0] == 'steer_nonmovable':
-            for k in ('reserve', 'wm_blocks', 'reserve_strict', 'redirect', 'wm_account', 'refuse_kswapd', 'r_relabel', 'redirect_boot',
+            for k in ('reserve', 'wm_blocks', 'reserve_strict', 'redirect', 'wm_account', 'refuse_kswapd', 'r_relabel', 'redirect_boot', 'redirect_whole',
                       'reserve_pct', 'wm_pct', 'evacuate', 'evac_index'):
                 m = re.search(r'\b%s (\d+)' % k, line); d[k] = int(m.group(1)) if m else 0
             m = re.search(r' strict (\d+)', line); d['strict'] = int(m.group(1)) if m else d['reserve_strict']
@@ -119,6 +119,7 @@ def rule(st):
     extra = [k for k in ('redirect', 'wm_account') if st.get(k)]
     if st.get('redirect') and st.get('r_relabel'): extra.append(f"r_relabel {st['r_relabel']}")
     if st.get('redirect_boot'): extra.append('redirect_boot')
+    if st.get('redirect_whole'): extra.append('redirect_whole')
     if st.get('evacuate'): extra.append(f"evacuate {st['evacuate']}" + (' + index' if st.get('evac_index') else ''))
     return r + (' + ' + ' + '.join(extra) if extra else '')
 def end_tag(run):
@@ -127,7 +128,7 @@ def end_tag(run):
     return None
 
 def header_redirect():
-    print('| run | rule | fresh claims (forced): churn → end ; first open (min) | regions label / page_owner: churn → end ; clean (po) end | breaches | strict refusals (k) ; redirect claim / steal / fail (k) | held: relabel / bootrd (k) | guard refusals: plain / bulk / redirected | R4: nm_refused_strict / nm_walk_refused | Normal boot region: boot_nm ; nm → ; whole free → (pA-aged → end) | THP churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) | allocstall run | compact stall / success / fail churn (k) | kswapd / kcompactd CPU s churn |')
+    print('| run | rule | fresh claims (forced): churn → end ; first open (min) | regions label / page_owner: churn → end ; clean (po) end | breaches | strict refusals (k) ; redirect claim / steal / fail (k) | held: relabel / bootrd / whole (k) | guard refusals: plain / bulk / redirected | R4: nm_refused_strict / nm_walk_refused | Normal boot region: boot_nm ; nm → ; whole free → (pA-aged → end) | THP churn: fallback / alloc (k) = share | pgsteal direct / kswapd churn (M) | allocstall run | compact stall / success / fail churn (k) | kswapd / kcompactd CPU s churn |')
     print('|---|' + '---|' * 14)
 def row_redirect(arm, run):
     name = f'`{arm}/{os.path.basename(run)}`'
@@ -139,7 +140,7 @@ def row_redirect(arm, run):
     poE = po_regions(run, endt)
     fresh = f"{w(sA,'claim_fresh')} ({w(sA,'claim_fresh_forced')}) → {w(sE,'claim_fresh')} ({w(sE,'claim_fresh_forced')}) ; {fmt(first_open(run))}"
     rd = f"{w(sE,'mov_refused_strict',1,1000)} ; {w(sE,'mov_redirect_claim',1,1000)} / {w(sE,'mov_redirect_steal',1,1000)} / {w(sE,'mov_redirect_fail',1,1000)}"
-    held = f"{w(sE,'mov_relabel_held',1,1000)} / {w(sE,'mov_bootrd_held',1,1000)}"
+    held = f"{w(sE,'mov_relabel_held',1,1000)} / {w(sE,'mov_bootrd_held',1,1000)} / {w(sE,'mov_whole_held',1,1000)}"
     guard = f"{w(sE,'mov_guard_refused')} / {w(sE,'mov_guard_bulk')} / {w(sE,'mov_redirect_guard')}"
     r4 = f"{w(sE,'nm_refused_strict')} / {w(sE,'nm_walk_refused')}"
     bA, bE = boot_region(sA), boot_region(sE)
@@ -192,7 +193,7 @@ def series(arm, run):
     files = sorted(glob.glob(os.path.join(run, 'age', 'sample-*.txt')))
     if not files: return
     print(f'\n#### `{arm}/{os.path.basename(run)}` — {len(files)} samples\n')
-    print('| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |')
+    print('| t (min) | claim_fresh | Normal free blocks per region | boot region nm | redirect claim / steal / fail (k) | held relabel / bootrd / whole (k) | guard plain / bulk | strict refusals (k) | mov_blocks ; mixed_pages (tainted Normal) | evac migrated (k) / scanned (M) ; sweeps (stuck) |')
     print('|---|---|---|---|---|---|---|---|---|---|')
     for f in files:
         s = open(f).read(); t = int(re.search(r' t=(\d+)', s).group(1))
@@ -200,10 +201,10 @@ def series(arm, run):
         b = boot_region(st); e = st['evac'].get('Normal', {})
         idx = b[0] if b else None
         g = f"{e.get('mov_blocks', ['—'] * 8)[idx] if e and idx is not None else '—'} ; {e.get('mixed_pages', ['—'] * 8)[idx] if e and idx is not None and 'mixed_pages' in e else '—'}"
-        print('| %d | %s | `%s` | %s | %s / %s / %s | %s / %s | %s / %s | %s | %s | %s / %s ; %s (%s) |' % (
+        print('| %d | %s | `%s` | %s | %s / %s / %s | %s / %s / %s | %s / %s | %s | %s | %s / %s ; %s (%s) |' % (
             t // 60, w(st, 'claim_fresh'), ' '.join(x for x in st['free'].get('Normal', ['—']) if re.match(r'\d+[ctT]\[', x)),
             b[2] if b else '—', w(st, 'mov_redirect_claim', 1, 1000), w(st, 'mov_redirect_steal', 1, 1000), w(st, 'mov_redirect_fail', 1, 1000),
-            w(st, 'mov_relabel_held', 1, 1000), w(st, 'mov_bootrd_held', 1, 1000), w(st, 'mov_guard_refused'), w(st, 'mov_guard_bulk'),
+            w(st, 'mov_relabel_held', 1, 1000), w(st, 'mov_bootrd_held', 1, 1000), w(st, 'mov_whole_held', 1, 1000), w(st, 'mov_guard_refused'), w(st, 'mov_guard_bulk'),
             w(st, 'mov_refused_strict', 1, 1000), g, w(st, 'evac_migrated', 0, 1000), w(st, 'evac_migrate_scanned', 2, 1e6),
             w(st, 'evac_sweeps'), w(st, 'evac_sweeps_stuck')))
 

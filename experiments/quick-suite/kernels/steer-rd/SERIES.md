@@ -41,6 +41,23 @@ The first form (patches 1–12, build `steer10`, arms `steer10…rsv32wmstrict`)
     cd /raid/ziy/src/linux-steer-rd16 && git am kernels/steer-rd/0016-*.patch
     KSRC=/raid/ziy/src/linux-steer-rd16 KBUILD=/raid/ziy/build/linux-steer16 qemu-img/build-kernel.sh
 
+`0018-*.patch` applies on patch 16 (same worktree and branch `steer-rd16`, commit 16b1d461421a; build stem `steer18`,
+`/raid/ziy/build/linux-steer18`, `.config` copied from `linux-steer16`). One sysctl, default 0:
+
+* `vm.steer_redirect_whole` — with the redirect on, a redirected refusal may take only a whole free non-movable block above the
+  reserve (the `relabel` step of `KRules.strict`); the kernel's claim of a more-than-half-free block at buddy orders below the
+  pageblock (`try_to_claim_block()`) and the single-buddy steal fail as the strict refusal did. The plain fallback (Movable lists
+  empty at every order) keeps the kernel's rule. Counter `mov_whole_held`. Why: findings/30 §4.2 — batch R1 found that the
+  redirect empties the boot region's non-movable pool through that half-free claim, which no whole-block rule (patch 15's guard,
+  patch 16's two variants) reaches; `mov_relabel_held` and `mov_bootrd_held` read 0.
+
+    cd /raid/ziy/src/linux-steer-rd16 && git am kernels/steer-rd/0018-*.patch
+    KSRC=/raid/ziy/src/linux-steer-rd16 KBUILD=/raid/ziy/build/linux-steer18 qemu-img/build-kernel.sh
+
+Suite token `whole` (`guest/suite_wm30b.sh`, `KERNEL=steer18`): arms of findings/30 §4.5 (batch R4, `host/f30_plan2.sh`):
+`steer18pilotcaprsv32wmstrictacct` (v2), `…rediracct` (redirect as 26), `…acctwhole` (redirect of whole blocks only),
+`…acctbootrdwhole` (boot-confined + whole only).
+
 Suite tokens (`guest/suite_wm30.sh`, `guest/suite_big30.sh`; `KERNEL=steer16` in the batch spec): `relabel[<N>]` (bare = 3 × rsv),
 `bootrd` (redirect + boot confinement), `pct<N>` (after `rsv<N>`, which it overrides). Arms of findings/30: `steer16pilotcaprsv32wmstrictacct`
 (v2), `…rediracct` (redirect as 26), `…rediracctrelabel` (threshold 3r = 96), `…acctbootrd` (boot-confined); `steer16{age,pilot}caprsv32wmstrictacct[pct15]`

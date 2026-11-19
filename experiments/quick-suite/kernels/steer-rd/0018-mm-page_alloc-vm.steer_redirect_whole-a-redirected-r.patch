@@ -1,0 +1,136 @@
+From 16b1d461421a7c3b91c9e9e3dbd41d7a90cfa672 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Thu, 19 Nov 2026 07:07:18 +0000
+Subject: [PATCH] =?UTF-8?q?mm/page=5Falloc:=20vm.steer=5Fredirect=5Fwhole?=
+ =?UTF-8?q?=20=E2=80=94=20a=20redirected=20refusal=20takes=20whole=20block?=
+ =?UTF-8?q?s=20only=20(steer-wm=20patch=2018)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+findings/30's first batch found that patch 15's redirect empties the boot
+region's non-movable pool (316 -> 238 labels in three minutes) through the
+kernel's own claim of a more-than-half-free block at buddy orders below the
+pageblock (try_to_claim_block) and the single-buddy steal, paths that no
+whole-block rule reaches: patch 16's relabel threshold and boot confinement
+never fired (mov_relabel_held 0, mov_bootrd_held 0) because the whole free
+blocks they govern sat at the reserve floor.
+
+vm.steer_redirect_whole (default 0): with the redirect on, a redirected
+refusal may take only a whole free non-movable block above the reserve —
+a relabel step of KRules.strict — and otherwise fails as the strict refusal
+did; the plain fallback (Movable lists empty at every order) keeps the
+kernel's rule. Counter mov_whole_held; the debugfs header prints the knob.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 40 ++++++++++++++++++++++++++++++++++------
+ 1 file changed, 34 insertions(+), 6 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3fb47867df34..e16a80a4aedf 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -686,6 +686,15 @@ int steer_refuse_kswapd __read_mostly;
+  * keeps its whole free non-movable blocks for the non-movable side. Counter
+  * mov_bootrd_held.
+  *
++ * vm.steer_redirect_whole (patch 18): with the redirect on, a redirected
++ * refusal may take only a whole free non-movable block above the reserve
++ * (a relabel step of KRules.strict); the kernel's claim of a more-than-half-
++ * free block at buddy orders below the pageblock (try_to_claim_block) and
++ * the single-buddy steal, which findings/30 found to be the path that empties
++ * the boot region's non-movable pool and which no whole-block rule governs,
++ * fail as the strict refusal did. The plain fallback (Movable lists empty
++ * at every order) keeps the kernel's rule. Counter mov_whole_held.
++ *
+  * vm.steer_reserve_pct (0 = vm.steer_reserve as set): the reserve as a
+  * fraction of the region, r = ceil(pct × pageblocks per region / 100), so
+  * that r scales with the machine the way the non-movable peak does
+@@ -703,6 +712,7 @@ int steer_refuse_kswapd __read_mostly;
+  */
+ int steer_r_relabel __read_mostly;
+ int steer_redirect_boot __read_mostly;
++int steer_redirect_whole __read_mostly;
+ int steer_reserve_pct __read_mostly;
+ int steer_wm_pct __read_mostly;
+ static DEFINE_PER_CPU(bool, steer_bulk_cont);	/* __rmqueue() entered in a claim / steal mode: a bulk refill's continuation (patch 16) */
+@@ -716,7 +726,7 @@ static const char * const steer_wm_stat_name[NR_STEER_WM_STATS] = {
+ 	"wm_finish_continue", "wm_soft_fallback", "wm_migrate_scanned", "wm_free_scanned" };
+ static DEFINE_PER_CPU(bool, steer_refused);	/* set under zone->lock by steer_mov_pick(), read by __rmqueue() */
+ static DEFINE_PER_CPU(bool, steer_norefuse);	/* __rmqueue(): retry without the strict refusal (ALLOC_OOM / ALLOC_NO_WATERMARKS) */
+-static DEFINE_PER_CPU(bool, steer_redirecting);	/* __rmqueue(): this fallback is a redirected refusal (patch 15, counters only) */
++static DEFINE_PER_CPU(bool, steer_redirecting);	/* __rmqueue(): this fallback is a redirected refusal (patch 15: counters; patch 18: whole blocks only) */
+ 
+ void steer_wm_add(enum steer_wm_stat s, long n)
+ {
+@@ -769,7 +779,7 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
+        STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
+        STEER_WM_ACCOUNT_DENIED, STEER_MOV_GUARD_BULK, STEER_MOV_RELABEL_HELD,
+-       STEER_MOV_BOOTRD_HELD, NR_STEER_STATS };
++       STEER_MOV_BOOTRD_HELD, STEER_MOV_WHOLE_HELD, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -781,7 +791,7 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"nm_refused_strict", "nm_walk_refused",
+ 	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
+ 	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied",
+-	"mov_guard_bulk", "mov_relabel_held", "mov_bootrd_held" };
++	"mov_guard_bulk", "mov_relabel_held", "mov_bootrd_held", "mov_whole_held" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -2780,8 +2790,17 @@ static struct page *steer_mov_fallback_pick(struct zone *zone, struct free_area
+ 	int r, best = -1, held = 0, h;
+ 	struct page *page;
+ 
+-	if (!steer_reserve_on(zone) || current_order < pageblock_order)
++	if (!steer_reserve_on(zone))
++		return head;
++	if (current_order < pageblock_order) {
++		/* patch 18: a redirected refusal takes whole blocks only */
++		if (steer_redirect_whole && steer_mt_nonmovable(fallback_mt) &&
++		    __this_cpu_read(steer_redirecting)) {
++			atomic_long_inc(&steer_stat[STEER_MOV_WHOLE_HELD]);
++			return NULL;
++		}
+ 		return head;
++	}
+ 	r = steer_region_of(zone, page_to_pfn(head));
+ 	if (r < 0)
+ 		return head;
+@@ -8370,6 +8389,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_redirect_whole",
++		.data		= &steer_redirect_whole,
++		.maxlen		= sizeof(steer_redirect_whole),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "steer_reserve_pct",
+ 		.data		= &steer_reserve_pct,
+@@ -9499,11 +9527,11 @@ static int steer_show(struct seq_file *m, void *v)
+ 	struct zone *zone;
+ 	int i;
+ 
+-	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d r_relabel %d redirect_boot %d reserve_pct %d wm_pct %d\n",
++	seq_printf(m, "steer_nonmovable %d scan %d pack_scan %d region_order %d index 1 reserve %d reserve_wm %d reserve_strict %d wm_blocks %d strict %d r4 %d redirect %d wm_account %d refuse_kswapd %d r_relabel %d redirect_boot %d redirect_whole %d reserve_pct %d wm_pct %d\n",
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+ 		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd,
+-		   steer_r_relabel, steer_redirect_boot, steer_reserve_pct, steer_wm_pct);
++		   steer_r_relabel, steer_redirect_boot, steer_redirect_whole, steer_reserve_pct, steer_wm_pct);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+-- 
+2.43.0
+
