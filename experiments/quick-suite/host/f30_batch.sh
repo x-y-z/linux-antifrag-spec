@@ -15,7 +15,7 @@ log() { echo "[f30 $(date '+%F %T') $BATCH] $*" | tee -a "$LOG"; }
 guest_load() {   # small-guest equivalents running on the host
   local n=0 w
   while read -r line; do
-    w=1; case "$line" in *" -m 64G"*|*" -m 32G"*) w=2 ;; esac; n=$((n + w))
+    w=1; case "$line" in *" -m 128G"*) w=4 ;; *" -m 64G"*|*" -m 32G"*) w=2 ;; esac; n=$((n + w))   # 2026-11-19: a 128 GiB guest is four equivalents (a 2 × 128G batch is the whole host)
   done < <(pgrep -af '^qemu-system-aarch64 ' | grep -v pgrep)
   echo $n
 }
