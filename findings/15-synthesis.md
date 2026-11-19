@@ -460,6 +460,13 @@ no worse than the control's; every default stays. What remains of them is filed 
     form in four same-batch pairs (both mixes, 8 and 64 GiB) — containment identical on all, the requester's bill 0.49–0.75× on
     the 8 GiB pilot, ≈ 0.01× at 64 GiB on both mixes, stalls 0.35× and THP fallback 0.12× on the 8 GiB production mix, kcompactd
     CPU unchanged, kswapd doing the reclaim; the redirect stays off.
+    *2026-11-19 (`28`)*: the measurement opens of `TODO.md` are closed. v2 reproduces on three more same-batch runs and independently of
+    the host's load; the `misses` term of the bound is real on the first form (A28: 13 misses, 11 regions opened in the storm, the bound
+    held with the term paid) and W28's `walk_steps` histogram on both kernels shows the capped walk's find error is all-or-nothing in
+    the chosen region's buddies on the walked list, the same on control and v2 — what zeroes the term is patch 12's R4 on the
+    non-movable side (29 misses refused, 0 regions), not the reserve rule; `19` §4 is corrected by addendum. The watermark's unit stays
+    r = 32, the control's cap stays 4096, and a refused THP fault already compacts by its gfp: v2's accounting is the fix, the residue
+    70 failed `hi` requests per hour at 64 GiB, at most 2 of them THP faults in 3 h.
 
 ## 9. Reproduce
 

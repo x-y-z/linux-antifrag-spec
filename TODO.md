@@ -225,7 +225,13 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   above r (take only above 3r — the 64 GiB boot region idled 129–166 such blocks, the 8 GiB region never held more than ≈ 40), and a
   redirect confined to regions whose non-movable content is boot-reserved (never freed, never claimed back). Also split
   `mov_guard_refused` from the pcp bulk refill's claim / steal continuation (a `*mode == RMQUEUE_NORMAL` test at entry).
-- [ ] **The control's walk cap** (19 §4): `vm.steer_scan` = 4096 is an absolute scan budget over free lists that grow with the zone;
+- [x] **The control's walk cap** (19 §4) *(decided 2026-11-19, `28` §4: the histogram on both kernels in one 64 GiB batch (W28) shows one
+  walk distribution in the churn (≈ 370–400 steps, 0 misses) and all-or-nothing misses in the storm by the number of the chosen
+  region's buddies on the walked list — 4–7 on the 14 k order-10 list: 89 of 89 at the cap on control and v2 alike; ≥ 8: 12 of 12
+  found — so "87 vs 383" was boot's two-step walks against the control's capped storm walks, and the reserve rule does not keep the
+  walk short; what zeroes the `misses` term is patch 12's refusal, which the first form's kernel `steer10` lacks (A28: 13 misses, 11
+  regions, bound held). `vm.steer_scan` stays 4096, the control stays a control; a per-region free list is the design option if the
+  walk's cost ever matters — 119 k steps per storm at 64 GiB, it does not)*: `vm.steer_scan` = 4096 is an absolute scan budget over free lists that grow with the zone;
   51 misses → 30 unforced opens in 2 s at 64 GiB (0 at 8 GiB). Pin down why the production form's walk stays short (87 vs 383 steps:
   a `walk_steps` histogram per pick), then decide: scale the cap, a per-region list, or leave the control a control.
 - [x] **The watermark's unit** (19 §5) *(decided 2026-11-19, `28` §5: the unit stays r = 32 whole blocks, absolute, no proactive share — the watermark holds nothing of the bound, the unit is already proportional in the quantity that matters (one region's reserve), v2's accounting makes the kernel's own balance test react where a requester lacks a block, and `vm.compaction_proactiveness` is the share-based trigger already paid on every kernel; the floor was reached in the 64 GiB production mix's fourth first-form run, 337 passes at no extra kcompactd cost)*: 32 whole free blocks is never reached on a 61-region zone with 25 % headroom (0 passes, 23 s
@@ -277,6 +283,11 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [ ] **A growing creep** (`24` §5): lifetimes of days or a rising arrival rate, so that the live non-movable volume keeps growing
   past one region's claimable capacity several times — the volume term taken repeatedly, and the production form's step cost per
   tainted region (`24` §3.5) measured at 3, 4, 5 regions.
-- [ ] **The strict refusal's THP bursts** (`24` §3.2): one probe of 129 `MADV_HUGEPAGE` faults got 0 THPs with 2.6 GiB free; count
+- [x] **The strict refusal's THP bursts** (`24` §3.2) *(decided 2026-11-19, `28` §6: per-request counters on a debug kernel — a refused
+  task counted once at completion by order class and outcome — read 1 752 refused `hi` requests per hour on the 64 GiB production mix
+  under v2, 70 per hour failing, of which at most 2 in 3 h were THP faults (vmstat; the rest large-folio page cache retrying smaller);
+  no v2 run showed the burst (six 3 h churns, one under a 128-fault sampler every 300 s, THP success 1.000 in all 36 samples). A
+  refused `MADV_HUGEPAGE` fault already runs direct compaction before falling back, by its gfp; the first form's faults came out
+  empty because the suitability test saw the reserve's blocks, and v2's accounting (patch 15) is the fix — no new compaction step)*: one probe of 129 `MADV_HUGEPAGE` faults got 0 THPs with 2.6 GiB free; count
   such refusals per hour (`mov_refused_strict` is per attempt, not per fault) and decide whether a refused THP fault should fall to
   direct compaction before falling back.
