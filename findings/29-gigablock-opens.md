@@ -148,3 +148,65 @@ strict refusal the non-movable lists keep their whole blocks (the breaches that 
 reallocations of a pilot run were served from the typed lists by `__rmqueue_smallest()` and never reached the fallback path.
 The patch's effect is measured where the request reaches the claim path, on the production mix (§4).
 
+## 4. The production mix: whole-block requests through the index, and the index arms repeated (batches E and F)
+
+### 4.1 Batch E (3 h churn at ≈ 25 % headroom, then the capped storm; 2026-11-18 23:21 → 02:40 UTC, four guests next to four others from 01:33)
+
+| | `gigaagecap/run5` (his) | `gigaidxagecap/run2` (index, patch 6) | `gigaidxagecapnoseed/run2` (index, no seeding) | `gigaidxagecaprelgate/run2` (index, release on gate) |
+|---|---|---|---|---|
+| regions tainted, label / page_owner: boot → after churn → end (of 8) | 1 / 2 → 4 / 5 → 4 / 5 | 1 / 2 → **2 / 2 → 3 / 2** | 1 / 2 → 2 / 3 → 3 / 3 | 1 / 2 → 3 / 4 → 3 / 3 |
+| `ZONE_NORMAL` regions beyond boot at the end: label / page_owner (which) | 2 / 2 (5, 6) | 1 / **0** (5 by label: 26 blocks, 0 pages) | 1 / **0** (5 by label: 34 blocks, 0 pages) | 1 / 1 (8) |
+| clean regions by page_owner at the end: all / `ZONE_NORMAL` (which) | 3 / 2 (1, 7, 8) | **6 / 4 (1, 2, 5, 6, 7, 8)** | 5 / 4 (2, 5, 6, 7, 8) | 5 / 3 (1, 2, 5, 6, 7) |
+| regions beyond boot that took a claim in the trace, run ; fresh claims by fallback order | 7 ; o9 4 · o10 30 | 7 ; **o9 12** · o10 9 | 7 ; **o9 3** · o10 1 | 7 ; **o9 6** · o10 6 |
+| his scan: partial sweeps / target tried → served | 94 / 405 → 331 | 0 / 534 → 519 | 0 / 831 → 664 | 0 / 536 → 510 |
+| index: hits / exact empties ; entries walked (k) | — | 519 / 17 ; 57 | 821 / **167** ; 125 | 528 / 31 ; 69 |
+| huge zero folio allocations ; whole-block requests through the index: tried / placed | 159 ; — | 163 ; **164 / 150** | 168 ; **177 / 173** | 170 ; **180 / 170** |
+| order-9 claims of movable blocks in the trace (all paths) | 196 | 162 | 174 | 177 |
+| movable requests taking whole free non-movable blocks ; blocks converted → movable | 692 ; 734 | 1 015 ; 1 106 | 925 ; 1 015 | 838 ; 963 |
+| seeded + refilled blocks ; released blocks ; release passes | 74 ; 0 ; — | 414 ; 0 ; — | 0 ; 0 ; 0 | 322 ; 61 ; 23 391 |
+| evacuation: requests ; blocks cleared ; pages migrated | 36 ; 51 ; 10 275 | 24 ; 69 ; 29 678 | 5 ; 42 ; 21 266 | 15 ; 47 ; 3 340 |
+| Movable-gfp pages in non-movable blocks at the end (page_owner) | 1 572 | 1 843 | 2 588 | 2 217 |
+| THP fault fallback share in the churn | 0.06 % | 0.06 % | 0.06 % | 0.06 % |
+| pgsteal direct / kswapd in the churn (M pages) | 1.65 / 19.98 | 1.33 / 15.41 | 1.96 / 20.71 | 2.34 / 19.27 |
+| allocstall (movable), run | 8 052 | 7 188 | 8 276 | 9 350 |
+| compaction stalls / successes in the churn (k) | 57.8 / 42.8 | 57.2 / 43.7 | 58.0 / 43.5 | 61.2 / 43.8 |
+| kswapd / kcompactd CPU s, run | 2.6 / 1.4 | 2.2 / 1.7 | 2.6 / 1.6 | 3.1 / 1.9 |
+| churn work: compiles / cache passes / tree cycles | 145 852 / 30 481 / 3 226 | 143 512 / 30 145 / 3 195 | 144 538 / 30 028 / 3 212 | 144 804 / 30 048 / 3 201 |
+| 1 GiB at the end: hugetlb got of 3, before / after compaction ; three-pass probe after compaction | 0 / 0 ; 0 / 0 / 0 | **1 / 3 ; 3 / 3 / 3** | 1 / 2 ; 2 / 2 / 2 | 1 / 1 ; 1 / 1 / 1 |
+
+(Run deltas boot → `p5-before`, churn deltas boot → `pA-aged`; the host carried 5 guests for the first 2 h 12 min of the batch and 8
+afterwards, so churn work is 7 % below batch A of `17` and the four runs are comparable with each other only. "Fresh claims" are
+`host/claim_regions.py`'s: a non-movable claim in a region with no non-movable-labelled block at that moment, by the order of the
+buddy taken.)
+
+**4.2 The order-9 term after patch 6.** Every huge-zero-folio reallocation of the run reached the fallback path on all three index
+arms (`thp_zero_page_alloc` 163 / 168 / 170 against `gigablock_claim_whole_tried` 164 / 177 / 180 — his breaches strip the
+kernel-side lists of whole blocks, so `__rmqueue_smallest()` never has one), and the index placed **150 / 173 / 170** of them in
+the target gigablock. In `17`'s three index runs every one of these ~160 requests per run went to the size-ordered search; the
+regions they opened — 5, 6, 7 at +102 / +189 / +1 406 s and the DMA regions — were the same in every run. Here the order-9
+openings are 12 / 3 / 6 fresh claims per run (`17` §3.2 counted 23 fresh claims in `gigaidxagecap/run1`, nearly all order 9),
+the first of them at +1 745 s / +482 s / +665 s instead of +102 s, and they are the requests the index could not place: the
+14 / 4 / 10 whole-block lookups that found the target exactly empty of order-9 and order-10 movable buddies (the index-empty
+count rose with it: 17 / 167 / 31 against 1 / 4 / 8 in `17`, since a whole-block lookup is an exact-empty verdict whenever the
+target holds no whole free movable block) and fell to the size-ordered search. That is the expectation of `17` §5.4 met for the
+term it named — the miss by construction is gone, 150–173 of ~165 requests are placed where the policy wants them — and the
+remainder re-labelled: a zero-folio reallocation that finds the target without a whole free movable block is the ⌈peak/r⌉ term
+with his r = 0 whole blocks (`17` §5.2), not a miss, and it opens a region exactly as our kernel's `claim_fresh_forced` would if
+the reserve were spent. Our kernel does not see it because its reserve keeps r = 32 whole blocks typed in the tainted region and
+its strict refusal keeps them there; his tree's breaches (`gigablock_movable_claim_free` 838–1 015 blocks per run) hand them
+back to the movable side as fast as seeding and claims type them.
+
+**The breaches remain**, as expected: 1 015 / 925 / 838 whole non-movable blocks converted back to movable by movable requests
+per run (his unchanged tree 692 in the same batch — more on the index arms because the index keeps more whole blocks typed
+non-movable in the target, where the movable side finds and takes them), 1 843–2 588 Movable-gfp pages inside non-movable
+blocks at the end by page_owner (his 1 572). Under strict refusal they are 0 (§3).
+
+**The end state.** `gigaidxagecap/run2` ends with `ZONE_NORMAL` at the boot region alone by page_owner (regions 5–8 hold no
+non-movable page; region 5 keeps 26 non-movable labels on blocks his worker emptied), 6 clean regions of 8 — more than our
+production form's 5 — and the first 3 of 3 gigantic pages after compaction any kernel has produced on this mix (`16`, `17`:
+0–2). The unseeded arm ends the same way by page_owner (region 5 labelled, empty) with 5 clean regions; the release arm keeps
+region 8 (opened at +1.7 s of the churn by an order-10 `dd` claim when the target was still filling, 70 labelled blocks and
+6 non-movable pages at the end). The one thing the worker's timing still decides is whether the labels of a region it has
+emptied are gone by the snapshot; what it no longer decides is whether non-movable pages sit outside the boot region, because
+the order-9 request that kept re-opening regions behind it is now placed.
+
