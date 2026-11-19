@@ -4,6 +4,7 @@
 # host/taint_table.py, host/probe1g_table.py. Each section is one host batch (same-batch comparisons only).
 cd "$(dirname "$0")/.."
 R1=${R1:-"steer16pilotcaprsv32wmstrictacct/run1 steer16pilotcaprsv32wmstrictrediracct/run1 steer16pilotcaprsv32wmstrictrediracctrelabel/run1 steer16pilotcaprsv32wmstrictacctbootrd/run1"}
+R4=${R4:-"steer18pilotcaprsv32wmstrictacct/run1 steer18pilotcaprsv32wmstrictrediracct/run1 steer18pilotcaprsv32wmstrictacctwhole/run1 steer18pilotcaprsv32wmstrictacctbootrdwhole/run1"}
 R2=${R2:-"steer16agecaprsv32wmstrictacct/run1 steer16agecaprsv32wmstrictacctpct15/run1 steer16pilotcaprsv32wmstrictacct/run2 steer16pilotcaprsv32wmstrictacctpct15/run1"}
 B2=${B2:-"steer16agecaprsv32wmstrictacct-64g/run1 steer16agecaprsv32wmstrictacctpct15-64g/run1"}
 R3=${R3:-"steer17agecaprsv32wmstrictacct/run1 steer17agecaprsv32wmstrictacctevac/run1 steer17agecaprsv32wmstrictacctevacevidx/run1 steer17agecaprsv32wmstrict/run1"}
