@@ -281,3 +281,86 @@ breached, 1 239–2 588 Movable-gfp pages inside non-movable blocks at the end);
 the accounting of §3, no longer costs what `17` §5.3 measured. The two terms are now closed separately on his tree; closing
 both at once on the production mix (a `gigastrictagecapacct` run) is the one combination not run here (§7).
 
+## 5. His visit budget at > 64 gigablocks: the 128 GiB / 32 vCPU guest (batch G)
+
+<!-- G-PENDING -->
+*(Batch G — `gigaagecap-128g/run1` and `steer10rdagecaprsv32wmstrictacct-128g/run1`, the production mix, `host/big29_batch.sh` —
+needs the whole host (two guests of four small-guest equivalents each) and waits until no other guest runs, 12 h at most. The
+geometry is built: `guest/suite_big29.sh` (the mix scaling of `19` §3 by RAM and vCPUs: 640 file-tree directories, 16 anon
+workers, 32 GiB page-cache file, the 512 MB storm cap and 3 GiB phase-4 memcg unchanged), `host/big29_batch.sh` (`-smp 32 -m 128G`,
+a 384 GiB sparse second disk, equivalents-based counting, the empty-host rule with a wait log). This section is filled in when
+the batch has run or the wait has expired; see the wait log `results/logs/big29-G.log`.)*
+
+## 6. Reading
+
+The goal is the project's: a formalized, specified, bounded anti-fragmentation mechanism for the page allocator, with the 1 GiB
+region as the unit of measurement, not a 1 GiB page feature. `16` measured Rik van Riel's tree against the bound of `15` §3 and
+attributed his region count to the two error terms; `17` put our mechanism for each term into his tree and found, for each, a
+remainder it could not reach. This note closes both remainders, one patch each, and reads them in the bound's terms:
+
+**6.1 The misses term has three parts on his tree, and all three are now zero or named.** The scan budget (`17` §5.1: the index
+removes it, partial scans 106 → 0, confirmed again in six runs here: 0 partial sweeps against 79–94 on his tree in the same
+batches); the request class the placement path never saw (§2 / §4 here: `order >= pageblock_order`, one condition, 150–173 of
+~165 requests per run placed, the openings at +102 / +189 / +1 406 s gone); and what is left when both are gone — 3–12 claims per
+run that found the target gigablock without a whole free movable block and opened a region through the size-ordered search —
+which is not a miss at all but the ⌈peak/r⌉ term with his r = 0 (`17` §5.2), the same event our kernel counts as
+`claim_fresh_forced` when the reserve is spent. The misses term is exactly what the model says it is: a claim made on an
+incomplete view. His tree's view is complete now at every order, and `ZONE_NORMAL` ends at boot + 0 by page_owner.
+
+**6.2 The breaches term closes under the strict refusal, and its cost was a misaccounting, not a price of the rule.** `17` §5.3
+measured the strict hybrid at 36–40 % THP fallback memory-full, kswapd asleep, the refused requests opening every `ZONE_DMA`
+region, and concluded that his gate could not pay for the refusal and a watermark was needed. Half of that stands: nothing in
+his tree holds whole free blocks for the movable side, and §3's one region opened at the storm is that missing reserve. The other
+half does not: the cost came from a watermark check that counted, for a movable request, pages the refusal would deny it — the
+non-movable pool — so the slow path saw a balanced zone and kswapd never woke. Told the truth (patch 7: the CMA / highatomic
+discount pattern applied to `nr_free_nonmovable`, kswapd's balance test and compaction's suitability and finish tests calling the
+same function, a refusal waking kswapd), the strict hybrid costs *less* than his unchanged tree on the requester side (THP
+fallback 1.19 % against 2.56 %, direct reclaim 0.93×, stalls 0.83×), keeps the DMA zone untouched (0 refused requests reached it),
+and holds our v2's containment. This is `26`'s result on our tree a second time, on a tree that is not ours: the accounting is
+the part of the mechanism that makes the strict reserve affordable, and it is the kernel's own balance loop (Johannes Weiner's
+`defrag_mode` pattern) rather than anything new.
+
+**6.3 What his tree still lacks is r.** With both terms closed, his tree memory-full opens exactly one region at the storm
+(§3), as ours does — but ours opens it because r = 32 whole blocks per tainted region were spent (`claim_fresh_forced` 1 =
+`claim_fresh` 1), his because the target held none to begin with (`gigablock_claim_index_empty` 6–7 at the storm start). The
+bound is the same statement on both: tainted ≤ boot + ⌈peak/r⌉, misses 0, breaches 0; what the reserve buys is the *r* in the
+denominator, and at 8 GiB with one storm the two give the same count. At scale the difference is the number of regions a
+storm opens (`19` §4: 15 regions in 2 s on his tree at 64 GiB); the 128 GiB batch of §5 is where it would show next.
+
+**6.4 Lineage.** His: the gigablock accounting, the target and the claim path, seeding and refill, the evacuation worker and
+its gate, the release pass, the strict refusal's placement (our patch 9 ported to his `__rmqueue()` in `17`). Ours: the exact
+index (`17`, patch 1–2), the one condition that puts whole-block requests through it (patch 6), the strict refusal (patch 4) and
+its accounting (patch 7, from our patch 15 of `26`), and the reading of each in the bound's terms. The kernel's: the CMA and
+highatomic discounts in `__zone_watermark_unusable_free()` / `__zone_watermark_ok()` that the accounting copies, and
+`defrag_mode`'s `pgdat_balanced()` as the pattern of a balance test that counts only what the caller may take. The proof: the
+two error terms of `Refinement.ktrace_bound` are instantiated on his tree by the same counters as on ours (`claim_whole_placed`
+for the view's completeness at every order, `movable_refused` with 0 Movable-gfp pages in non-movable blocks for the breaches).
+
+## 7. What could not be compared
+
+* **Both patches on at once on the production mix.** Strict refusal with the accounting ran on the pilot (§3), the index with
+  whole-block placement on the production mix (§4); a `gigastrictagecapacct` run (both terms closed, 3 h churn) is the
+  combination not run. The pilot says the accounting's cost at headroom will be the production form's or less; it was not measured.
+* **The index arms at scale.** `17` §6's item stands: the index arms have not run on the 64 GiB or 128 GiB guest; §5 runs his
+  unchanged tree and our v2.
+* **Two runs of the strict pilot arms.** `gigastrictpilotcap` has run1 (5 patches) and run2 (7 patches, patch 6 on, no order-9
+  request reached the claim path on either), `gigastrictpilotcapacct` one run; the accounting's numbers are a mechanism with
+  counters behind it (refusals 83 M → 65 k, 31 k wakes, 1.6 M denials, kswapd 0 → 380 M pages), not a spread, and read as such.
+* **Cost across batches.** The host carried 5 guests through P, 5 then 8 through E, 8 then 7 through F; churn work differs by up
+  to 18 % between batches and every cost figure is compared inside its own batch only (`AGENTS.md`).
+* **The label view undercounts transient openings** and the trace view counts every claim; §4.4 reads the end state by
+  page_owner and names the labelled-but-empty regions.
+* **Order-9 requests other than the zero folio** do not occur in these mixes; patch 6 covers order 10 too, untested by the mixes.
+* **The OOM override of his strict refusal.** Patch 4 refuses every movable request on the non-movable lists, OOM victims and
+  `ALLOC_NO_WATERMARKS` requests included (our patch 9 has `mov_refused_override`); no run has hit it, and it is noted, not fixed.
+
+## 8. Reproduce
+
+```bash
+cd /raid/ziy/src/linux-giga && git checkout giga-index            # patches 1–7; or: git am kernels/gigablock-index/*.patch on gigablock-v7.3
+KSRC=/raid/ziy/src/linux-giga KBUILD=/raid/ziy/build/linux-gigaidx ~/workspace1/qemu-img/build-kernel.sh   # -> /raid/ziy/build/linux-gigaidx/arch/arm64/boot/Image
+cd ~/workspace1/repos/MM-specs/experiments/quick-suite
+nohup ./host/giga29_driver.sh > results/logs/giga29-driver.log 2>&1 &    # batches P, E, F (each waits for host room), then G (waits for an empty host)
+./host/giga29_tables.sh                                                   # -> findings/29-gigablock-opens-tables.md
+python3 -I host/claim_regions.py results gigaidxagecap                    # claims per region and the opens, by fallback order, from the extfrag trace (slow)
+```
