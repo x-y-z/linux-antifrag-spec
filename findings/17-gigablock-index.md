@@ -226,6 +226,16 @@ movable pages left inside non-movable blocks are higher without seeding (2 209 /
 blocks were whole and typed, the unseeded claims are single blocks that the movable side refills page by page once the
 non-movable owner frees them.
 
+> **Addendum 2026-11-19 (`29` §2 and §4, patch 6 of `kernels/gigablock-index/`, `vm.gigablock_index_whole`).** The order-9
+> openings were a request class the placement path never saw; one condition routes `order >= pageblock_order` through the index
+> when it is on. In six production runs (runs 2–3 of the three index arms, a `giga` control in each batch) the index placed
+> 150–173 of the ~165 zero-folio reallocations per run in the target gigablock; the fresh order-9 claims fell from ~20 per run to
+> 3–12, the first at +11 s to +9 129 s instead of +102 s, and those are the lookups that found the target without any order-9 or
+> order-10 movable buddy (the ⌈peak/r⌉ term with his r = 0, §5.2) — not misses. `ZONE_NORMAL` ends at boot + 0 by page_owner on
+> the index and unseeded arms (4 of 4), boot + 1 on the release arm (2 of 2, region 8 from an order-10 `dd` claim at +2 s), 5–6
+> clean regions of 8 and 3 of 3 gigantic pages after compaction on `gigaidxagecap`; the breaches remain (838–1 089 whole blocks
+> per run). The end states of this section were the worker's timing behind the order-9 re-openings.
+
 **Seeding off.** `vm.gigablock_claim_ahead=0` removed the seeding (0 blocks, his tree 461) and the refills with it; the index
 served 316 of 320 target lookups (the four exact empties are the first-seconds openings), the breaches fell to 519 whole
 blocks (739 seeded, 988 on his tree) because fewer typed whole blocks were lying free, evacuation had 2 requests (16 seeded,
@@ -443,7 +453,9 @@ release path needs a caller — and not one that drains the only reserve the tre
 ## 6. What could not be compared
 
 * **One run per new arm.** `gigaidx`, `gigastrict`, `noseed` and `relgate` ran once per mix; his tree and ours have 3–4 and 12
-  runs on each. The differences that carry the reading (partial scans 0, order-9 openings, strict refusal's reclaim profile,
+  runs on each. *(2026-11-19: the three production index arms have three runs each — runs 2–3 on the 7-patch build with
+  patch 6 on, `29` §4.4 — and `gigastrictpilotcap` two; the rule with the order-9 request placed is `ZONE_NORMAL` at boot + 0 by
+  page_owner on the index and unseeded arms, boot + 1 on the release arm.)* The differences that carry the reading (partial scans 0, order-9 openings, strict refusal's reclaim profile,
   the 48 exact empties) are mechanisms with counters behind them, not run-to-run spread; the end-state region counts of the
   index arms (3–4 by label) are within what his worker's timing moves between runs, and are read as such.
 * **Cost across batches.** The host carried 4–8 guests and 0–6 large ones through these batches, so churn work and CPU seconds
@@ -454,9 +466,12 @@ release path needs a caller — and not one that drains the only reserve the tre
   trace row of §3.2 counts them; the capability headline (clean regions by page_owner at the end) is unaffected.
 * **The DMA zone is 3 of this guest's 8 regions.** His tree tracks both zones, so the spill of refused movable requests into
   `ZONE_DMA` under strict refusal shows at a third of the machine; on his 256 GiB hosts the same spill would reach a small
-  `ZONE_DMA32`. The mechanism is the zonelist, not the guest size; its weight is.
+  `ZONE_DMA32`. The mechanism is the zonelist, not the guest size; its weight is. *(2026-11-18: closed by the accounting of `29` §3 — with
+  `vm.gigablock_strict_account=1` no refused request reached `ZONE_DMA`, all three DMA regions label-clean at the end.)*
 * **Nothing at scale.** `19` ran his unchanged tree on the 64 GiB guest; the index arms did not run there, so the claim that the
-  misses term scales with his visit budget (`19`) is not re-tested with the budget removed.
+  misses term scales with his visit budget (`19`) is not re-tested with the budget removed. *(2026-11-19: `29` §5 runs his tree and our v2 on a
+  128 GiB / 32 vCPU guest, where his visit budget of 64 gigablocks can bind for the first time; the index arms still have not run
+  at scale.)*
 * **His pass unchanged.** `relgate` runs `nonmovable_release_excess()` as written (skips the target, at most 32 blocks per pass);
   a pass that also drains the target would be a different mechanism and was not tried. Strict refusal fails the request in the
   zone, as our patch 9 does; a refusal that redirects (TODO) was not tried on either tree.

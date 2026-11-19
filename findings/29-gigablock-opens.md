@@ -210,3 +210,74 @@ region 8 (opened at +1.7 s of the churn by an order-10 `dd` claim when the targe
 emptied are gone by the snapshot; what it no longer decides is whether non-movable pages sit outside the boot region, because
 the order-9 request that kept re-opening regions behind it is now placed.
 
+### 4.3 Batch F (the same four arms, 2026-11-19 01:33 → 04:52 UTC, four guests next to four others until 02:40, then next to three)
+
+| | `gigaagecap/run6` (his) | `gigaidxagecap/run3` (index, patch 6) | `gigaidxagecapnoseed/run3` (index, no seeding) | `gigaidxagecaprelgate/run3` (index, release on gate) |
+|---|---|---|---|---|
+| regions tainted, label / page_owner: boot → after churn → end (of 8) | 1 / 2 → 5 / 5 → 5 / 5 | 1 / 2 → **1 / 2 → 2 / 2** | 1 / 2 → **1 / 2 → 2 / 2** | 1 / 2 → 2 / 3 → 2 / 3 |
+| `ZONE_NORMAL` regions beyond boot at the end: label / page_owner (which) | 3 / 3 (5, 6, 7) | 1 / **0** (6 by label: 18 blocks, 0 pages) | 1 / **0** (6 by label: 32 blocks, 0 pages) | 1 / 1 (8: 3 blocks, 405 pages) |
+| clean regions by page_owner at the end: all / `ZONE_NORMAL` (which) | 3 / 1 (1, 2, 8) | **6 / 4 (1, 2, 5, 6, 7, 8)** | **6 / 4 (1, 2, 5, 6, 7, 8)** | 5 / 3 (1, 2, 5, 6, 7) |
+| regions beyond boot that took a claim in the trace, run ; fresh claims by fallback order | 7 ; o10 10 | 7 ; **o9 3** · o10 4 | 6 ; **o9 5** · o10 7 | 7 ; **o9 6** · o10 4 |
+| first opening of each Normal region beyond boot (churn seconds; `17` §3.2: +102 / +189 / +285–1 406 s on the 5-patch build) | 5: −12, 6: +1, 7: +259, 8: +300 | 8: +2 (o10 `dd`), 7: +1 049, 6: +7 855, 5: +9 129 | 7: +11, 5: +2 852, 6: +5 118 | 8: +2 (o10 `dd`), 5: +131, 6: +489, 7: +1 576 |
+| his scan: partial sweeps / target tried → served | 79 / 304 → 250 | 0 / 468 → 458 | 0 / 538 → 532 | 0 / 553 → 533 |
+| index: hits / exact empties ; entries walked (k) | — | 459 / 10 ; 62 | 532 / 5 ; 67 | 541 / 31 ; 68 |
+| huge zero folio allocations ; whole-block requests through the index: tried / placed | 156 ; — | 162 ; **172 / 164** | 156 ; **164 / 155** | 158 ; **174 / 163** |
+| order-9 claims of movable blocks in the trace (all paths) | 159 | 169 | 162 | 172 |
+| movable requests taking whole free non-movable blocks ; blocks converted → movable | 798 ; 873 | 1 007 ; 1 067 | 663 ; 716 | 1 089 ; 1 176 |
+| seeded + refilled blocks ; released blocks ; release passes | 332 ; 1 ; — | 440 ; 0 ; — | 0 ; 0 ; 0 | 455 ; 69 ; 23 301 |
+| evacuation: requests ; blocks cleared ; pages migrated | 40 ; 51 ; 11 657 | 7 ; 42 ; 19 392 | 21 ; 58 ; 54 583 | 25 ; 51 ; 15 759 |
+| Movable-gfp pages in non-movable blocks at the end (page_owner) | 433 | 1 239 | 2 235 | 1 753 |
+| THP fault fallback share in the churn | 0.06 % | 0.06 % | 0.06 % | 0.07 % |
+| pgsteal direct / kswapd in the churn (M pages) | 1.55 / 16.80 | 1.19 / 11.98 | 1.82 / 22.64 | 1.29 / 13.25 |
+| allocstall (movable), run | 7 337 | 6 633 | 8 115 | 7 265 |
+| compaction stalls / successes in the churn (k) | 57.1 / 43.0 | 55.0 / 42.5 | 58.0 / 42.8 | 56.5 / 42.4 |
+| kswapd / kcompactd CPU s, run | 2.8 / 1.5 | 2.0 / 1.4 | 4.2 / 2.4 | 2.3 / 2.5 |
+| churn work: compiles / cache passes / tree cycles | 119 658 / 24 250 / 2 862 | 119 260 / 24 436 / 2 735 | 117 959 / 23 712 / 2 865 | 117 037 / 22 992 / 2 927 |
+| 1 GiB at the end: hugetlb got of 3, before / after compaction ; three-pass probe after compaction | 1 / 1 ; 1 / 1 / 1 | **1 / 3 ; 3 / 3 / 3** | 1 / 1 ; 1 / 1 / 1 | 1 / 2 ; 2 / 3 / 3 |
+
+(The host carried 8 guests for the first 67 min of this batch, hence 18 % less churn work than batch E; the four runs are
+comparable with each other only.)
+
+### 4.4 Three runs per index arm: what is the rule
+
+`17` §6 asked whether `ZONE_NORMAL` at boot + 1 at the end of the three production index runs was the rule or what his
+evacuation worker happened to have cleared. The repeats were made on the 7-patch build, so run1 (5 patches, `17`) and runs 2–3
+(patch 6 on) are two different kernels and are read as such:
+
+| arm | run (build) | `ZONE_NORMAL` beyond boot at the end: label / page_owner | clean regions, all / Normal | fresh claims o9 / o10 | first Normal opening beyond boot (churn s) |
+|---|---|---|---|---|---|
+| `gigaidxagecap` | 1 (5 patches, `17` §3.1) | 2 / 2 (7, 8) | 3 / 2 | ≈ 20 / 3 | 8: +25 |
+| | 2 (patch 6) | 1 / 0 (5 labelled, empty) | 6 / 4 | 12 / 9 | 8: +2 |
+| | 3 (patch 6) | 1 / 0 (6 labelled, empty) | 6 / 4 | 3 / 4 | 8: +2 |
+| `gigaidxagecapnoseed` | 1 (5 patches, `17` §3.2) | 1 / 1 (8) | 4 / 3 | ≈ 18 / 4 | 8: +27 |
+| | 2 (patch 6) | 1 / 0 (5 labelled, empty) | 5 / 4 | 3 / 1 | 7: +482 |
+| | 3 (patch 6) | 1 / 0 (6 labelled, empty) | 6 / 4 | 5 / 7 | 7: +11 |
+| `gigaidxagecaprelgate` | 1 (5 patches, `17` §3.2) | 1 / 1 (8) | 4 / 3 | ≈ 18 / 8 | 8: +25 |
+| | 2 (patch 6) | 1 / 1 (8) | 5 / 3 | 6 / 6 | 8: +2 |
+| | 3 (patch 6) | 1 / 1 (8) | 5 / 3 | 6 / 4 | 8: +2 |
+| `gigaagecap` (his, control) | 3–6 | 2–3 / 2–3 | 2–3 / 0–2 | o10 10–30, o9 0–4 | 5–8: −12 to +300 |
+
+(Run1's fresh-claim counts are `17` §3.1–3.2's 23 fresh claims and the "182 / 182 order-9 claims against 197 seeded" reading,
+nearly all order 9; the trace reader was run on them in `17` with the same definition.)
+
+**The rule, with patch 6: `ZONE_NORMAL` ends at boot + 0 by page_owner on the index arm and the unseeded arm (4 of 4 runs),
+boot + 1 by label (a region his worker emptied, whose labels the next claims-and-frees have not yet turned back), and boot + 1
+by both views on the release arm (2 of 2).** What differs between runs is now only *when* the few remaining order-9 fallthroughs
+land (3–12 per run, at +11 s to +9 129 s) and whether the worker's last pass has cleared them by the snapshot — the regions they
+open hold 1–18 claims and are emptied within the churn in every run of the first two arms. The release arm's region 8 is a
+different opening: at +2 s of the churn an order-10 `dd` claim (the page-cache file being written while the target still fills)
+takes a whole block in region 8 in both runs, and with the release pass draining the target's whole blocks (61–69 returned per
+run) region 8 keeps taking claims (43–49 in the trace) and stays labelled and populated to the end (3–6 blocks, 6–405 pages) —
+the same mechanism `17` §4.2 saw memory-full, at headroom: the release returns the blocks the target would otherwise serve its
+next claims from. So the end state of `17` was indeed the worker's timing on a tree whose order-9 request kept re-opening
+regions behind it; with that request placed, boot + 0 is the rule and the worker's timing shows only in labels.
+
+**Against the production form.** Our v2 ends the production mix at 4 / 3 (label / page_owner) with 5 clean regions and one
+region opened at the storm (`claim_fresh` 1 = `claim_fresh_forced` 1, `27`); his tree with the index and patch 6 ends at 2 / 2
+with 6 clean regions and no `ZONE_NORMAL` opening left at the end — one more clean region than ours, because his worker
+empties the region the storm opened while our kernel keeps it (our evacuation of `23` is not in the form). That is the misses
+term closed on his tree (the scan and the order-9 bypass) with the breaches term still open (838–1 089 whole blocks per run
+breached, 1 239–2 588 Movable-gfp pages inside non-movable blocks at the end); the strict refusal closes the second and, with
+the accounting of §3, no longer costs what `17` §5.3 measured. The two terms are now closed separately on his tree; closing
+both at once on the production mix (a `gigastrictagecapacct` run) is the one combination not run here (§7).
+

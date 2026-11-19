@@ -46,7 +46,7 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   per-region order-9/10 counts at each forced fresh claim, to show how empty "every tainted region empty" was — one buddy
   short or hundreds. The 15-min sampler cannot resolve it.
 
-- [ ] **`nm_fill` fullness histogram of patch 3 on the `steer-wm` tree** (2026-11-04): debugfs reads only 10 blocks of 581 typed in `steer13packagecap` and all zeros without the pack bit; either `block_free` is no longer maintained for every typed block or the histogram loop skips most of them — check before using it as evidence.
+- [x] **`nm_fill` fullness histogram of patch 3 on the `steer-wm` tree** (2026-11-04) *(done 2026-11-19, `28` §3: the histogram counts every typed block — its bucket sum equals pagetypeinfo's Unmovable + Reclaimable count in 1315 of 1322 recorded zone-snapshots and in 5 of 5 of a live smoke boot, the other 7 within the read skew of a storm snapshot; "10 of 581" compared the `ZONE_DMA` line with a label count, and the zeros are `ZONE_DMA` with 0 typed blocks — the label view `nm_blocks` includes the memblock-reserved Movable-labelled blocks of `steer_init_reserved()`, the histogram does not; reader unchanged, unit stated in the README)*: debugfs reads only 10 blocks of 581 typed in `steer13packagecap` and all zeros without the pack bit; either `block_free` is no longer maintained for every typed block or the histogram loop skips most of them — check before using it as evidence.
 
 ## From the 1 GiB probe (`findings/13` §8, 2026-10-31)
 
@@ -167,7 +167,13 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   describes cannot reach it: an oversight. Run from the kcompactd poll instead (`relgate`, patch 5) it returned 240 blocks in
   23 556 passes and moved neither the region count nor the gate with headroom; memory-full 141 k passes for 35 blocks, which were
   the seeded reserve: every region opened, none clean)*
-- [ ] **Order ≥ pageblock_order through the index in his tree** (17 §3.1–3.2): `__rmqueue_gigablock` refuses `order >= pageblock_order`
+- [x] **Order ≥ pageblock_order through the index in his tree** (17 §3.1–3.2) *(done 2026-11-19, `29` §2 / §4, `kernels/gigablock-index/`
+  patch 6 `vm.gigablock_index_whole` (default 1; token `nowhole` = 0), `gigaidx` rebuilt with patches 1–7: in six production runs the
+  index placed 150–173 of the ~165 zero-folio reallocations per run in the target gigablock (`gigablock_claim_whole_placed`); the
+  order-9 openings fell from ~20 fresh claims per run at +102 / +189 / +285–1 406 s to 3–12, the first at +11 s to +9 129 s, and those
+  are the lookups that found the target without any whole free movable block — the ⌈peak/r⌉ term with his r = 0, not a miss; the
+  breaches remain (838–1 089 whole blocks per run); `ZONE_NORMAL` ends at boot + 0 by page_owner, 6 clean regions of 8, 3 of 3
+  gigantic pages after compaction)*. Was: `__rmqueue_gigablock` refuses `order >= pageblock_order`
   before any lookup, so the huge zero folio's reallocations (~160 per 3 h, the only order-9 non-movable request of the mixes) go to the
   size-ordered search and open regions at the same workload points in every index run; the index knows the target's order-9/10
   movable buddies, one condition routes them there. Expected: the order-9 openings gone; the breaches remain.
@@ -179,7 +185,12 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   the one region opened at the storm is the missing reserve, not the refusal)*. Was: refused movable requests fall to the next zone and open all three
   DMA regions memory-full; the refusal should redirect inside the zone before the zonelist moves on — the item "strict refusal should
   redirect, not fail" below, seen from his tree.
-- [ ] **Repeat the index arms** (one run each, 17 §6): the end state of the three production index runs differs by what his evacuation
+- [x] **Repeat the index arms** (one run each, 17 §6) *(done 2026-11-19, `29` §4.4: runs 2–3 of `gigaidxagecap`, `…noseed`, `…relgate`
+  with a `giga` control in each batch, on the 7-patch build (patch 6 on, said so in the note): with the order-9 request placed, the
+  rule is `ZONE_NORMAL` at boot + 0 by page_owner (4 of 4 runs of the index and unseeded arms; boot + 1 by label where the worker
+  emptied a region whose labels have not turned back) and boot + 1 by both views on the release arm (2 of 2: region 8, opened at +2 s
+  of the churn by an order-10 `dd` claim and kept open because the release drains the target's whole blocks); `17`'s end states were
+  the worker's timing behind the order-9 re-openings, which no longer exist)*. Was: the end state of the three production index runs differs by what his evacuation
   worker had cleared, not by seeding or the release; two more runs per arm would say whether `ZONE_NORMAL` at boot + 1 at the end is
   the rule.
 - [x] **Upstream note on the release path** *(folded 2026-11-18 into "Send the reply to Rik's claiming series" below, point (e))* (17 §2.4): the reply to Rik's series should carry the reachability analysis, the one-line
