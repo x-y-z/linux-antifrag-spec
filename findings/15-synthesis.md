@@ -328,6 +328,20 @@ no worse than the control's; every default stays. What remains of them is filed 
 11. **R4 on the non-movable side is unbuilt** (added 2026-11-03): the strict kernel still opens a clean
     region below the reserve when none has r free blocks (`fresh_reserve_miss`) and takes the list head
     when the walk after the index misses (`walk_miss`); both read 0 in every run, neither is enforced.
+12. **The two error terms on Rik van Riel's tree, closed one at a time** (2026-11-18/19, `29-gigablock-opens.md`;
+    `16` and `17` are the comparison and the first hybrid). The misses term had a part no attribution had named — his
+    placement path refused `order >= pageblock_order`, so each of the ~160 huge-zero-folio reallocations per run opened a
+    region through the size-ordered search; one condition routes them through the exact index (patch 6) and `ZONE_NORMAL`
+    ends at boot + 0 by page_owner in four of four runs of the index and unseeded arms, 6 clean regions of 8, 3 of 3 gigantic
+    pages; the 3–12 remaining order-9 openings per run are lookups that found the target with no whole free movable block —
+    the ⌈peak/r⌉ term with his r = 0, which only a reserve closes. The breaches term closes under his copy of our strict
+    refusal, and its cost (`17` §5.3: 36–40 % THP fallback, kswapd asleep, the refused requests filling `ZONE_DMA`) is the
+    same misaccounting `26` found on our tree: with the watermark check told what the refusal denies (patch 7, the CMA /
+    highatomic discount pattern, Johannes Weiner's `defrag_mode` balance loop doing the work) the DMA regions stay closed,
+    THP fallback is 1.19 % against his tree's 2.56 % and our v2's 1.72 % in the same batch, and containment is our v2's.
+    What his tree still lacks is the reserve itself: memory-full the storm opens one region on both trees for the same
+    reason, and ours opens it because r = 32 was spent, his because r = 0. The two closures were measured separately; the
+    production mix with both on is the combination not run.
 12. **No formal refinement from kernel to model** (added 2026-11-03): slot = whole pageblock, `live` / `mov`
     as blocks, fragments uncounted (§3) is an informal mapping; `peak` in the theorem includes the
     start state's content; `claim_fresh` is not the `freeNever` quantity.
