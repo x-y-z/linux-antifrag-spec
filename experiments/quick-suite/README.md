@@ -185,6 +185,7 @@ installed, or on a host that has them; `make loader` in the guest). `build/` is 
 
 ## Reading the results
 
+* **Three raw traces are not in git.** `results/gigapilotcap/run5/extfrag.raw.gz` (262 MiB), `results/gigapilotcap-64g/run1/extfrag.raw.gz` (169 MiB) and `results/gigapilotcap-64g/run2/extfrag.raw.gz` (100 MiB) exceed GitHub's 100 MiB file limit and were removed from the history on 2026-11-21 (gitignored since). They stay on the host at those paths and in `/raid/ziy/mm-specs-raw-traces/`; everything the findings cite from them is in the small siblings (`extfrag_events.txt`, `extfrag_by_region.json`, `page_owner_agg.json`), so only the trace readers (`claim_regions.py`, `r5_table.py --trace`, `steer_claims.py`) need the raw file.
 * **On the `giga` kernel** the label view of taint is `extfrag/gigablocks` (`nonmovable_blocks > 0`; zone-relative gigablock numbers, DMA = regions 1–3, Normal = 4–8), there is no `claim_fresh`: regions opened are read from the label series and the extfrag trace (`host/claim_regions.py`), the misses term from `gigablock_claim_full_scan` / `_partial_scan` / `_scan_limit`, the breach proxy from page_owner's "Movable in Unmovable/Reclaimable block" pages and his `gigablock_movable_added_*` (findings/16).
 * **Headline capability = clean regions** (1 GiB regions with no allocated non-movable page in the page_owner view,
   `probe1g_table.py`), not the hugetlb "got / asked" column: the old probe is refused by one in-flight page or one ext4 metadata
