@@ -508,6 +508,20 @@ no worse than the control's; every default stays. What remains of them is filed 
     `ReserveInv` and the tagged trace (no miss, breach or fresh claim), and `sweeps_bounded`: progress in bounded sweeps unless pinned;
     standard axioms, no `sorry`. Evacuation stays off in v2; if on, with `vm.steer_evac_index = 1`.
 
+22. **The hierarchical contract in the kernel** (`33`, 2026-12-08; `steer-hier` patches 20–22 on the `steer-rd` tip, kernel `hier`
+    with 64 KiB pageblocks; 8 GiB pilot mix and 3 h production mix, four same-batch arms each). The contract of `25` at the 64 KiB
+    unit, the 2 MiB block and the 1 GiB region at once. The **reserve profile** was decided first: (r_0, r_1, r_2) = (K_0, K_1, 32),
+    mixing only at the top — the inverted PMA's thresholds chosen so that each target (2 MiB THP, 1 GiB) keeps its best bound. The
+    **pcp layer** is a label re-check on the pcp allocation path (patch 20). The **prototype** (patch 21) adds an exact level-1
+    index, bottom-up claims with Rik's whole-run relabelling, the movable up-chain check, the relabel gate and per-level counters.
+    Both error terms are zero at both levels in every run; tainted 2 MiB blocks equal ⌈labelled units / 32⌉ exactly; against v2 in
+    the production mix 16 more clean 2 MiB blocks of 4096 during the load, none after the suite, and **one more clean region of 8
+    at the end in both batches** (no forced open at the storm: the level-1 refusal spills to the other zone's labelled units). The
+    costs are the 64 KiB pageblock's, not the rules' (fast path −3 to −6 % on anonymous faults; reclaim and compaction counters
+    equal with the level-1 rules off), which points at Johannes' per-cpu pageblock work rather than at the contract. Lean: the four
+    follow-ups of `25` §8 proved. Open: the 64 GiB pair (held), a level-0 packing rule, the level-1 watermark pass, the cost of a
+    refused level-1 claim.
+
 ## 9. Reproduce
 
 ```bash

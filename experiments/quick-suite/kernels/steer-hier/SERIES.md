@@ -54,3 +54,8 @@ cache of Johannes Weiner's RFC (it would replace patch 20), a level-1 form of th
 Builds: batches F, P1 and M1 of `findings/33` ran the image of commit `bb71cd0aab25` (patches 20–21); the image was then rebuilt in
 place at `7c164feb09dc` (patch 22; with `vm.steer_h = 15` the stamp is never set or read), which later batches ran — `kernel.txt` in
 each result directory has the image's sha256 and `env.txt` the `uname`.
+
+The 64 GiB pair of `findings/33` §5.5 (two guests of 64 GiB = 4 small-guest equivalents; the script waits for room under 8):
+
+    host/hier_big_batch.sh B1 steer10rdpilotcaprsv32wmstrictacct-64g:33:<port>:18000:steer10rd \
+                              hierpilotcaprsv32wmstrictacct-64g:33:<port>:18000:hier

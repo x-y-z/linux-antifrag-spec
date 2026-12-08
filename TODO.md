@@ -270,28 +270,44 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   the poll, and that it buys nothing on these mixes. The drain-first patch goes separately and stays unsigned until Zi signs it. Nothing is sent by a
   session.
 
-## From the hierarchical contract (`findings/25`, 2026-11-04) — design only, nothing in the series yet
+## From the hierarchical contract (`findings/25`, 2026-11-04) — two-level prototype in `findings/33` (2026-12-08)
 
-- [ ] **Decide the per-level reserve profile before any code**: the composed bound is the product of the reserves (`25` §6.1); with
+- [x] **Decide the per-level reserve profile before any code** *(decided 2026-12-08, `33` §1: (r_0, r_1, r_2) = (K_0, K_1, 32), lower reserves at K; the mixing control r_1 = 8 measured in both mixes and no better on any containment count)*: the composed bound is the product of the reserves (`25` §6.1); with
   `r_0 = 4` of 16 and `r_1 = 4` of 32 a tainted 512 MiB unit is guaranteed only 2 MiB of non-movable peak against today's 64 MiB.
   Pick which per-level bound each target workload needs (2 MiB THP: the level-1 bound; 1 GiB: the level-2 bound) and set the
   lower reserves at `K` unless mixing below is wanted; the theorem says what each setting buys.
-- [ ] **A kernel prototype of the two-level form on v7.3** (pageblock = 64 KiB as the smallest level, the 2 MiB block as the middle
+- [x] **A kernel prototype of the two-level form on v7.3** *(done 2026-12-08, `33` §3–§5: `steer-hier` patches 20–22, kernel `hier`; fast path measured first; 8 GiB pilot and 3 h production mix against v2 in one batch. The level-1 redirect was not a precondition in the event: a refused request spills to the next zone. The 64 GiB pair is not run — see the new item below)* (pageblock = 64 KiB as the smallest level, the 2 MiB block as the middle
   level, the 1 GiB region unchanged as the top): per-level `steer_nm[]` / wholly-free counters and a wholly-free-child bitmap per
   tainted unit, the bottom-up entry-level search, whole-run relabelling of the chain a claim opens (Rik's rule, `25` §4.2), and the
   up-chain movable check — riding on block ownership or on a cached per-unit flag (`25` §4.3). Measure the fast-path cost first,
   with the one-level production form in the same batch; "redirect, not fail" (above) is a precondition.
-- [ ] **The relabel gate** (`25` §6.2): a tainted unit whose last non-movable content died stays labelled until its parent has slack
+- [x] **The relabel gate** *(done 2026-12-08, `33` §3.4: bits 4 and 8 of `vm.steer_h`; `relabel_ok_j`, `relabel_refused_j`, `relabel_ungated`, `merge_taint_refused`, `merge_cleared`; exercised lightly — at most 6 relabels and 2 refusals per run)* (`25` §6.2): a tainted unit whose last non-movable content died stays labelled until its parent has slack
   or its movable content is evacuated; count the refusals (the analogue of `viol` per level).
-- [ ] **The pcp layer at 64 KiB** (`25` §6.3): the stale-index hazard of `20` §3.2 at 32× the event rate — drain before relabel or a
+- [x] **The pcp layer at 64 KiB** *(done 2026-12-08, `33` §2: patch 20, the label re-check on the pcp allocation path, chosen over drain-before-relabel on cost; `pcp_stale_* = 0` in every run)* (`25` §6.3): the stale-index hazard of `20` §3.2 at 32× the event rate — drain before relabel or a
   label re-check on the pcp allocation path, as a patch of its own, before any level above it.
-- [ ] **Per-level watermarks** (`25` §4.5): `w_1` wholly free 64 KiB units per tainted block, `w_2` wholly free blocks per tainted top
+- [x] **Per-level watermarks** *(done 2026-12-08, `33` §3.5, §5.6: `vm.steer_wm1_pct`, `vm.steer_wm2_pct`; the level-1 pass packs inside one block so it cannot touch the level-2 reserve. Level 2's fraction works; level 1's pass makes no progress in 96 % of its runs — new item below)* (`25` §4.5): `w_1` wholly free 64 KiB units per tainted block, `w_2` wholly free blocks per tainted top
   unit, as fractions of `K_j` rather than counts (`19` §5); a level-1 pass must not take a block below the level-2 reserve.
-- [ ] **Lean follow-ups** (`25` §8): liveness per level (not proved at one level either); the "clean and within its own reserve" variant
+- [x] **Lean follow-ups** (`25` §8) *(done 2026-12-08, `33` §7: `HierarchyLiveness.lean`, `HierarchyVariant.lean`, `HierarchyFollowups.lean`; limits in the table's last column)*: liveness per level (not proved at one level either); the "clean and within its own reserve" variant
   of the free count (same theorems, `mixed` redefined, breaches of `11` §3.2 one level down); the converse lifting of a level-0
   `GStep` to an `HStep`; zone-boundary units as boot taint per level.
-- [ ] **Per-level counters for the measurement rules**: `claim_fresh_j`, `walk_miss_j`, `fresh_reserve_miss_j`, `viol_j` per level, and
+- [x] **Per-level counters for the measurement rules** *(done 2026-12-08, `33` §3.6: per-level claim, miss, breach and `viol_j` counters, `guest/census_levels.py` for the clean-unit census per level)*: `claim_fresh_j`, `walk_miss_j`, `fresh_reserve_miss_j`, `viol_j` per level, and
   the clean-unit census by `page_owner` per level as the headline (regions opened, not residue, at every level).
+- [ ] **The 64 GiB pair of the two-level prototype** (`33` §5.5): v2 and `hier` r_1 = 32, pilot mix, one batch
+  (`host/hier_big_batch.sh B1 …`, command in `kernels/steer-hier/SERIES.md`); held on 2026-12-08 until `/raid/ziy/cap128.done`.
+  The 1 GiB gain at 8 GiB is one forced region open avoided, in two batches; this is where it becomes a count.
+- [ ] **A level-0 packing rule and index** (`33` §6 item 5): non-movable pages fill labelled 64 KiB units in free-list order (11–14
+  of 16 pages per labelled unit); the page-volume form of the level-1 bound carries that measured fill instead of K_0.
+- [ ] **The level-1 watermark pass needs a per-block movable-page count** (`33` §5.6): 96 % of passes without progress, +35 %
+  kcompactd CPU for 1,940 units.
+- [ ] **What a refused level-1 claim costs, and patch 22** (`33` §5.3, §5.6): 105 M refused attempts and −8 % loopback in one pilot
+  run, 2.3–2.5 M in two others; the dry stamp answers 11 M walks in O(1) but no run yet shows the throughput effect. Count
+  requests, not attempts. A level-1 form of the redirect (patches 16/18) would keep the request in its zone.
+- [ ] **The 64 KiB pageblock's own cost** (`33` §5.4): direct-reclaim stalls ÷10 in the pilot mix, ×2.3 in the production mix,
+  direct compaction stalls ×2, migration ×0.39, with or without the level-1 rules; control = stock v7.3 with
+  `CONFIG_PAGE_BLOCK_MAX_ORDER=4` (`basepb4`, built, not run). Ask it in the form of Johannes Weiner's per-cpu pageblock cache,
+  which would also replace patch 20.
+- [ ] **Shared readers hard-code a 2 MiB pageblock** (`region_taint.py`, `blockscan.py`, the snapshot summary): wrong on the `hier`
+  kernel; only `census_levels.py` is per level.
 - [ ] **The unsteered control under the long creep** (`24` §4 item 6): `base` (v7.3 unpatched) with the same `longcreep60` tokens, 24 h,
   in one batch with `steer4` — does pageblock pollution grow without bound when no steering packs it, and at what level does the
   THP rate fall (Rik's 74 % → 42 % comparison)? `24` could not separate the arms' THP rates because both carry steering.
