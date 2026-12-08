@@ -51,7 +51,7 @@ What "formalized, specified, bounded" means here:
   are not part of the form) with steering, exact index, reserve 32 whole pageblocks per tainted
   region, strict refusal, kcompactd watermark, and patch 15's watermark accounting on
   (`vm.steer_wm_account = 1`, `vm.steer_refuse_kswapd = 1`; the redirect off). The first form
-  (patches 1–12, `findings/14` §5.1) is its control.
+  (kernel `steer10` = patches 1–10, so no strict refusal on its path; `findings/14` §5.1, `findings/28`) is its control.
 - Experiments: `repos/MM-specs/experiments/quick-suite/` (README has arm tokens and pitfalls);
   one numbered finding per experiment; same-batch comparisons only for cost.
 - Open items: `repos/MM-specs/TODO.md`. Upstream drafts: `repos/MM-specs/drafts/linux-mm/`.
