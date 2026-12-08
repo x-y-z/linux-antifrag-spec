@@ -1,0 +1,1694 @@
+From bb71cd0aab25ed7e0b9332589e29e54e75f5939b Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 8 Dec 2026 17:48:50 +0000
+Subject: [PATCH 21/21] mm/page_alloc: a middle level under the region: the
+ two-level contract (steer patch 21)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Prototype of the hierarchical contract of MM-specs findings/25 with three
+tracked sizes: the pageblock (built with CONFIG_PAGE_BLOCK_MAX_ORDER=4 on
+arm64/4K, a 64 KiB "unit"), the 2 MiB block (STEER_MID_ORDER, K_1 = 32
+units) and the 1 GiB region (K_2 = 512 blocks). With pageblock_order >=
+STEER_MID_ORDER nothing here is compiled in a way that changes the
+one-level form: no per-block state is allocated and steer_h_on() is false.
+
+State, all under zone->lock: struct steer_mid per 2 MiB block (bitmap of
+non-movable-labelled units, of them the boot ones, bitmap of wholly free
+units), zone->steer_mid_cand (tainted blocks that hold a wholly free unit:
+the exact level-1 index), steer_nm[] now counting tainted 2 MiB blocks per
+region, the region reserve and steer_bfree[] in 2 MiB blocks
+(steer_block_order()), and per-level current/peak/boot counts.
+
+vm.steer_h (default 15), one bit per rule:
+ 1  non-movable side. __rmqueue_claim() enters bottom-up: a wholly free
+    unit of a tainted block first (steer_h_claim1: fullest block of up to
+    vm.steer_scan1 candidates from the bitmap, the buddy found by pfn, no
+    free-list walk), then the region rules as before. Whatever is opened
+    is relabelled as a run (steer_h_take): the whole buddy if it lies
+    inside one 2 MiB block, otherwise the first unit only, so a claim of
+    an order-9+ buddy opens one unit of one block of one region and the
+    rest stays movable and free. Rule (ii) at level 1 on a block that is
+    opened below order 9 (fresh_reserve_miss_1 / nm_refused_strict_1).
+    __rmqueue_steal() does not take pages of a clean block's unit for a
+    non-movable request while a labelled unit could serve it.
+ 2  movable side, the up-chain check: a movable request does not take a
+    wholly free unit of a tainted block that is at or below
+    vm.steer_reserve1 wholly free units (default 32 = a tainted block
+    takes no movable content at all), in the list pick (steer_mov_pick1,
+    protected buddies moved to the tail, skipped in O(1) per order when
+    the lists hold none) and in the claim-back of free non-movable units.
+ 4  the relabel gate (findings/25 §6.2): a unit goes back to movable only
+    when it is wholly free and its block, after the change, is either
+    clean or still inside the reserve; refusals counted per level.
+ 8  the merge rule: a free buddy may not merge across units of different
+    labels; a wholly free labelled unit whose whole block is free gives
+    the label back (merge_cleared) when the gate allows.
+
+Per-level watermarks as fractions of the fan-out (findings/25 §4.5,
+findings/19 §5): vm.steer_wm1_pct, vm.steer_wm2_pct (default 0 = off).
+Level 1's pass (steer_wm1_kcompactd) evacuates movable pages out of one
+tainted block at a time when the zone's wholly free labelled units fall
+below the fraction; level 2's replaces the absolute vm.steer_wm_blocks.
+
+Counters (debugfs steer), level 1 with suffix _1, level 2 the existing
+names: claim_tainted_1 (unit opened in a tainted block), claim_fresh_1
+(block opened), walk_miss_1, fresh_reserve_miss_1, nm_refused_strict_1,
+mov_*_1, viol_1 / viol_2 (label and content disagree, checked on the
+allocation), relabel_ok_j / relabel_refused_j, relabel_ungated,
+merge_taint_refused, merge_cleared, pcp_stale_*. Lines "levels:" (units /
+blocks / regions labelled: current, peak, boot), "mid_fill:" (fill
+histogram of tainted blocks) and "mid_check" (the per-block state against
+the pageblock bitmap and the free lists).
+
+Not in this patch: an exact index and a packing rule inside a unit (level
+0 stays the stock free-list order, so misses_0 is measured, not zero), and
+the per-cpu pageblock cache of Johannes Weiner's RFC, which would replace
+patch 20.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |   38 ++
+ mm/compaction.c        |   73 ++-
+ mm/internal.h          |   14 +
+ mm/mm_init.c           |   25 +
+ mm/page_alloc.c        | 1034 +++++++++++++++++++++++++++++++++++++++-
+ mm/vmscan.c            |    2 +-
+ 6 files changed, 1155 insertions(+), 31 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 69a6c708b347..521061cc0e0d 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -976,6 +976,13 @@ enum zone_type {
+ 
+ #define ASYNC_AND_SYNC 2
+ 
++/* Two-level steering: per-2 MiB-block state, one bit per pageblock (see struct zone). */
++struct steer_mid {
++	u32 nm;		/* units with a non-movable label */
++	u32 boot;	/* units that held memblock-reserved pages at boot */
++	u32 free;	/* wholly free units */
++};
++
+ struct zone {
+ 	/* Read-mostly fields */
+ 
+@@ -1107,6 +1114,7 @@ struct zone {
+ 	 * zone->lock. steer_nregions == 0 disables steering for the zone.
+ 	 */
+ #define STEER_REGION_ORDER	(30 - PAGE_SHIFT)	/* 1 GiB */
++#define STEER_MID_ORDER		(PAGE_SHIFT < 21 ? 21 - PAGE_SHIFT : 0)	/* 2 MiB: the middle level */
+ #define STEER_MAX_REGIONS	64
+ 	unsigned int		steer_nregions;
+ 	unsigned long		steer_first_region;
+@@ -1147,6 +1155,36 @@ struct zone {
+ 	unsigned long		steer_wm_backoff;
+ 	unsigned long		steer_wm_last_wake;
+ 	unsigned long		steer_rd_last_wake;	/* patch 15: rate limit of the refusal's kswapd wake */
++	/*
++	 * Two-level form (patch 21, MM-specs findings/25): when the pageblock
++	 * is smaller than 2 MiB the 2 MiB block is a level of its own between
++	 * the pageblock ("unit") and the 1 GiB region. Per 2 MiB block of the
++	 * zone span (index from steer_mid_base): which units carry a
++	 * non-movable label, which held memblock-reserved pages at boot, and
++	 * which are wholly free (covered by a free buddy of at least pageblock
++	 * order). steer_nm[] then counts tainted 2 MiB blocks per region, not
++	 * labelled pageblocks, and the region-level reserve stays in 2 MiB
++	 * blocks. steer_mid_cand: one bit per tainted block with a wholly free
++	 * unit (the level-1 index). steer_tmov / steer_mov_total: Movable free
++	 * buddies of orders [pageblock_order, STEER_MID_ORDER) inside tainted
++	 * blocks / in all, by order - pageblock_order, so that a movable pick
++	 * knows without a walk when every buddy of an order is protected.
++	 * steer_tfree_units: wholly free units inside tainted, not wholly free
++	 * blocks. steer_lv_*: tainted units / blocks / regions now, at their
++	 * peak, and at boot (the theorem's terms per level). zone->lock.
++	 */
++	struct steer_mid	*steer_mid;
++	unsigned long		*steer_mid_cand;
++	unsigned long		steer_mid_base;
++	unsigned long		steer_mid_n;
++	int			steer_tmov[8];
++	int			steer_mov_total[8];
++	long			steer_tfree_units;
++	unsigned long		steer_lv_cur[3];
++	unsigned long		steer_lv_peak[3];
++	unsigned long		steer_lv_boot[3];
++	unsigned long		steer_wm1_cursor;
++	unsigned long		steer_wm1_next;
+ 	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 136f0bdd8c2a..cb7dddcd3443 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2334,6 +2334,8 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 	}
+ 
+ 	/* R5 watermark pass: done once the zone is back above vm.steer_wm_blocks */
++	if (cc->steer_wm1)	/* a level-1 pass packs one block until its scanners meet */
++		return COMPACT_CONTINUE;
+ 	if (cc->steer_wm)
+ 		return steer_blocks_low(cc->zone) ? COMPACT_CONTINUE : COMPACT_SUCCESS;
+ 
+@@ -2389,9 +2391,9 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 	 * working for one) may not take the blocks inside the tainted regions'
+ 	 * reserve, so a free block there does not finish the job.
+ 	 */
+-	if (cc->order >= pageblock_order && steer_wm_on(cc->zone) &&
++	if (cc->order >= (int)steer_block_order() && steer_wm_on(cc->zone) &&
+ 	    (!cc->direct_compaction || cc->migratetype == MIGRATE_MOVABLE) &&
+-	    steer_avail_blocks(cc->zone) < (1L << (cc->order - pageblock_order))) {
++	    steer_avail_blocks(cc->zone) < (1L << (cc->order - steer_block_order()))) {
+ 		steer_wm_add(STEER_WM_FINISH_CONTINUE, 1);
+ 		return COMPACT_CONTINUE;
+ 	}
+@@ -2401,7 +2403,7 @@ static enum compact_result __compact_finished(struct compact_control *cc)
+ 	 * accounting) passes only on a whole block the movable caller may take,
+ 	 * so a pass that has not produced one is not finished.
+ 	 */
+-	if (cc->order >= pageblock_order &&
++	if (cc->order >= (int)steer_block_order() &&
+ 	    (!cc->direct_compaction || cc->migratetype == MIGRATE_MOVABLE) &&
+ 	    steer_wm_account && !steer_account_avail(cc->zone, cc->order)) {
+ 		steer_wm_add(STEER_WM_FINISH_CONTINUE, 1);
+@@ -2597,9 +2599,9 @@ compaction_suit_allocation_order(struct zone *zone, unsigned int order,
+ 		 * request (no ALLOC_STEER_NM) cannot take; compaction has to
+ 		 * make one outside the reserve.
+ 		 */
+-		if (order >= pageblock_order && !(alloc_flags & ALLOC_STEER_NM) &&
++		if (order >= steer_block_order() && !(alloc_flags & ALLOC_STEER_NM) &&
+ 		    steer_wm_on(zone) &&
+-		    steer_avail_blocks(zone) < (1L << (order - pageblock_order)))
++		    steer_avail_blocks(zone) < (1L << (order - steer_block_order())))
+ 			steer_wm_add(STEER_WM_SUIT_CONTINUE, 1);
+ 		else
+ 			return COMPACT_SUCCESS;
+@@ -2678,8 +2680,8 @@ compact_zone(struct compact_control *cc, struct capture_control *capc)
+ 	 * by ensuring the values are within zone boundaries.
+ 	 */
+ 	cc->fast_start_pfn = 0;
+-	if (cc->steer_wm) {
+-		/* R5 watermark pass: both scanners stay inside one 1 GiB region */
++	if (cc->steer_wm || cc->steer_wm1) {
++		/* R5 watermark pass: both scanners stay inside one 1 GiB region (level 1: one 2 MiB block) */
+ 		cc->migrate_pfn = cc->steer_lo;
+ 		cc->free_pfn = pageblock_start_pfn(cc->steer_hi - 1);
+ 	} else if (cc->whole_zone) {
+@@ -3200,6 +3202,61 @@ void steer_wm_kcompactd(pg_data_t *pgdat)
+ 	}
+ }
+ 
++/*
++ * Per-level watermark, level 1 (vm.steer_wm1_pct, MM-specs findings/25 §4.5):
++ * a tainted 2 MiB block that holds movable content and has fewer than pct %
++ * of its units wholly free is compacted within itself — both scanners pinned
++ * inside the block, the free scanner taking fragments of partly used movable
++ * units only (suitable_migration_target skips wholly free units) — so that
++ * its movable pages are packed into fewer units and the units they leave are
++ * wholly free again for the next claim. No page leaves the block: the pass
++ * cannot take a block of the region below level 2's reserve. At most 16
++ * blocks per wake; a wake that gained nothing backs the zone off for 2 s.
++ */
++static void steer_wm1_kcompactd(pg_data_t *pgdat)
++{
++	int zoneid;
++
++	for (zoneid = 0; zoneid < MAX_NR_ZONES; zoneid++) {
++		struct zone *zone = &pgdat->node_zones[zoneid];
++		bool progress = false;
++		int passes;
++
++		if (!populated_zone(zone) || !steer_wm1_on(zone) ||
++		    time_before(jiffies, READ_ONCE(zone->steer_wm1_next)))
++			continue;
++		for (passes = 0; passes < 16 && !kthread_should_stop(); passes++) {
++			struct compact_control cc = {
++				.order = -1,
++				.search_order = -1,
++				.highest_zoneidx = zoneid,
++				.mode = MIGRATE_SYNC_LIGHT,
++				.ignore_skip_hint = true,
++				.no_set_skip_hint = true,
++				.gfp_mask = GFP_KERNEL,
++				.alloc_flags = ALLOC_WMARK_MIN,
++				.steer_wm1 = true,
++			};
++			unsigned long lo, hi;
++			int before = steer_wm1_pick(zone, &lo, &hi);
++
++			if (before < 0)
++				break;
++			cc.zone = zone;
++			cc.steer_lo = lo;
++			cc.steer_hi = hi;
++			compact_zone(&cc, NULL);
++			drain_all_pages(zone);
++			if (steer_mid_free_units(zone, lo) > before)
++				progress = true;
++			steer_wm1_done(zone, lo, before);
++			cond_resched();
++		}
++		if (passes && !progress)
++			WRITE_ONCE(zone->steer_wm1_next, jiffies + 2 * HZ);
++	}
++}
++
+ static bool kcompactd_node_suitable(pg_data_t *pgdat)
+ {
+ 	int zoneid;
+@@ -3374,6 +3431,7 @@ static int kcompactd(void *p)
+ 			/* R5 watermark: keep whole blocks outside the reserve */
+ 			if (steer_node_blocks_low(pgdat))
+ 				steer_wm_kcompactd(pgdat);
++			steer_wm1_kcompactd(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 			/*
+ 			 * Reset the timeout value. The defer timeout from
+@@ -3396,6 +3454,7 @@ static int kcompactd(void *p)
+ 			steer_wm_kcompactd(pgdat);
+ 			psi_memstall_leave(&pflags);
+ 		}
++		steer_wm1_kcompactd(pgdat);
+ 		if (should_proactive_compact_node(pgdat)) {
+ 			unsigned int prev_score, score;
+ 
+diff --git a/mm/internal.h b/mm/internal.h
+index 4709789960b0..39e4eeaa9e43 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -859,6 +859,7 @@ struct compact_control {
+ 					 */
+ 	bool alloc_contig;		/* alloc_contig_range allocation */
+ 	bool steer_wm;			/* R5 watermark pass of kcompactd over [steer_lo, steer_hi) */
++	bool steer_wm1;			/* ... a level-1 pass: one tainted 2 MiB block, runs until the scanners meet */
+ 	unsigned long steer_lo;
+ 	unsigned long steer_hi;
+ };
+@@ -1658,6 +1659,19 @@ static inline bool can_spin_trylock(void)
+ }
+ 
+ /* Region steering prototype (mm/page_alloc.c) */
++/*
++ * The child of a 1 GiB region: the pageblock, or the 2 MiB block when the
++ * pageblock is smaller (two-level form, patch 21). The region-level reserve,
++ * watermark and accounting are counted in these.
++ */
++static inline unsigned int steer_block_order(void)
++{
++	return max_t(unsigned int, pageblock_order, STEER_MID_ORDER);
++}
++bool steer_wm1_on(struct zone *zone);
++int steer_wm1_pick(struct zone *zone, unsigned long *lo, unsigned long *hi);
++void steer_wm1_done(struct zone *zone, unsigned long lo, int before);
++int steer_mid_free_units(struct zone *zone, unsigned long pfn);
+ void steer_init_reserved(void);
+ bool steer_compact_target_ok(struct zone *zone, unsigned long pfn, unsigned int order);
+ 
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 500d49e3fcc6..c11dc7d6bd7a 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1426,6 +1426,31 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	zone->steer_free = zone->steer_nregions ?
+ 		steer_zone_alloc((size_t)zone->steer_nregions * MIGRATE_TYPES *
+ 				 NR_PAGE_ORDERS * sizeof(unsigned int)) : NULL;
++	/* two-level form: only when the pageblock is smaller than 2 MiB (at most 32 units per block) */
++	zone->steer_mid = NULL;
++	zone->steer_mid_cand = NULL;
++	zone->steer_mid_n = 0;
++	zone->steer_mid_base = ALIGN_DOWN(zone_start_pfn, 1UL << STEER_MID_ORDER);
++	memset(zone->steer_tmov, 0, sizeof(zone->steer_tmov));
++	memset(zone->steer_mov_total, 0, sizeof(zone->steer_mov_total));
++	zone->steer_tfree_units = 0;
++	memset(zone->steer_lv_cur, 0, sizeof(zone->steer_lv_cur));
++	memset(zone->steer_lv_peak, 0, sizeof(zone->steer_lv_peak));
++	memset(zone->steer_lv_boot, 0, sizeof(zone->steer_lv_boot));
++	zone->steer_wm1_cursor = 0;
++	zone->steer_wm1_next = 0;
++	if (zone->steer_nregions && zone->steer_free && pageblock_order < STEER_MID_ORDER &&
++	    STEER_MID_ORDER - pageblock_order <= 5) {
++		zone->steer_mid_n = ((zone_start_pfn + size - 1) >> STEER_MID_ORDER) -
++				    (zone->steer_mid_base >> STEER_MID_ORDER) + 1;
++		zone->steer_mid = steer_zone_alloc(zone->steer_mid_n * sizeof(struct steer_mid));
++		zone->steer_mid_cand = steer_zone_alloc(BITS_TO_LONGS(zone->steer_mid_n) *
++							sizeof(unsigned long));
++		if (!zone->steer_mid || !zone->steer_mid_cand) {
++			zone->steer_mid = NULL;
++			zone->steer_mid_n = 0;
++		}
++	}
+ 	zone->initialized = 1;
+ }
+ 
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 30abd2ecaf3c..d3a601c2e62d 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -675,12 +675,60 @@ int steer_refuse_kswapd __read_mostly;
+  * vm.steer_pcp_recheck (default 1): the pcp allocation path re-reads the
+  * block's label and, where its mobility class disagrees with the list's,
+  * returns the page to the buddy lists under its current label and takes the
+- * next entry (pcp_stale_nm / pcp_stale_mov). One pageblock-bitmap read per
++ * next entry (pcp_stale_nm / pcp_stale_mov). A page the list's own refill
++ * stole from a block of another type differs on purpose and is marked
++ * (page->private, unused on a pcp list) so that it is served as before; the
++ * re-check is for labels that changed after the page was listed. One
++ * pageblock-bitmap read per
+  * pcp allocation, the read the free path already does per page; the
+  * alternative, draining every cpu's lists before a relabel, cannot run under
+  * zone->lock where relabels happen and costs O(cpus) per relabel event.
+  */
+ int steer_pcp_recheck __read_mostly = 1;
++/*
++ * Patches 20-22 (MM-specs findings/25): the contract at two nested levels
++ * when the pageblock ("unit") is smaller than 2 MiB. Level 1: units inside a
++ * 2 MiB block; level 2: 2 MiB blocks inside a 1 GiB region (the level the
++ * series had, its reserve vm.steer_reserve now counted in 2 MiB blocks).
++ *
++ * vm.steer_h (default 15), bits:
++ *   1  the non-movable side: the entry level of a claim is found bottom-up —
++ *      a wholly free unit inside a tainted block (the level-1 index,
++ *      zone->steer_mid_cand, by pfn, no list walk), else a wholly free block
++ *      of a tainted region (the region index), else a fresh region — and the
++ *      claim relabels exactly the run it takes, not the whole buddy (van
++ *      Riel's whole-run rule); the rest of the buddy goes back, unlabelled.
++ *   2  the movable side, level 1 (the up-chain check): a movable request may
++ *      split a wholly free unit of a tainted block only if the block keeps
++ *      vm.steer_reserve1 wholly free units; refused units are skipped (moved
++ *      to the list tail), an order whose Movable buddies are all protected is
++ *      skipped without a walk, and with the strict rule the request fails in
++ *      the zone rather than take one (mov_refused_strict_1).
++ *   4  the relabel gate (25 §6.2): a non-movable label is cleared from a unit
++ *      that still holds content, or from the last labelled unit of a block
++ *      that holds movable content, only where the parent keeps its reserve
++ *      (relabel_refused_1 / _2); the label stays otherwise.
++ *   8  the merge rule: free buddies of different mobility merge below 2 MiB
++ *      into a Movable buddy (the label of a wholly free unit is cleared, gate
++ *      permitting) instead of taking the type of whichever page was freed
++ *      last, and a free non-movable 2 MiB block does not merge with a clean
++ *      free neighbour (which would label a clean block without a claim).
++ * vm.steer_reserve1 (default = units per block, i.e. no movable content in a
++ * tainted block): r_1, wholly free units kept per tainted 2 MiB block.
++ * vm.steer_scan1: tainted blocks examined by a level-1 pick (default 64).
++ * vm.steer_wm1_pct / vm.steer_wm2_pct (default 0 = off): the kcompactd
++ * watermark per level as a fraction of the fan-out — a tainted block with
++ * movable content below pct % wholly free units is compacted within itself;
++ * a tainted region below pct % wholly free blocks counts as low for the
++ * region pass of patch 10.
++ */
++int steer_h __read_mostly = 15;
++int steer_reserve1 __read_mostly = 32;
++int steer_scan1 __read_mostly = 64;
++int steer_wm1_pct __read_mostly;
++int steer_wm2_pct __read_mostly;
++static DEFINE_PER_CPU(bool, steer_in_take);	/* steer_h_take() is relabelling: the open is accounted there */
++static DEFINE_PER_CPU(bool, steer_gated);	/* a non-movable label is being cleared through the relabel gate */
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -710,6 +758,9 @@ static inline unsigned short *block_free_slot(struct zone *zone, unsigned long p
+ 	return (zone->block_free && b < zone->block_free_n) ? &zone->block_free[b] : NULL;
+ }
+ 
++static inline void steer_mid_free_adjust(struct zone *zone, unsigned long pfn,
++					 unsigned int order, int sign);
++
+ /* Keep the per-block free counts exact; a buddy above pageblock order spans whole blocks. */
+ static inline void block_free_adjust(struct zone *zone, struct page *page,
+ 				     unsigned int order, int sign)
+@@ -718,6 +769,7 @@ static inline void block_free_adjust(struct zone *zone, struct page *page,
+ 	unsigned short *p;
+ 	unsigned long i;
+ 
++	steer_mid_free_adjust(zone, pfn, order, sign);
+ 	if (!zone->block_free)
+ 		return;
+ 	if (order < pageblock_order) {
+@@ -744,7 +796,16 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
+        STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
+        STEER_WM_ACCOUNT_DENIED,
+-       STEER_PCP_STALE_NM, STEER_PCP_STALE_MOV, NR_STEER_STATS };
++       STEER_PCP_STALE_NM, STEER_PCP_STALE_MOV,
++       STEER_CLAIM_TAINTED_1, STEER_CLAIM_FRESH_1, STEER_WALK_MISS_1,
++       STEER_FRESH_RESERVE_MISS_1, STEER_NM_REFUSED_STRICT_1, STEER_OPEN_UNGATED_1,
++       STEER_SCAN1_CAP, STEER_MOV_PICKS_1, STEER_MOV_REDIRECT_1, STEER_MOV_DEFERRED_1,
++       STEER_MOV_WALK_STEPS_1, STEER_MOV_REFUSED_STRICT_1, STEER_MOV_CLAIMBACK_REFUSED_1,
++       STEER_VIOL_1, STEER_VIOL_2, STEER_RELABEL_OK_1, STEER_RELABEL_REFUSED_1,
++       STEER_RELABEL_OK_2, STEER_RELABEL_REFUSED_2, STEER_RELABEL_UNGATED,
++       STEER_MERGE_TAINT_REFUSED, STEER_MERGE_CLEARED, STEER_NM_PARTIAL_MIXED,
++       STEER_MOV_FRAG_NM, STEER_COMPACT_REFUSED_1,
++       STEER_WM1_RUNS, STEER_WM1_UNITS, STEER_WM1_NOPROGRESS, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -756,7 +817,16 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"nm_refused_strict", "nm_walk_refused",
+ 	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
+ 	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied",
+-	"pcp_stale_nm", "pcp_stale_mov" };
++	"pcp_stale_nm", "pcp_stale_mov",
++	"claim_tainted_1", "claim_fresh_1", "walk_miss_1",
++	"fresh_reserve_miss_1", "nm_refused_strict_1", "open_ungated_1",
++	"scan1_cap", "mov_picks_1", "mov_redirect_1", "mov_deferred_1",
++	"mov_walk_steps_1", "mov_refused_strict_1", "mov_claimback_refused_1",
++	"viol_1", "viol_2", "relabel_ok_1", "relabel_refused_1",
++	"relabel_ok_2", "relabel_refused_2", "relabel_ungated",
++	"merge_taint_refused", "merge_cleared", "nm_partial_mixed",
++	"mov_frag_nm", "compact_refused_1",
++	"wm1_runs", "wm1_units", "wm1_noprogress" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -771,6 +841,237 @@ static inline int steer_region_of(struct zone *zone, unsigned long pfn)
+ 	return r < zone->steer_nregions ? (int)r : -1;
+ }
+ 
++/* ---- Two-level form: the 2 MiB block between the pageblock and the region ---- */
++
++#define STEER_UNITS	(1U << (STEER_MID_ORDER - pageblock_order))	/* K_1: units per 2 MiB block */
++
++static inline u32 steer_units_mask(void)
++{
++	return STEER_UNITS >= 32 ? ~0U : (1U << STEER_UNITS) - 1;
++}
++
++static inline bool steer_two_level(struct zone *zone)
++{
++	return zone->steer_mid != NULL;
++}
++
++static inline struct steer_mid *steer_mid_of(struct zone *zone, unsigned long pfn,
++					     unsigned long *idx)
++{
++	unsigned long m;
++
++	if (!zone->steer_mid || pfn < zone->steer_mid_base)
++		return NULL;
++	m = (pfn - zone->steer_mid_base) >> STEER_MID_ORDER;
++	if (m >= zone->steer_mid_n)
++		return NULL;
++	if (idx)
++		*idx = m;
++	return &zone->steer_mid[m];
++}
++
++static inline unsigned int steer_unit_of(unsigned long pfn)
++{
++	return (pfn >> pageblock_order) & (STEER_UNITS - 1);
++}
++
++static inline bool steer_mid_tainted(const struct steer_mid *mid)
++{
++	return (mid->nm | mid->boot) != 0;
++}
++
++/* Wholly free units of the 2 MiB block holding pfn; -1 when the zone has no middle level. */
++int steer_mid_free_units(struct zone *zone, unsigned long pfn)
++{
++	struct steer_mid *mid = steer_mid_of(zone, pfn, NULL);
++
++	return mid ? (int)hweight32(READ_ONCE(mid->free)) : -1;
++}
++
++/*
++ * The free buddy that covers pfn, a pageblock-aligned pfn of a wholly free
++ * unit: the first aligned head at an order >= pageblock_order that is a buddy
++ * of at least that order. Under zone->lock. The head lies in the same
++ * MAX_PAGE_ORDER chunk as pfn, hence in the same memory section.
++ */
++static struct page *steer_free_buddy_of(struct zone *zone, unsigned long pfn,
++					unsigned int *op)
++{
++	unsigned int o;
++
++	for (o = pageblock_order; o <= MAX_PAGE_ORDER; o++) {
++		unsigned long head = pfn & ~((1UL << o) - 1);
++		struct page *p;
++
++		if (!zone_spans_pfn(zone, head))
++			break;
++		p = pfn_to_page(head);
++		if (PageBuddy(p) && buddy_order(p) >= o) {
++			*op = buddy_order(p);
++			return p;
++		}
++	}
++	return NULL;
++}
++
++/*
++ * A block changed between clean and tainted: its Movable free buddies below
++ * 2 MiB enter or leave steer_tmov. A buddy's list is the label of its head
++ * unit, except for the unit being relabelled right now (relabel), whose
++ * free pages the caller has already moved to the list of relabel_mt.
++ */
++static void steer_mid_recount(struct zone *zone, unsigned long m, int sign,
++			      const struct page *relabel, int relabel_mt)
++{
++	unsigned long base = zone->steer_mid_base + (m << STEER_MID_ORDER);
++	unsigned long rpfn = relabel ? pageblock_start_pfn(page_to_pfn(relabel)) : ~0UL;
++	u32 map = zone->steer_mid[m].free;
++	unsigned int u = 0;
++
++	while (u < STEER_UNITS) {
++		unsigned long pfn = base + ((unsigned long)u << pageblock_order), head;
++		struct page *page;
++		unsigned int bo;
++		int mt;
++
++		if (!(map & (1U << u))) {
++			u++;
++			continue;
++		}
++		page = steer_free_buddy_of(zone, pfn, &bo);
++		if (!page) {
++			u++;
++			continue;
++		}
++		if (bo >= STEER_MID_ORDER)	/* the whole block is one buddy: not counted */
++			break;
++		head = page_to_pfn(page);
++		mt = pageblock_start_pfn(head) == rpfn ? relabel_mt :
++		     get_pfnblock_migratetype(page, head);
++		if (mt == MIGRATE_MOVABLE)
++			zone->steer_tmov[bo - pageblock_order] += sign;
++		u = ((head - base) >> pageblock_order) + (1U << (bo - pageblock_order));
++	}
++}
++
++/*
++ * Every change of a block's label map or free map goes through here, so that
++ * the per-level counts (tainted units, blocks, regions and their peaks), the
++ * per-region block count, the level-1 index and the protected-unit totals
++ * stay exact. zone->lock.
++ */
++static void steer_mid_set(struct zone *zone, unsigned long m, u32 nm, u32 free,
++			  const struct page *relabel, int relabel_mt)
++{
++	struct steer_mid *mid = &zone->steer_mid[m];
++	u32 mask = steer_units_mask();
++	u32 t0 = mid->nm | mid->boot, t1 = nm | mid->boot;
++	int r;
++
++	if (t0 && mid->free != mask)
++		zone->steer_tfree_units -= hweight32(mid->free);
++	if (t1 && free != mask)
++		zone->steer_tfree_units += hweight32(free);
++	zone->steer_lv_cur[0] += hweight32(t1);
++	zone->steer_lv_cur[0] -= hweight32(t0);
++	if (zone->steer_lv_cur[0] > zone->steer_lv_peak[0])
++		zone->steer_lv_peak[0] = zone->steer_lv_cur[0];
++	mid->nm = nm;
++	mid->free = free;
++	if (!t0 != !t1) {
++		r = steer_region_of(zone, zone->steer_mid_base + (m << STEER_MID_ORDER));
++		if (t1) {
++			if (++zone->steer_lv_cur[1] > zone->steer_lv_peak[1])
++				zone->steer_lv_peak[1] = zone->steer_lv_cur[1];
++			if (r >= 0 && !zone->steer_nm[r]++ &&
++			    ++zone->steer_lv_cur[2] > zone->steer_lv_peak[2])
++				zone->steer_lv_peak[2] = zone->steer_lv_cur[2];
++			/* a block opened outside the steered claim: not checked against rule (ii) */
++			if (relabel && !__this_cpu_read(steer_in_take))
++				atomic_long_inc(&steer_stat[STEER_OPEN_UNGATED_1]);
++		} else {
++			zone->steer_lv_cur[1]--;
++			if (r >= 0 && zone->steer_nm[r] && !--zone->steer_nm[r])
++				zone->steer_lv_cur[2]--;
++		}
++		steer_mid_recount(zone, m, t1 ? 1 : -1, relabel, relabel_mt);
++	}
++	if (t1 && free)
++		__set_bit(m, zone->steer_mid_cand);
++	else
++		__clear_bit(m, zone->steer_mid_cand);
++}
++
++/* Boot: a unit holds memblock-reserved pages — non-movable content no label will ever show. */
++static void __init steer_mid_boot(struct zone *zone, unsigned long m, u32 bit)
++{
++	struct steer_mid *mid = &zone->steer_mid[m];
++	u32 t0 = mid->nm | mid->boot;
++	int r = steer_region_of(zone, zone->steer_mid_base + (m << STEER_MID_ORDER));
++
++	if (mid->boot & bit)
++		return;
++	if (!t0 && mid->free != steer_units_mask())
++		zone->steer_tfree_units += hweight32(mid->free);
++	mid->boot |= bit;
++	zone->steer_lv_cur[0] += hweight32(mid->nm | mid->boot) - hweight32(t0);
++	if (!t0) {
++		zone->steer_lv_cur[1]++;
++		if (r >= 0 && !zone->steer_nm[r]++)
++			zone->steer_lv_cur[2]++;
++		steer_mid_recount(zone, m, 1, NULL, 0);
++	}
++	if (mid->free)
++		__set_bit(m, zone->steer_mid_cand);
++}
++
++/* A free buddy of at least pageblock order was added to (sign > 0) or removed from the free lists. */
++static inline void steer_mid_free_adjust(struct zone *zone, unsigned long pfn,
++					 unsigned int order, int sign)
++{
++	unsigned long u, n;
++
++	if (!zone->steer_mid || order < pageblock_order || pfn < zone->steer_mid_base)
++		return;
++	u = (pfn - zone->steer_mid_base) >> pageblock_order;
++	n = 1UL << (order - pageblock_order);
++	while (n) {
++		unsigned long m = u >> (STEER_MID_ORDER - pageblock_order);
++		unsigned int off = u & (STEER_UNITS - 1);
++		unsigned int cnt = min_t(unsigned long, n, STEER_UNITS - off);
++		u32 bits = (cnt >= 32 ? ~0U : (1U << cnt) - 1) << off;
++
++		if (m >= zone->steer_mid_n)
++			break;
++		steer_mid_set(zone, m, zone->steer_mid[m].nm,
++			      sign > 0 ? zone->steer_mid[m].free | bits :
++					 zone->steer_mid[m].free & ~bits, NULL, 0);
++		u += cnt;
++		n -= cnt;
++	}
++}
++
++/* Level 1 reserve on: the two-level tables exist, bit 2 of vm.steer_h, the reserve rule on, r_1 > 0. */
++static inline bool steer_reserve1_on(struct zone *zone)
++{
++	return zone->steer_mid && (steer_h & 2) && (steer_nonmovable & 8) && steer_reserve1 > 0;
++}
++
++/*
++ * Rules.reserve one level down: may a movable request of order split the
++ * wholly free unit(s) at pfn? Always in a clean block; in a tainted block
++ * only if it keeps r_1 wholly free units after the request's own units.
++ */
++static inline bool steer_mov1_ok(struct zone *zone, unsigned long pfn, unsigned int order)
++{
++	struct steer_mid *mid = steer_mid_of(zone, pfn, NULL);
++	unsigned int cost = order > pageblock_order ? 1U << (order - pageblock_order) : 1;
++
++	if (!mid || !steer_mid_tainted(mid))
++		return true;
++	return hweight32(mid->free) >= (unsigned int)steer_reserve1 + cost;
++}
++
+ /* Region index slot: free buddies of migratetype mt and order in region r. */
+ static inline unsigned int *steer_free_slot(struct zone *zone, int r, int mt,
+ 					    unsigned int order)
+@@ -787,6 +1088,14 @@ static inline void steer_free_adjust(struct zone *zone, struct page *page,
+ 
+ 	if (!zone->steer_free)
+ 		return;
++	if (zone->steer_mid && mt == MIGRATE_MOVABLE && order >= pageblock_order &&
++	    order < STEER_MID_ORDER) {
++		struct steer_mid *mid = steer_mid_of(zone, page_to_pfn(page), NULL);
++
++		zone->steer_mov_total[order - pageblock_order] += sign;
++		if (mid && steer_mid_tainted(mid))
++			zone->steer_tmov[order - pageblock_order] += sign;
++	}
+ 	r = steer_region_of(zone, page_to_pfn(page));
+ 	if (r >= 0) {
+ 		*steer_free_slot(zone, r, mt, order) += sign;
+@@ -796,8 +1105,8 @@ static inline void steer_free_adjust(struct zone *zone, struct page *page,
+ 		 * the UNMOVABLE/MOVABLE/RECLAIMABLE lists; HIGHATOMIC, CMA and
+ 		 * ISOLATE buddies are not claimable and must not count as reserve.
+ 		 */
+-		if (order >= pageblock_order && mt < MIGRATE_PCPTYPES)
+-			zone->steer_free_blocks[r] += sign * (1 << (order - pageblock_order));
++		if (order >= steer_block_order() && mt < MIGRATE_PCPTYPES)
++			zone->steer_free_blocks[r] += sign * (1 << (order - steer_block_order()));
+ 	}
+ }
+ 
+@@ -814,9 +1123,9 @@ static inline bool steer_reserve_on(struct zone *zone)
+  */
+ static inline unsigned int steer_blocks_cost(unsigned int order, unsigned int buddy_order)
+ {
+-	if (buddy_order < pageblock_order)
++	if (buddy_order < steer_block_order())
+ 		return 0;
+-	return order > pageblock_order ? 1 << (order - pageblock_order) : 1;
++	return order > steer_block_order() ? 1 << (order - steer_block_order()) : 1;
+ }
+ 
+ /*
+@@ -849,7 +1158,16 @@ static inline long steer_reserved_free(struct zone *zone)
+ 		if (READ_ONCE(zone->steer_nm[r]))
+ 			sum += min_t(long, READ_ONCE(zone->steer_free_blocks[r]),
+ 				     steer_reserve);
+-	return sum << pageblock_order;
++	sum <<= steer_block_order();
++	/*
++	 * Level 1: the wholly free units of tainted blocks that a movable
++	 * request may not split (at most r_1 per tainted block).
++	 */
++	if (steer_reserve1_on(zone))
++		sum += min_t(long, READ_ONCE(zone->steer_tfree_units),
++			     (long)READ_ONCE(zone->steer_lv_cur[1]) * steer_reserve1)
++		       << pageblock_order;
++	return sum;
+ }
+ 
+ /*
+@@ -884,7 +1202,18 @@ bool steer_compact_target_ok(struct zone *zone, unsigned long pfn, unsigned int
+ 		if (bf && READ_ONCE(*bf) < pageblock_nr_pages)
+ 			return true;
+ 	}
+-	cost = 1U << (order - pageblock_order);
++	if (order < steer_block_order()) {
++		/*
++		 * Two-level form: a wholly free unit below 2 MiB. It consumes no
++		 * region reserve, but inside a tainted block it is level 1's
++		 * reserve (25 §2 rule (i): compaction targets too).
++		 */
++		if (!steer_reserve1_on(zone) || steer_mov1_ok(zone, pfn, order))
++			return true;
++		atomic_long_inc(&steer_stat[STEER_COMPACT_REFUSED_1]);
++		return false;
++	}
++	cost = 1U << (order - steer_block_order());
+ 	if (READ_ONCE(zone->steer_free_blocks[r]) >= (unsigned int)steer_reserve + cost)
+ 		return true;
+ 	atomic_long_inc(&steer_stat[STEER_COMPACT_REFUSED]);
+@@ -917,9 +1246,37 @@ long steer_avail_blocks(struct zone *zone)
+ 	return sum;
+ }
+ 
++/*
++ * Per-level watermark, level 2 (vm.steer_wm2_pct): a tainted region with
++ * fewer than pct % of its 2 MiB blocks wholly free, and at least one block's
++ * worth of free fragments for a pass to assemble, is low — a fraction of the
++ * fan-out per tainted region rather than a count per zone (findings/19 §5:
++ * the absolute count was never reached on a 61-region zone).
++ */
++static bool steer_level2_low(struct zone *zone)
++{
++	unsigned long w = DIV_ROUND_UP((unsigned long)steer_wm2_pct <<
++				       (STEER_REGION_ORDER - steer_block_order()), 100);
++	int r;
++
++	if (steer_wm2_pct <= 0 || !steer_reserve_on(zone))
++		return false;
++	for (r = 0; r < zone->steer_nregions; r++) {
++		long fb = READ_ONCE(zone->steer_free_blocks[r]);
++
++		if (READ_ONCE(zone->steer_nm[r]) && fb < (long)w &&
++		    (long)READ_ONCE(zone->steer_free_pages[r]) - (fb << steer_block_order()) >=
++		    (1L << steer_block_order()) &&
++		    !time_before(jiffies, READ_ONCE(zone->steer_wm_region_next[r])))
++			return true;
++	}
++	return false;
++}
++
+ bool steer_blocks_low(struct zone *zone)
+ {
+-	return steer_wm_on(zone) && steer_avail_blocks(zone) < steer_wm_blocks;
++	return (steer_wm_on(zone) && steer_avail_blocks(zone) < steer_wm_blocks) ||
++	       steer_level2_low(zone);
+ }
+ 
+ /*
+@@ -952,7 +1309,7 @@ static bool steer_order_avail(struct zone *zone, unsigned int order, unsigned in
+ /* The watermark check's high-order loop applies the accounting at this order for these flags. */
+ static inline bool steer_account_on(struct zone *zone, unsigned int o, unsigned int alloc_flags)
+ {
+-	return steer_wm_account && o >= pageblock_order &&
++	return steer_wm_account && o >= steer_block_order() &&
+ 	       !(alloc_flags & ALLOC_STEER_NM) && steer_reserve_on(zone);
+ }
+ 
+@@ -962,7 +1319,7 @@ bool steer_account_avail(struct zone *zone, unsigned int order)
+ 
+ 	if (!steer_wm_account || !steer_reserve_on(zone))
+ 		return false;
+-	for (o = max_t(unsigned int, order, pageblock_order); o < NR_PAGE_ORDERS; o++)
++	for (o = max_t(unsigned int, order, steer_block_order()); o < NR_PAGE_ORDERS; o++)
+ 		if (steer_order_avail(zone, order, o))
+ 			return true;
+ 	return false;
+@@ -995,7 +1352,9 @@ bool steer_node_wm_on(pg_data_t *pgdat)
+ 	int i;
+ 
+ 	for (i = 0; i < MAX_NR_ZONES; i++)
+-		if (populated_zone(&pgdat->node_zones[i]) && steer_wm_on(&pgdat->node_zones[i]))
++		if (populated_zone(&pgdat->node_zones[i]) &&
++		    (steer_wm_on(&pgdat->node_zones[i]) || steer_wm1_on(&pgdat->node_zones[i]) ||
++		     (steer_wm2_pct > 0 && steer_reserve_on(&pgdat->node_zones[i]))))
+ 			return true;
+ 	return false;
+ }
+@@ -1051,15 +1410,15 @@ int steer_wm_pick_region(struct zone *zone, unsigned long *lo, unsigned long *hi
+ 	bool best_tainted = false;
+ 	unsigned long flags;
+ 
+-	if (!steer_wm_on(zone))
++	if (!steer_wm_on(zone) && !steer_level2_low(zone))
+ 		return -1;
+ 	spin_lock_irqsave(&zone->lock, flags);
+ 	for (r = 0; r < zone->steer_nregions; r++) {
+ 		long frag = (long)zone->steer_free_pages[r] -
+-			    ((long)zone->steer_free_blocks[r] << pageblock_order);
++			    ((long)zone->steer_free_blocks[r] << steer_block_order());
+ 		bool t = zone->steer_nm[r] != 0;
+ 
+-		if (frag < (long)pageblock_nr_pages ||
++		if (frag < (1L << steer_block_order()) ||
+ 		    time_before(jiffies, zone->steer_wm_region_next[r]))
+ 			continue;
+ 		if (best < 0 || (t && !best_tainted) ||
+@@ -1105,6 +1464,58 @@ void steer_wm_zone_backoff(struct zone *zone, bool progress)
+ 	steer_wm_add(STEER_WM_BACKOFF, 1);
+ }
+ 
++/* ---- Per-level watermark, level 1 (vm.steer_wm1_pct, patch 22) ---- */
++
++bool steer_wm1_on(struct zone *zone)
++{
++	return steer_wm1_pct > 0 && steer_two_level(zone) && (steer_nonmovable & 8);
++}
++
++/*
++ * The next tainted 2 MiB block for a level-1 pass: fewer than pct % of its
++ * units wholly free and at least one unit with movable content to pack (a
++ * unit neither labelled nor wholly free). Read without the lock from a
++ * rotating cursor, at most 4096 blocks per call; the pass compacts the block
++ * within itself, so it takes no other block and cannot touch level 2's
++ * reserve. Returns the block's free units before the pass, -1 when none.
++ */
++int steer_wm1_pick(struct zone *zone, unsigned long *lo, unsigned long *hi)
++{
++	unsigned int w = DIV_ROUND_UP(steer_wm1_pct * STEER_UNITS, 100);
++	unsigned long i, m, n = zone->steer_mid_n;
++
++	if (!steer_wm1_on(zone) || !n)
++		return -1;
++	for (i = 0; i < min(n, 4096UL); i++) {
++		struct steer_mid *mid;
++		u32 t, f;
++
++		m = zone->steer_wm1_cursor++ % n;
++		mid = &zone->steer_mid[m];
++		t = READ_ONCE(mid->nm) | READ_ONCE(mid->boot);
++		f = READ_ONCE(mid->free);
++		if (t && hweight32(f) < w && (steer_units_mask() & ~t & ~f)) {
++			*lo = max(zone->zone_start_pfn,
++				  zone->steer_mid_base + (m << STEER_MID_ORDER));
++			*hi = min(zone_end_pfn(zone),
++				  zone->steer_mid_base + ((m + 1) << STEER_MID_ORDER));
++			return hweight32(f);
++		}
++	}
++	return -1;
++}
++
++void steer_wm1_done(struct zone *zone, unsigned long lo, int before)
++{
++	int after = steer_mid_free_units(zone, lo);
++
++	atomic_long_inc(&steer_stat[STEER_WM1_RUNS]);
++	if (after > before)
++		atomic_long_add(after - before, &steer_stat[STEER_WM1_UNITS]);
++	else
++		atomic_long_inc(&steer_stat[STEER_WM1_NOPROGRESS]);
++}
++
+ /* Must be called after current_gfp_context() which can change gfp_mask */
+ static inline unsigned int alloc_flags_steer(gfp_t gfp_mask)
+ {
+@@ -1120,6 +1531,21 @@ static void steer_account(struct page *page, int old_mt, int new_mt)
+ 	if (!zone->steer_nregions ||
+ 	    steer_mt_nonmovable(old_mt) == steer_mt_nonmovable(new_mt))
+ 		return;
++	if (steer_two_level(zone)) {
++		/* the unit's label bit; the block and region counts follow in steer_mid_set() */
++		unsigned long m;
++		struct steer_mid *mid = steer_mid_of(zone, page_to_pfn(page), &m);
++		u32 bit = 1U << steer_unit_of(page_to_pfn(page));
++
++		/* a label cleared on a path the relabel gate does not cover (isolation, highatomic release) */
++		if (mid && (mid->nm & bit) && !steer_mt_nonmovable(new_mt) &&
++		    !__this_cpu_read(steer_gated))
++			atomic_long_inc(&steer_stat[STEER_RELABEL_UNGATED]);
++		if (mid)
++			steer_mid_set(zone, m, steer_mt_nonmovable(new_mt) ?
++				      mid->nm | bit : mid->nm & ~bit, mid->free, page, new_mt);
++		return;
++	}
+ 	r = steer_region_of(zone, page_to_pfn(page));
+ 	if (r < 0)
+ 		return;
+@@ -1154,11 +1580,30 @@ void __init steer_init_reserved(void)
+ 			for (p = max(pfn, zone->zone_start_pfn); p < bend; p++) {
+ 				if (pfn_valid(p) && page_zone(pfn_to_page(p)) == zone &&
+ 				    PageReserved(pfn_to_page(p))) {
+-					zone->steer_nm[r]++;
++					unsigned long m, flags;
++					struct steer_mid *mid = steer_mid_of(zone, pfn, &m);
++
++					if (!steer_two_level(zone)) {
++						zone->steer_nm[r]++;
++						break;
++					}
++					if (mid) {
++						/* boot taint of the unit; the block and the region follow */
++						spin_lock_irqsave(&zone->lock, flags);
++						steer_mid_boot(zone, m, 1U << steer_unit_of(pfn));
++						spin_unlock_irqrestore(&zone->lock, flags);
++					}
+ 					break;
+ 				}
+ 			}
+ 		}
++		if (steer_two_level(zone)) {
++			int i;
++
++			/* the start state of the theorem: boot taint per level, and the peaks from here */
++			for (i = 0; i < 3; i++)
++				zone->steer_lv_boot[i] = zone->steer_lv_peak[i] = zone->steer_lv_cur[i];
++		}
+ 	}
+ }
+ 
+@@ -1554,6 +1999,15 @@ buddy_merge_likely(unsigned long pfn, unsigned long buddy_pfn,
+ 			NULL) != NULL;
+ }
+ 
++static bool steer_merge_ok(struct zone *zone, struct page *page, unsigned long pfn,
++			   unsigned long buddy_pfn, unsigned int order, int *mt, int buddy_mt);
++
++/* A label cleared by a merge has been through steer_merge_ok() (vm.steer_h bit 8). */
++static inline bool steer_merge_gated(struct zone *zone)
++{
++	return steer_two_level(zone) && (steer_h & 8);
++}
++
+ static void change_pageblock_range(struct page *pageblock_page,
+ 				   int start_order, int migratetype)
+ {
+@@ -1634,6 +2088,11 @@ static inline void __free_one_page(struct page *page,
+ 			    (!migratetype_is_mergeable(migratetype) ||
+ 			     !migratetype_is_mergeable(buddy_mt)))
+ 				goto done_merging;
++			/* two-level form: the merge rule and the relabel gate */
++			if (migratetype != buddy_mt &&
++			    !steer_merge_ok(zone, page, pfn, buddy_pfn, order,
++					    &migratetype, buddy_mt))
++				goto done_merging;
+ 		}
+ 
+ 		/*
+@@ -1651,7 +2110,9 @@ static inline void __free_one_page(struct page *page,
+ 			 * expand() down the line puts the sub-blocks
+ 			 * on the right freelists.
+ 			 */
++			__this_cpu_write(steer_gated, steer_merge_gated(zone));
+ 			change_pageblock_range(buddy, order, migratetype);
++			__this_cpu_write(steer_gated, false);
+ 		}
+ 
+ 		combined_pfn = buddy_pfn & pfn;
+@@ -2618,6 +3079,176 @@ static inline void steer_count_breach(struct zone *zone, int r, unsigned int ord
+ 	    zone->steer_free_blocks[r] >= (unsigned int)steer_reserve &&
+ 	    zone->steer_free_blocks[r] < (unsigned int)steer_reserve + cost)
+ 		atomic_long_inc(&steer_stat[STEER_MOV_BREACH]);
++	/* viol (20 §1): every movable landing that leaves a tainted region below r, not only the crossing */
++	if (r >= 0 && zone->steer_nm[r] && cost &&
++	    zone->steer_free_blocks[r] < (unsigned int)steer_reserve + cost)
++		atomic_long_inc(&steer_stat[STEER_VIOL_2]);
++}
++
++/*
++ * The up-chain check, level 1 (25 §4.3; vm.steer_h bit 2): the buddy a
++ * movable request is about to split is a run of wholly free units below
++ * 2 MiB. In a clean block that is no landing the contract restricts; in a
++ * tainted block it must leave r_1 wholly free units. head is returned when
++ * it may be taken; otherwise protected buddies are moved to the list tail
++ * until one that may be taken comes up (amortised: a protected buddy is
++ * passed once per trip round the list), and NULL when none does — the caller
++ * goes on to the next order, where a whole block is level 2's business.
++ * With r_1 = all units the walk is skipped when steer_tmov says that every
++ * Movable buddy of this order lies in a tainted block.
++ */
++static struct page *steer_mov_pick1(struct zone *zone, struct free_area *area,
++				    unsigned int order, unsigned int buddy_order,
++				    struct page *head, bool *skipped)
++{
++	struct list_head *list = &area->free_list[MIGRATE_MOVABLE];
++	struct page *page, *first_moved = NULL;
++	unsigned int i = buddy_order - pageblock_order;
++	int steps = 0;
++
++	if (buddy_order < pageblock_order || buddy_order >= STEER_MID_ORDER ||
++	    !steer_reserve1_on(zone))
++		return head;
++	if (steer_mov1_ok(zone, page_to_pfn(head), order))
++		return head;
++	atomic_long_inc(&steer_stat[STEER_MOV_PICKS_1]);
++	if (__this_cpu_read(steer_norefuse)) {	/* an OOM victim / no-watermark request must progress */
++		atomic_long_inc(&steer_stat[STEER_VIOL_1]);
++		return head;
++	}
++	*skipped = true;
++	if (steer_reserve1 >= (int)STEER_UNITS &&
++	    zone->steer_tmov[i] >= zone->steer_mov_total[i]) {
++		atomic_long_inc(&steer_stat[STEER_MOV_DEFERRED_1]);
++		return NULL;
++	}
++	while ((page = list_first_entry_or_null(list, struct page, buddy_list)) &&
++	       page != first_moved && steps < steer_scan) {
++		steps++;
++		if (steer_mov1_ok(zone, page_to_pfn(page), order)) {
++			atomic_long_add(steps, &steer_stat[STEER_MOV_WALK_STEPS_1]);
++			atomic_long_inc(&steer_stat[STEER_MOV_REDIRECT_1]);
++			return page;
++		}
++		list_move_tail(&page->buddy_list, list);
++		if (!first_moved)
++			first_moved = page;
++	}
++	atomic_long_add(steps, &steer_stat[STEER_MOV_WALK_STEPS_1]);
++	atomic_long_inc(&steer_stat[STEER_MOV_DEFERRED_1]);
++	return NULL;
++}
++
++/*
++ * A block of the region is about to become clean while it still holds
++ * movable content: for the region that is a movable landing (the block turns
++ * from tainted to mixed), allowed where the region keeps its r wholly free
++ * blocks or stops being tainted altogether.
++ */
++static bool steer_region_gate(struct zone *zone, unsigned long pfn)
++{
++	int r = steer_region_of(zone, pfn);
++
++	if (r < 0 || !steer_reserve_on(zone) || zone->steer_nm[r] <= 1)
++		return true;
++	return zone->steer_free_blocks[r] >= (unsigned int)steer_reserve;
++}
++
++/*
++ * The relabel gate (25 §6.2; vm.steer_h bit 4). bits: the non-movable-labelled
++ * units of the block at pfn about to be labelled Movable. content: they hold
++ * (movable) content, i.e. each becomes a mixed child of the block.
++ * block_free_after: the whole block is free once this is done. A free unit
++ * losing its label inside a block that stays tainted is no landing; a unit
++ * with content needs the block's r_1; the last label of a block that holds
++ * content needs the region's r. A refusal keeps the label.
++ */
++static bool steer_relabel_gate(struct zone *zone, unsigned long pfn, u32 bits,
++			       bool content, bool block_free_after)
++{
++	struct steer_mid *mid = steer_mid_of(zone, pfn, NULL);
++	bool ok;
++
++	if (!mid || !(steer_h & 4))
++		return true;
++	if ((mid->nm & ~bits) | mid->boot) {
++		if (!content || !steer_reserve1_on(zone))
++			return true;
++		ok = hweight32(mid->free) >= (unsigned int)steer_reserve1;
++		atomic_long_inc(&steer_stat[ok ? STEER_RELABEL_OK_1 : STEER_RELABEL_REFUSED_1]);
++		return ok;
++	}
++	if (block_free_after)
++		return true;
++	ok = steer_region_gate(zone, pfn);
++	atomic_long_inc(&steer_stat[ok ? STEER_RELABEL_OK_2 : STEER_RELABEL_REFUSED_2]);
++	return ok;
++}
++
++/*
++ * A movable request's fallback is about to claim back a run of wholly free
++ * non-movable-labelled units below 2 MiB (the whole buddy is relabelled
++ * Movable and the request lands in it). Level 1's rule (i) where the block
++ * stays tainted, the region's where these were its last labels.
++ */
++static bool steer_mov_claimback_ok(struct zone *zone, struct page *page,
++				   unsigned int order, unsigned int current_order)
++{
++	unsigned long pfn = page_to_pfn(page);
++	struct steer_mid *mid = steer_mid_of(zone, pfn, NULL);
++	unsigned int k;
++	u32 bits;
++	bool ok;
++
++	if (!mid || !(steer_h & 2) || current_order < pageblock_order ||
++	    current_order >= STEER_MID_ORDER || __this_cpu_read(steer_norefuse))
++		return true;
++	k = 1U << (current_order - pageblock_order);
++	bits = ((1U << k) - 1) << steer_unit_of(pfn);
++	if ((mid->nm & ~bits) | mid->boot)
++		ok = !steer_reserve1_on(zone) || steer_mov1_ok(zone, pfn, order);
++	else
++		ok = steer_region_gate(zone, pfn);
++	if (!ok)
++		atomic_long_inc(&steer_stat[STEER_MOV_CLAIMBACK_REFUSED_1]);
++	return ok;
++}
++
++/*
++ * The merge rule (vm.steer_h bit 8) for free buddies of different mobility at
++ * or above pageblock order. Whole 2 MiB blocks do not merge: the merged buddy
++ * would carry one label, tainting a clean free block without a claim or
++ * clearing a label without the gate. Below 2 MiB the merged run is Movable:
++ * the non-movable side is wholly free, its label is cleared if the gate lets
++ * it (it is the model's freeNM, the relabel event). *mt is the type the page
++ * being freed continues with.
++ */
++static bool steer_merge_ok(struct zone *zone, struct page *page, unsigned long pfn,
++			   unsigned long buddy_pfn, unsigned int order, int *mt, int buddy_mt)
++{
++	bool nm_p = steer_mt_nonmovable(*mt);
++	unsigned long side = nm_p ? pfn : buddy_pfn;
++	u32 bits;
++
++	if (!steer_two_level(zone) || !(steer_h & 8) ||
++	    nm_p == steer_mt_nonmovable(buddy_mt))
++		return true;
++	if (order >= STEER_MID_ORDER) {
++		atomic_long_inc(&steer_stat[STEER_MERGE_TAINT_REFUSED]);
++		return false;
++	}
++	bits = ((1U << (1U << (order - pageblock_order))) - 1) << steer_unit_of(side);
++	if (!steer_relabel_gate(zone, side, bits, false, order + 1 >= STEER_MID_ORDER))
++		return false;
++	atomic_long_inc(&steer_stat[STEER_MERGE_CLEARED]);
++	if (nm_p) {
++		/* the page being freed is off the lists: clear its label here; the buddy keeps Movable */
++		__this_cpu_write(steer_gated, true);
++		change_pageblock_range(page, order, MIGRATE_MOVABLE);
++		__this_cpu_write(steer_gated, false);
++		*mt = MIGRATE_MOVABLE;
++	}
++	return true;
+ }
+ 
+ /*
+@@ -2640,7 +3271,7 @@ static struct page *steer_mov_pick(struct zone *zone, struct free_area *area,
+ 
+ 	if (!steer_reserve_on(zone))
+ 		return head;
+-	if (buddy_order < pageblock_order)	/* a fragment: no reserve consumed */
++	if (buddy_order < steer_block_order())	/* a fragment: no region reserve consumed */
+ 		return head;
+ 	atomic_long_inc(&steer_stat[STEER_MOV_PICKS]);
+ 	r = steer_region_of(zone, page_to_pfn(head));
+@@ -2733,7 +3364,7 @@ static struct page *steer_mov_fallback_pick(struct zone *zone, struct free_area
+ 	int r, best = -1;
+ 	struct page *page;
+ 
+-	if (!steer_reserve_on(zone) || current_order < pageblock_order)
++	if (!steer_reserve_on(zone) || current_order < steer_block_order())
+ 		return head;
+ 	r = steer_region_of(zone, page_to_pfn(head));
+ 	if (r < 0 || steer_mov_ok(zone, r, order, current_order))
+@@ -2772,6 +3403,7 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 	unsigned int current_order;
+ 	struct free_area *area;
+ 	struct page *page;
++	bool skipped1 = false;
+ 
+ 	/* Find a page of the appropriate size in the preferred list */
+ 	for (current_order = order; current_order < NR_PAGE_ORDERS; ++current_order) {
+@@ -2780,6 +3412,11 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 		if (!page)
+ 			continue;
+ 		if (migratetype == MIGRATE_MOVABLE) {
++			/* level 1: a wholly free unit of a tainted 2 MiB block */
++			page = steer_mov_pick1(zone, area, order, current_order, page,
++					       &skipped1);
++			if (!page)	/* every unit at this order is protected */
++				continue;
+ 			page = steer_mov_pick(zone, area, order, current_order, page);
+ 			if (IS_ERR(page))	/* strict reserve: refuse (steer_refused is set) */
+ 				return NULL;
+@@ -2795,6 +3432,15 @@ struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+ 		return page;
+ 	}
+ 
++	/*
++	 * Level 1 strict: the only Movable buddies left were wholly free units
++	 * inside tainted blocks. As at level 2 the request fails in this zone
++	 * rather than go on into the typed fallback.
++	 */
++	if (skipped1 && steer_strict()) {
++		atomic_long_inc(&steer_stat[STEER_MOV_REFUSED_STRICT_1]);
++		__this_cpu_write(steer_refused, true);
++	}
+ 	return NULL;
+ }
+ 
+@@ -3182,7 +3828,10 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 		unsigned int nr_added;
+ 
+ 		del_page_from_free_list(page, zone, current_order, block_type);
++		/* a movable claim-back of free labelled units went through steer_mov_claimback_ok() */
++		__this_cpu_write(steer_gated, start_type == MIGRATE_MOVABLE);
+ 		change_pageblock_range(page, current_order, start_type);
++		__this_cpu_write(steer_gated, false);
+ 		nr_added = expand(zone, page, order, current_order, start_type);
+ 		account_freepages(zone, nr_added, start_type);
+ 		return page;
+@@ -3228,8 +3877,31 @@ try_to_claim_block(struct zone *zone, struct page *page,
+ 	 */
+ 	if (free_pages + alike_pages >= (1 << (pageblock_order-1)) ||
+ 			page_group_by_mobility_disabled) {
++		if (steer_two_level(zone) && (steer_h & 4) && start_type == MIGRATE_MOVABLE &&
++		    steer_mt_nonmovable(block_type)) {
++			/*
++			 * The relabel gate: a unit whose label is cleared while it holds
++			 * content becomes a mixed child of its block. Never while it may
++			 * still hold non-movable pages (anything neither free nor movable,
++			 * pcp-held pages included: the label is all the index has), and
++			 * otherwise only where the block, or the region when this is the
++			 * block's last label, keeps its reserve.
++			 */
++			if (free_pages + movable_pages < pageblock_nr_pages) {
++				atomic_long_inc(&steer_stat[STEER_RELABEL_REFUSED_1]);
++				return NULL;
++			}
++			if (!steer_relabel_gate(zone, start_pfn, 1U << steer_unit_of(start_pfn),
++						true, false))
++				return NULL;
++		}
++		if (steer_two_level(zone) && steer_mt_nonmovable(start_type) &&
++		    block_type == MIGRATE_MOVABLE && movable_pages)
++			atomic_long_inc(&steer_stat[STEER_NM_PARTIAL_MIXED]);
+ 		__move_freepages_block(zone, start_pfn, block_type, start_type);
++		__this_cpu_write(steer_gated, start_type == MIGRATE_MOVABLE);
+ 		set_pageblock_migratetype(pfn_to_page(start_pfn), start_type);
++		__this_cpu_write(steer_gated, false);
+ 		return __rmqueue_smallest(zone, order, start_type);
+ 	}
+ 
+@@ -3423,6 +4095,160 @@ static struct page *steer_pick(struct zone *zone, struct free_area *area,
+ 	return page;
+ }
+ 
++/* ---- Two-level form, the non-movable side (vm.steer_h bit 1) ---- */
++
++static inline bool steer_h_on(struct zone *zone, int start_mt)
++{
++	return steer_two_level(zone) && (steer_h & 1) && (steer_nonmovable & 1) &&
++	       steer_mt_nonmovable(start_mt);
++}
++
++/*
++ * Take a request of order for start_mt out of the free buddy page (order bo,
++ * on the mt list), relabelling exactly the run the request covers — one unit,
++ * or the units an order above pageblock order spans — and nothing else of
++ * the buddy (van Riel's whole-run rule, 25 §4.2): the halves split off go
++ * back to the list they came from under the label they had, so that opening
++ * a block labels one unit of it, not all of them.
++ */
++static struct page *steer_h_take(struct zone *zone, struct page *page, unsigned int bo,
++				 int mt, unsigned int order, int start_mt)
++{
++	unsigned int ro = max_t(unsigned int, order, pageblock_order);
++	unsigned int nr;
++
++	del_page_from_free_list(page, zone, bo, mt);
++	nr = expand(zone, page, ro, bo, mt);
++	account_freepages(zone, nr, mt);
++	__this_cpu_write(steer_in_take, true);
++	change_pageblock_range(page, ro, start_mt);
++	__this_cpu_write(steer_in_take, false);
++	nr = expand(zone, page, order, ro, start_mt);
++	account_freepages(zone, nr, start_mt);
++	return page;
++}
++
++/*
++ * The first free buddy inside block m that a claim of order for start_mt may
++ * take: it covers an aligned run of wholly free units large enough for the
++ * request and sits on a claimable list of another type.
++ */
++static struct page *steer_mid_usable(struct zone *zone, unsigned long m, unsigned int order,
++				     int start_mt, unsigned int *bo, int *mt)
++{
++	unsigned long base = zone->steer_mid_base + (m << STEER_MID_ORDER);
++	unsigned int ro = max_t(unsigned int, order, pageblock_order);
++	u32 map = zone->steer_mid[m].free;
++	unsigned int u = 0;
++
++	while (u < STEER_UNITS) {
++		struct page *page;
++
++		if (!(map & (1U << u))) {
++			u++;
++			continue;
++		}
++		page = steer_free_buddy_of(zone, base + ((unsigned long)u << pageblock_order), bo);
++		if (!page) {
++			u++;
++			continue;
++		}
++		*mt = get_pfnblock_migratetype(page, page_to_pfn(page));
++		if (*bo >= ro && *mt < MIGRATE_PCPTYPES && *mt != start_mt)
++			return page;
++		if (*bo >= STEER_MID_ORDER)
++			break;
++		u = ((page_to_pfn(page) - base) >> pageblock_order) + (1U << (*bo - pageblock_order));
++	}
++	return NULL;
++}
++
++/*
++ * The bottom-up entry-level search, level 1 (25 §4.2): a tainted 2 MiB block
++ * with a wholly free unit, from the level-1 index, before any block is
++ * opened. Among the first vm.steer_scan1 candidates the fullest block (the
++ * fewest wholly free units) is taken, so that tainted blocks fill up; the
++ * buddy is found by pfn, there is no list walk to miss. walk_miss_1 counts a
++ * pick whose scan hit the cap with nothing usable among the blocks it saw
++ * (the level-1 miss term: an unseen tainted block may have had room, and the
++ * caller may now open a block).
++ */
++static struct page *steer_h_claim1(struct zone *zone, unsigned int order, int start_mt)
++{
++	struct page *page, *best = NULL;
++	unsigned int bo, best_bo = 0, best_w = ~0U, w;
++	int mt, best_mt = 0, seen = 0;
++	unsigned long m;
++
++	if (order >= STEER_MID_ORDER)
++		return NULL;
++	for_each_set_bit(m, zone->steer_mid_cand, zone->steer_mid_n) {
++		w = hweight32(zone->steer_mid[m].free);
++		if (w < best_w) {
++			page = steer_mid_usable(zone, m, order, start_mt, &bo, &mt);
++			if (page) {
++				best = page;
++				best_bo = bo;
++				best_mt = mt;
++				best_w = w;
++				if (w == 1)
++					break;
++			}
++		}
++		if (++seen >= steer_scan1) {
++			atomic_long_inc(&steer_stat[STEER_SCAN1_CAP]);
++			break;
++		}
++	}
++	if (!best) {
++		/* a miss only where the scan was cut short: an unseen candidate may have had room */
++		if (seen >= steer_scan1)
++			atomic_long_inc(&steer_stat[STEER_WALK_MISS_1]);
++		return NULL;
++	}
++	atomic_long_inc(&steer_stat[STEER_CLAIM_TAINTED_1]);
++	page = steer_h_take(zone, best, best_bo, best_mt, order, start_mt);
++	trace_mm_page_alloc_extfrag(page, order, best_bo, start_mt, best_mt);
++	return page;
++}
++
++/*
++ * The claim loop chose buddy page (current_order >= pageblock_order, on the
++ * fallback_mt list) by the region rules. If its block is clean this opens a
++ * block: rule (ii) at level 1 asks that the block's units with movable
++ * content leave r_1 wholly free (a wholly free block always does); under
++ * ALLOC_NOFRAGMENT with R4 on a block that does not is refused
++ * (nm_refused_strict_1), otherwise opened and counted (fresh_reserve_miss_1,
++ * a breach of level 1). tainted / forced are the region's (steer_pick).
++ */
++static struct page *steer_h_open(struct zone *zone, struct page *page, int current_order,
++				 int order, int start_mt, int fallback_mt,
++				 unsigned int alloc_flags, bool tainted, bool forced)
++{
++	struct steer_mid *mid = steer_mid_of(zone, page_to_pfn(page), NULL);
++	bool opened = mid && !steer_mid_tainted(mid);
++
++	if (opened && current_order < STEER_MID_ORDER && steer_reserve1 > 0 &&
++	    (steer_nonmovable & 8) &&
++	    hweight32(steer_units_mask() & ~mid->free) + steer_reserve1 > STEER_UNITS) {
++		if ((alloc_flags & ALLOC_NOFRAGMENT) && steer_r4_on(zone)) {
++			atomic_long_inc(&steer_stat[STEER_NM_REFUSED_STRICT_1]);
++			return NULL;
++		}
++		atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_MISS_1]);
++	}
++	page = steer_h_take(zone, page, current_order, fallback_mt, order, start_mt);
++	if (opened) {
++		atomic_long_inc(&steer_stat[STEER_CLAIM_FRESH_1]);
++		atomic_long_inc(&steer_stat[tainted ? STEER_CLAIM_TAINTED : STEER_CLAIM_FRESH]);
++		if (forced)
++			atomic_long_inc(&steer_stat[STEER_CLAIM_FRESH_FORCED]);
++	} else {
++		atomic_long_inc(&steer_stat[STEER_CLAIM_TAINTED_1]);
++	}
++	return page;
++}
++
+ /*
+  * Try to allocate from some fallback migratetype by claiming the entire block,
+  * i.e. converting it to the allocation's start migratetype.
+@@ -3450,6 +4276,13 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	if (order < pageblock_order && alloc_flags & ALLOC_NOFRAGMENT)
+ 		min_order = pageblock_order;
+ 
++	/* two-level form: a wholly free unit of a tainted 2 MiB block before any block is opened */
++	if (steer_h_on(zone, start_migratetype)) {
++		page = steer_h_claim1(zone, order, start_migratetype);
++		if (page)
++			return page;
++	}
++
+ 	/*
+ 	 * Find the largest available free page in the other list. This roughly
+ 	 * approximates finding the pageblock with the most free pages, which
+@@ -3480,6 +4313,20 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 						       fallback_mt, page);
+ 			if (!page)
+ 				continue;
++			/* two-level: claiming back free non-movable units below 2 MiB is a landing too */
++			if (!steer_mov_claimback_ok(zone, page, order, current_order))
++				continue;
++		}
++		if (current_order >= pageblock_order && steer_h_on(zone, start_migratetype)) {
++			/* two-level: relabel the run, not the buddy; level 1's fresh rule */
++			page = steer_h_open(zone, page, current_order, order,
++					    start_migratetype, fallback_mt, alloc_flags,
++					    tainted, forced);
++			if (!page)
++				continue;
++			trace_mm_page_alloc_extfrag(page, order, current_order,
++						    start_migratetype, fallback_mt);
++			return page;
+ 		}
+ 		page = try_to_claim_block(zone, page, current_order, order,
+ 					  start_migratetype, fallback_mt,
+@@ -3532,6 +4379,20 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
+ 						       fallback_mt, page);
+ 			if (!page)
+ 				continue;
++			/*
++			 * two-level: a steal of wholly free non-movable-labelled units is a
++			 * landing in a tainted block with no relabel at all; a fragment of a
++			 * labelled unit is level 0's mixing, counted (mov_frag_nm).
++			 */
++			if (steer_two_level(zone) && current_order >= pageblock_order &&
++			    current_order < STEER_MID_ORDER && steer_reserve1_on(zone) &&
++			    !__this_cpu_read(steer_norefuse) &&
++			    !steer_mov1_ok(zone, page_to_pfn(page), order)) {
++				atomic_long_inc(&steer_stat[STEER_MOV_CLAIMBACK_REFUSED_1]);
++				continue;
++			}
++			if (steer_two_level(zone) && current_order < pageblock_order)
++				atomic_long_inc(&steer_stat[STEER_MOV_FRAG_NM]);
+ 		}
+ 
+ 		/*
+@@ -8309,6 +9170,51 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_h",
++		.data		= &steer_h,
++		.maxlen		= sizeof(steer_h),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_reserve1",
++		.data		= &steer_reserve1,
++		.maxlen		= sizeof(steer_reserve1),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_scan1",
++		.data		= &steer_scan1,
++		.maxlen		= sizeof(steer_scan1),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "steer_wm1_pct",
++		.data		= &steer_wm1_pct,
++		.maxlen		= sizeof(steer_wm1_pct),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "steer_wm2_pct",
++		.data		= &steer_wm2_pct,
++		.maxlen		= sizeof(steer_wm2_pct),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
+ 	{
+ 		.procname	= "steer_pcp_recheck",
+ 		.data		= &steer_pcp_recheck,
+@@ -9433,6 +10339,10 @@ static int steer_show(struct seq_file *m, void *v)
+ 		   steer_nonmovable, steer_scan, steer_pack_scan, STEER_REGION_ORDER,
+ 		   steer_reserve, steer_reserve_wm, steer_reserve_strict, steer_wm_blocks,
+ 		   steer_strict(), steer_r4, steer_redirect, steer_wm_account, steer_refuse_kswapd);
++	seq_printf(m, "levels pageblock_order %d mid_order %d units_per_block %u steer_h %d reserve1 %d scan1 %d wm1_pct %d wm2_pct %d pcp_recheck %d\n",
++		   pageblock_order, STEER_MID_ORDER,
++		   pageblock_order < STEER_MID_ORDER ? STEER_UNITS : 1, steer_h, steer_reserve1,
++		   steer_scan1, steer_wm1_pct, steer_wm2_pct, steer_pcp_recheck);
+ 	for (i = 0; i < NR_STEER_STATS; i++)
+ 		seq_printf(m, "%s %ld\n", steer_stat_name[i],
+ 			   atomic_long_read(&steer_stat[i]));
+@@ -9460,8 +10370,8 @@ static int steer_show(struct seq_file *m, void *v)
+ 			spin_lock_irqsave(&zone->lock, flags);
+ 			for (i = 0; i < zone->steer_nregions; i++)
+ 				seq_printf(m, " %u%s[%lu]", zone->steer_free_blocks[i],
+-					   !zone->steer_nm[i] ? "c" : steer_mov_ok(zone, i, 0, pageblock_order) ? "t" : "T",
+-					   zone->steer_free_pages[i] >> pageblock_order);
++					   !zone->steer_nm[i] ? "c" : steer_mov_ok(zone, i, 0, steer_block_order()) ? "t" : "T",
++					   zone->steer_free_pages[i] >> steer_block_order());
+ 			spin_unlock_irqrestore(&zone->lock, flags);
+ 			seq_printf(m, " reserved_free %ld\n", steer_reserved_free(zone));
+ 			/* The watermark: whole blocks available outside the reserve against vm.steer_wm_blocks */
+@@ -9472,6 +10382,84 @@ static int steer_show(struct seq_file *m, void *v)
+ 				   time_after(zone->steer_wm_next, jiffies) ?
+ 				   (long)jiffies_to_msecs(zone->steer_wm_next - jiffies) : 0L);
+ 		}
++		if (steer_two_level(zone)) {
++			/*
++			 * The per-level terms of the theorem (tainted units / 2 MiB blocks /
++			 * regions: now, peak, boot), the level-1 census by label, and an exact
++			 * check of the middle level against the labels and the free lists.
++			 */
++			unsigned long hist[6] = {0}, tb = 0, tu = 0, mixed = 0, freeu = 0, cand = 0;
++			unsigned long bad_nm = 0, bad_free = 0, mi;
++			int tm[8] = {0}, tot[8] = {0}, o;
++			long tfree = 0;
++			bool bad_cnt = false;
++			struct page *page;
++
++			spin_lock_irqsave(&zone->lock, flags);
++			seq_printf(m, "zone %s levels: units %lu peak %lu boot %lu blocks %lu peak %lu boot %lu regions %lu peak %lu boot %lu tfree_units %ld\n",
++				   zone->name, zone->steer_lv_cur[0], zone->steer_lv_peak[0],
++				   zone->steer_lv_boot[0], zone->steer_lv_cur[1], zone->steer_lv_peak[1],
++				   zone->steer_lv_boot[1], zone->steer_lv_cur[2], zone->steer_lv_peak[2],
++				   zone->steer_lv_boot[2], zone->steer_tfree_units);
++			for (mi = 0; mi < zone->steer_mid_n; mi++) {
++				struct steer_mid *mid = &zone->steer_mid[mi];
++				u32 t = mid->nm | mid->boot, lab = 0, fr = 0;
++				unsigned long base = zone->steer_mid_base + (mi << STEER_MID_ORDER);
++				unsigned int u, w = hweight32(t);
++
++				for (u = 0; u < STEER_UNITS; u++) {
++					unsigned long pfn = base + ((unsigned long)u << pageblock_order);
++					unsigned short *bf = block_free_slot(zone, pfn);
++
++					if (!pfn_valid(pfn) || !zone_spans_pfn(zone, pfn))
++						continue;
++					if (steer_mt_nonmovable(get_pfnblock_migratetype(pfn_to_page(pfn), pfn)))
++						lab |= 1U << u;
++					if (bf && *bf == pageblock_nr_pages)
++						fr |= 1U << u;
++				}
++				if (lab != mid->nm)
++					bad_nm++;
++				if (fr != mid->free)
++					bad_free++;
++				if (!t)
++					continue;
++				tb++;
++				tu += w;
++				freeu += hweight32(mid->free);
++				mixed += hweight32(steer_units_mask() & ~t & ~mid->free);
++				if (mid->free)
++					cand++;
++				if (mid->free != steer_units_mask())
++					tfree += hweight32(mid->free);
++				hist[w == STEER_UNITS ? 5 : w >= 16 ? 4 : w >= 8 ? 3 : w >= 2 ? 2 : 1]++;
++			}
++			for (o = pageblock_order; o < STEER_MID_ORDER; o++) {
++				list_for_each_entry(page, &zone->free_area[o].free_list[MIGRATE_MOVABLE], buddy_list) {
++					struct steer_mid *mid = steer_mid_of(zone, page_to_pfn(page), NULL);
++
++					tot[o - pageblock_order]++;
++					if (mid && steer_mid_tainted(mid))
++						tm[o - pageblock_order]++;
++				}
++				if (tot[o - pageblock_order] != zone->steer_mov_total[o - pageblock_order] ||
++				    tm[o - pageblock_order] != zone->steer_tmov[o - pageblock_order])
++					bad_cnt = true;
++			}
++			if (tb != zone->steer_lv_cur[1] || tu != zone->steer_lv_cur[0] ||
++			    tfree != zone->steer_tfree_units)
++				bad_cnt = true;
++			seq_printf(m, "zone %s mid_fill: tainted %lu units %lu free_units %lu mixed_units %lu cand %lu by_units 1:%lu 2-7:%lu 8-15:%lu 16-31:%lu 32:%lu\n",
++				   zone->name, tb, tu, freeu, mixed, cand, hist[1], hist[2], hist[3], hist[4], hist[5]);
++			seq_printf(m, "zone %s tmov:", zone->name);
++			for (o = pageblock_order; o < STEER_MID_ORDER; o++)
++				seq_printf(m, " %d/%d", zone->steer_tmov[o - pageblock_order],
++					   zone->steer_mov_total[o - pageblock_order]);
++			seq_printf(m, "\nzone %s mid_check %s bad_label_maps %lu bad_free_maps %lu counts %s\n",
++				   zone->name, (bad_nm || bad_free || bad_cnt) ? "MISMATCH" : "ok",
++				   bad_nm, bad_free, bad_cnt ? "MISMATCH" : "ok");
++			spin_unlock_irqrestore(&zone->lock, flags);
++		}
+ 		if (zone->block_free) {
+ 			/* non-movable-labelled blocks by free pages: 0 | 1-127 | 128-255 | 256-383 | 384-511 | 512 */
+ 			unsigned long hist[6] = {0}, nmfree = 0, pfn;
+@@ -9552,8 +10540,8 @@ static int steer_show(struct seq_file *m, void *v)
+ 						bad++;
+ 					rb = 0;
+ 					for (mt = 0; mt < MIGRATE_PCPTYPES; mt++)
+-						for (o = pageblock_order; o < NR_PAGE_ORDERS; o++)
+-							rb += tally[((size_t)r * MIGRATE_TYPES + mt) * NR_PAGE_ORDERS + o] << (o - pageblock_order);
++						for (o = steer_block_order(); o < NR_PAGE_ORDERS; o++)
++							rb += tally[((size_t)r * MIGRATE_TYPES + mt) * NR_PAGE_ORDERS + o] << (o - steer_block_order());
+ 					if (rb != zone->steer_free_blocks[r])
+ 						bad++;
+ 					rpages += zone->steer_free_pages[r];
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 9fe881c7432e..ab70ee3536ed 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -7018,7 +7018,7 @@ static bool pgdat_balanced(pg_data_t *pgdat, int order, int highest_zoneidx)
+ 		 * a compaction gap (kswapd_shrink_node drops the order) and
+ 		 * wakes kcompactd, as in defrag_mode.
+ 		 */
+-		if (order >= pageblock_order && steer_blocks_low(zone)) {
++		if (order >= steer_block_order() && steer_blocks_low(zone)) {
+ 			steer_wm_add(STEER_WM_KSWAPD_UNBALANCED, 1);
+ 			continue;
+ 		}
+-- 
+2.43.0
+

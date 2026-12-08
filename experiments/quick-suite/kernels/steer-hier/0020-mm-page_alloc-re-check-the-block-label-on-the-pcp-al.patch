@@ -1,0 +1,174 @@
+From 55328aea5f871a0322462dd7a26c547576de30de Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 8 Dec 2026 17:22:45 +0000
+Subject: [PATCH 20/21] mm/page_alloc: re-check the block label on the pcp
+ allocation path (steer patch 20)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The pcp list type is an index of the block label at free time; a relabel
+(partial claim in either direction, the highatomic reserve and its
+release) can leave it stale, and __rmqueue_pcplist() then serves a
+non-movable request from a block that is now movable (MM-specs findings/20
+§3.2, PcpHazard.pcp_stale_can_pollute) or a movable request from a block
+that is now non-movable. With 64 KiB pageblocks (findings/25 §6.3) the
+relabel rate is 32 times that of 2 MiB blocks.
+
+vm.steer_pcp_recheck (default 1): re-read the label when a page leaves a
+pcp list; on a mobility-class mismatch return the page to the buddy under
+its current label and take the next entry. Counters pcp_stale_nm /
+pcp_stale_mov. Chosen over draining before a relabel: a drain needs every
+cpu's pcp lock and cannot run under zone->lock, where relabels happen.
+
+A refill by __rmqueue_steal() puts pages on the list whose label differs
+on purpose (the steal does not relabel). rmqueue_bulk() marks them in
+page->private, the re-check lets a marked page through and clears the
+mark, and free_pcppages_bulk() clears it before the page goes back to the
+buddy. Without the mark every stolen page bounced once (6276 of 6276 in a
+smoke run) and the refill could repeat.
+
+Cost: one pageblock-bitmap read per pcp allocation, the read the free
+path already does for the same page.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 73 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 70 insertions(+), 3 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 217518c0f07c..30abd2ecaf3c 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -661,6 +661,26 @@ int steer_r4 __read_mostly = 1;
+ int steer_redirect __read_mostly;
+ int steer_wm_account __read_mostly;
+ int steer_refuse_kswapd __read_mostly;
++/*
++ * Patch 19 (MM-specs findings/25 §6.3, 20 §3.2): the pcp layer's stale list
++ * index. A page on a pcp list carries the migratetype its pageblock had when
++ * the page was freed; the block may have been relabelled since (a partial
++ * claim in either direction, the highatomic reserve and its release), and
++ * __rmqueue_pcplist() hands the page out by the list's type without looking.
++ * An entry on a non-movable list whose block is now movable puts non-movable
++ * content into a block the index believes clean — the one path
++ * nofragment_alloc_label excludes by hypothesis; an entry on the Movable list
++ * whose block is now non-movable is a movable landing no reserve rule saw.
++ *
++ * vm.steer_pcp_recheck (default 1): the pcp allocation path re-reads the
++ * block's label and, where its mobility class disagrees with the list's,
++ * returns the page to the buddy lists under its current label and takes the
++ * next entry (pcp_stale_nm / pcp_stale_mov). One pageblock-bitmap read per
++ * pcp allocation, the read the free path already does per page; the
++ * alternative, draining every cpu's lists before a relabel, cannot run under
++ * zone->lock where relabels happen and costs O(cpus) per relabel event.
++ */
++int steer_pcp_recheck __read_mostly = 1;
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+ #define STEER_WM_BACKOFF_MAX	(4 * HZ)
+ #define STEER_WM_REGION_DEFER	(2 * HZ)
+@@ -723,7 +743,8 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_NM_REFUSED_STRICT, STEER_NM_WALK_REFUSED,
+        STEER_MOV_REDIRECT_CLAIM, STEER_MOV_REDIRECT_STEAL, STEER_MOV_REDIRECT_FAIL,
+        STEER_MOV_GUARD_REFUSED, STEER_MOV_REDIRECT_GUARD, STEER_REFUSE_KSWAPD_WAKES,
+-       STEER_WM_ACCOUNT_DENIED, NR_STEER_STATS };
++       STEER_WM_ACCOUNT_DENIED,
++       STEER_PCP_STALE_NM, STEER_PCP_STALE_MOV, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -734,7 +755,8 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"compact_refused", "mov_refused_strict", "mov_refused_override",
+ 	"nm_refused_strict", "nm_walk_refused",
+ 	"mov_redirect_claim", "mov_redirect_steal", "mov_redirect_fail",
+-	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied" };
++	"mov_guard_refused", "mov_redirect_guard", "refuse_kswapd_wakes", "wm_account_denied",
++	"pcp_stale_nm", "pcp_stale_mov" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -2141,6 +2163,7 @@ static void free_pcppages_bulk(struct zone *zone, int count,
+ 			list_del(&page->pcp_list);
+ 			count -= nr_pages;
+ 			pcp->count -= nr_pages;
++			set_page_private(page, 0);	/* patch 20: drop the stolen-refill mark */
+ 
+ 			__free_one_page(page, pfn, zone, order, mt, FPI_NONE);
+ 			trace_mm_page_pcpu_drain(page, order, mt);
+@@ -3714,6 +3737,13 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
+ 		 * for IO devices that can merge IO requests if the physical
+ 		 * pages are ordered properly.
+ 		 */
++		/*
++		 * patch 20: a page stolen from another type's block is on this list
++		 * with a label that differs on purpose; mark it so that the label
++		 * re-check on the way out tells it from a stale entry.
++		 */
++		if (unlikely(rmqm == RMQUEUE_STEAL))
++			set_page_private(page, 1);
+ 		list_add_tail(&page->pcp_list, list);
+ 	}
+ 	spin_unlock_irqrestore(&zone->lock, flags);
+@@ -4473,6 +4503,24 @@ static int nr_pcp_alloc(struct per_cpu_pages *pcp, struct zone *zone, int order)
+ 	return batch;
+ }
+ 
++/*
++ * Patch 19: does the pcp list type (migratetype, one of the three pcp types)
++ * disagree in mobility class with the current label of the page's block?
++ * Blocks without a pcp type of their own (CMA, HIGHATOMIC, ISOLATE) keep the
++ * stock behaviour: their pages sit on the Movable pcp list by design.
++ */
++static inline bool steer_pcp_stale(struct page *page, int migratetype)
++{
++	int block_mt = get_pfnblock_migratetype(page, page_to_pfn(page));
++
++	if (likely(block_mt == migratetype) || block_mt >= MIGRATE_PCPTYPES ||
++	    steer_mt_nonmovable(block_mt) == steer_mt_nonmovable(migratetype))
++		return false;
++	atomic_long_inc(&steer_stat[steer_mt_nonmovable(migratetype) ?
++		STEER_PCP_STALE_NM : STEER_PCP_STALE_MOV]);
++	return true;
++}
++
+ /* Remove page from the per-cpu list, caller must protect the list */
+ static inline
+ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
+@@ -4514,7 +4562,17 @@ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
+ 		page = list_first_entry(list, struct page, pcp_list);
+ 		list_del(&page->pcp_list);
+ 		pcp->count -= 1 << order;
+-	} while (check_new_pages(page, order));
++		/* patch 20: the list's type is an index that a relabel may have left stale */
++		if (unlikely(page_private(page))) {
++			/* stolen by this list's refill: its label was known to differ */
++			set_page_private(page, 0);
++		} else if (steer_pcp_recheck && unlikely(steer_pcp_stale(page, migratetype))) {
++			free_one_page(zone, page, page_to_pfn(page), order,
++				      alloc_flags & ALLOC_NOLOCK ? FPI_NOLOCK : FPI_NONE);
++			page = NULL;
++			continue;
++		}
++	} while (!page || check_new_pages(page, order));
+ 
+ 	return page;
+ }
+@@ -8251,6 +8309,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_pcp_recheck",
++		.data		= &steer_pcp_recheck,
++		.maxlen		= sizeof(steer_pcp_recheck),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "percpu_pagelist_high_fraction",
+ 		.data		= &percpu_pagelist_high_fraction,
+-- 
+2.43.0
+
