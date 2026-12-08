@@ -14,3 +14,6 @@ import MMSpecs.MovableDemand
 import MMSpecs.HookPolicy
 import MMSpecs.Hierarchy
 import MMSpecs.Liveness
+import MMSpecs.HierarchyFollowups
+import MMSpecs.HierarchyLiveness
+import MMSpecs.HierarchyVariant
