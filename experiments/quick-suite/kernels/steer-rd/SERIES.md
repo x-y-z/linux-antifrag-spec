@@ -62,3 +62,30 @@ Suite tokens (`guest/suite_wm30.sh`, `guest/suite_big30.sh`; `KERNEL=steer16` in
 `bootrd` (redirect + boot confinement), `pct<N>` (after `rsv<N>`, which it overrides). Arms of findings/30: `steer16pilotcaprsv32wmstrictacct`
 (v2), `…rediracct` (redirect as 26), `…rediracctrelabel` (threshold 3r = 96), `…acctbootrd` (boot-confined); `steer16{age,pilot}caprsv32wmstrictacct[pct15]`
 (r = 32 against 15 % = 77), `-64g` through `host/big_batch.sh` with `suite_big30.sh`. Driver: `host/f30_plan.sh`; tables: `host/f30_table.py`.
+
+## Patch 19 (2026-12-08, findings/32): the steering tables sized by the zone, no cap on regions
+
+`0019-*.patch` applies on patch 15, i.e. on the production form v2 (branch `steer-rd19` of `repos/linux`, worktree
+`/raid/ziy/src/linux-steer-rd19`, commit 8b5474f02cb2; build stem `steer19`, `/raid/ziy/build/linux-steer19`, `.config` copied from
+`linux-steer10rd`). It does not depend on patches 16–18. **The other branches still carry the cap**: `steer-rd16` (patches 16, 18:
+`steer_boot_nm[STEER_MAX_REGIONS]`), `steer-evac17` (patch 17: `steer_evac_rsv[]`, `steer_evac_epoch[]`) and `steer-bpf` (its own
+copy of patches 1–10) — a rebase of any of them onto 19 must size those arrays per zone the same way; until then they switch
+off above 64 regions per zone as v2 did. No sysctl, no counter, no behaviour
+change for a zone of ≤ 64 regions.
+
+* `STEER_MAX_REGIONS` (64) is gone. `steer_nm`, `steer_free_pages`, `steer_free_blocks` and `steer_wm_region_next` are allocated per
+  zone in `init_currently_empty_zone()` as `block_free` and the exact index `steer_free` already were (memblock at boot, atomic slab
+  on hot-add into an empty zone); either all five tables exist or `steer_nregions` is 0. Until this patch a zone of more than 64
+  regions (> 64 GiB) ran with `steer_nregions = 0`: no index, reserve, watermark or refusal (findings/29 §5.4).
+* Nothing else assumed ≤ 64: every region loop is bounded by `zone->steer_nregions`; no region bitmap, no on-stack per-region array.
+* Cost in N (regions per zone): the free-list helpers are O(1) as before; the steered picks and their refusals (slow paths, under
+  `zone->lock`), kcompactd's region pick and the lockless watermark terms (`steer_reserved_free`, `steer_avail_blocks`,
+  `steer_order_avail`) are O(N) reads of 4-byte-per-region arrays plus one index slot per region. Memory: 20 bytes per region plus
+  the index (N × MIGRATE_TYPES × NR_PAGE_ORDERS × 4 bytes).
+
+    git worktree add /raid/ziy/src/linux-steer-rd19 -b steer-rd19 steer-rd      # the patch-15 tip caef0f79dac4
+    cd /raid/ziy/src/linux-steer-rd19 && git am kernels/steer-rd/0019-*.patch
+    KSRC=/raid/ziy/src/linux-steer-rd19 KBUILD=/raid/ziy/build/linux-steer19 qemu-img/build-kernel.sh
+
+Arms (same tokens as v2, `KERNEL=steer19` in the batch spec): `steer19{age,pilot}caprsv32wmstrictacct` (8 GiB, `host/rd26_batch.sh`,
+batch C19 next to `steer10rd…acct`), `steer19agecaprsv32wmstrictacct-128g` (`host/big29_batch.sh`, batch G19 next to `gigaagecap-128g`).

@@ -1,0 +1,172 @@
+From 8b5474f02cb2ba01e0089f8717044adb041a7df9 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 8 Dec 2026 17:14:30 +0000
+Subject: [PATCH] mm: size the steering tables by the zone, no cap on regions
+ (steer-wm patch 19)
+
+STEER_MAX_REGIONS (64) sized four per-region arrays inside struct zone
+(steer_nm, steer_free_pages, steer_free_blocks, steer_wm_region_next), and
+init_currently_empty_zone() set steer_nregions = 0 for a zone spanning
+more regions than that. A zone of more than 64 GiB therefore ran with the
+whole mechanism off: no index, no reserve, no watermark, no refusal
+(MM-specs findings/29 section 5.4: ZONE_NORMAL of a 128 GiB guest, 125
+regions, "nregions 0").
+
+The bound the series enforces (tainted <= boot + ceil(peak/r) + misses +
+breaches) has no N in it, so the kernel that enforces it must cover the
+zone whatever its size. Allocate the four tables per zone when the zone is
+initialised, exactly as block_free and the exact index (steer_free)
+already are - memblock at boot, an atomic slab allocation on hot-add into
+an empty zone - and drop the cap. Either all five per-region tables exist
+or steer_nregions is 0 (a failed hot-add allocation), which every user
+already checks.
+
+No user assumed <= 64 beyond the array bounds: every region loop is
+bounded by zone->steer_nregions, there is no region bitmap and no
+on-stack per-region array.
+
+Cost. The fast path is unchanged: steer_free_adjust() touches the slots of
+one region (now through a pointer loaded from struct zone, which the
+caller holds hot). What is linear in the number of regions N:
+
+ - the steered picks and their refusals (steer_choose_region,
+   steer_mov_pick, steer_mov_fallback_pick, steer_tainted_has), under
+   zone->lock, on the fallback / below-reserve slow paths only: O(N)
+   reads of steer_nm / steer_free_blocks (4 bytes per region each) and of
+   one index slot per region (the index is N * MIGRATE_TYPES *
+   NR_PAGE_ORDERS * 4 bytes);
+ - the lockless watermark terms (steer_reserved_free in
+   __zone_watermark_unusable_free, steer_avail_blocks, steer_order_avail):
+   O(N) reads of the same two arrays, two cache lines at N = 8, sixteen at
+   N = 125;
+ - kcompactd's steer_wm_pick_region: O(N) under zone->lock per pass.
+
+Memory: 20 bytes per region for the four tables plus the index.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h | 15 ++++++++-----
+ mm/mm_init.c           | 48 +++++++++++++++++++++++++++++++++---------
+ 2 files changed, 48 insertions(+), 15 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 69a6c708b347..5086481a0d4a 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1105,12 +1105,17 @@ struct zone {
+ 	 * migratetype is UNMOVABLE/RECLAIMABLE/HIGHATOMIC plus (once, at boot)
+ 	 * the pageblocks that contain memblock-reserved pages. Protected by
+ 	 * zone->lock. steer_nregions == 0 disables steering for the zone.
++	 *
++	 * The per-region tables (steer_nm, steer_free, steer_free_pages,
++	 * steer_free_blocks, steer_wm_region_next) are sized by the zone's
++	 * span when the zone is initialised (init_currently_empty_zone), as
++	 * block_free is: there is no cap on the number of regions. All of
++	 * them are NULL exactly when steer_nregions == 0.
+ 	 */
+ #define STEER_REGION_ORDER	(30 - PAGE_SHIFT)	/* 1 GiB */
+-#define STEER_MAX_REGIONS	64
+ 	unsigned int		steer_nregions;
+ 	unsigned long		steer_first_region;
+-	unsigned int		steer_nm[STEER_MAX_REGIONS];	/* unsigned int: 1 GiB / pageblock can exceed 65535 for small pageblock orders */
++	unsigned int		*steer_nm;	/* unsigned int: 1 GiB / pageblock can exceed 65535 for small pageblock orders */
+ 	/*
+ 	 * R3 packing prototype: exact number of free pages per pageblock,
+ 	 * maintained by the free-list helpers under zone->lock (block 0 is the
+@@ -1132,9 +1137,9 @@ struct zone {
+ 	 * whether a tainted region would keep vm.steer_reserve pageblocks
+ 	 * free after the allocation. Same lock and helpers as steer_free.
+ 	 */
+-	unsigned long		steer_free_pages[STEER_MAX_REGIONS];
++	unsigned long		*steer_free_pages;
+ 	/* ... and whole free pageblocks per region (free buddies of order >= pageblock_order, in pageblocks) */
+-	unsigned int		steer_free_blocks[STEER_MAX_REGIONS];
++	unsigned int		*steer_free_blocks;
+ 	/*
+ 	 * R5 as a high-order watermark (patch 10): kcompactd keeps at least
+ 	 * vm.steer_wm_blocks whole free pageblocks OUTSIDE the tainted
+@@ -1147,7 +1152,7 @@ struct zone {
+ 	unsigned long		steer_wm_backoff;
+ 	unsigned long		steer_wm_last_wake;
+ 	unsigned long		steer_rd_last_wake;	/* patch 15: rate limit of the refusal's kswapd wake */
+-	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
++	unsigned long		*steer_wm_region_next;
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+ 	/* Pages to be accepted. All pages on the list are MAX_PAGE_ORDER */
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 500d49e3fcc6..bac6dc54e462 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1371,7 +1371,7 @@ static void __meminit zone_init_free_lists(struct zone *zone)
+ }
+ 
+ /*
+- * Per-zone steering tables (block_free, steer_free). At boot they come from
++ * Per-zone steering tables (block_free and the per-region tables). At boot they come from
+  * memblock; init_currently_empty_zone() also runs when memory is hot-added
+  * into an empty zone (move_pfn_range_to_zone, under the pgdat resize lock),
+  * long after the init text is gone, so use an atomic slab allocation then.
+@@ -1409,12 +1409,6 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 	zone->steer_first_region = zone_start_pfn >> STEER_REGION_ORDER;
+ 	zone->steer_nregions = size ? ((zone_start_pfn + size - 1) >> STEER_REGION_ORDER)
+ 				      - zone->steer_first_region + 1 : 0;
+-	if (zone->steer_nregions > STEER_MAX_REGIONS)
+-		zone->steer_nregions = 0;
+-	memset(zone->steer_nm, 0, sizeof(zone->steer_nm));
+-	memset(zone->steer_free_pages, 0, sizeof(zone->steer_free_pages));
+-	memset(zone->steer_free_blocks, 0, sizeof(zone->steer_free_blocks));
+-	memset(zone->steer_wm_region_next, 0, sizeof(zone->steer_wm_region_next));
+ 	zone->steer_wm_next = 0;
+ 	zone->steer_wm_backoff = 0;
+ 	zone->steer_wm_last_wake = 0;
+@@ -1423,9 +1417,43 @@ void __meminit init_currently_empty_zone(struct zone *zone,
+ 				    - (zone->block_free_base >> pageblock_order) + 1 : 0;
+ 	zone->block_free = zone->block_free_n ?
+ 		steer_zone_alloc(zone->block_free_n * sizeof(unsigned short)) : NULL;
+-	zone->steer_free = zone->steer_nregions ?
+-		steer_zone_alloc((size_t)zone->steer_nregions * MIGRATE_TYPES *
+-				 NR_PAGE_ORDERS * sizeof(unsigned int)) : NULL;
++	/*
++	 * Per-region tables, sized by the zone's span: no cap on the number
++	 * of regions. Either all of them exist or steering is off for the zone
++	 * (a failed hot-add allocation; at boot memblock panics instead).
++	 */
++	zone->steer_nm = NULL;
++	zone->steer_free = NULL;
++	zone->steer_free_pages = NULL;
++	zone->steer_free_blocks = NULL;
++	zone->steer_wm_region_next = NULL;
++	if (zone->steer_nregions) {
++		size_t n = zone->steer_nregions;
++
++		zone->steer_nm = steer_zone_alloc(n * sizeof(*zone->steer_nm));
++		zone->steer_free = steer_zone_alloc(n * MIGRATE_TYPES * NR_PAGE_ORDERS *
++						    sizeof(*zone->steer_free));
++		zone->steer_free_pages = steer_zone_alloc(n * sizeof(*zone->steer_free_pages));
++		zone->steer_free_blocks = steer_zone_alloc(n * sizeof(*zone->steer_free_blocks));
++		zone->steer_wm_region_next =
++			steer_zone_alloc(n * sizeof(*zone->steer_wm_region_next));
++		if (!zone->steer_nm || !zone->steer_free || !zone->steer_free_pages ||
++		    !zone->steer_free_blocks || !zone->steer_wm_region_next) {
++			if (slab_is_available()) {
++				kfree(zone->steer_nm);
++				kfree(zone->steer_free);
++				kfree(zone->steer_free_pages);
++				kfree(zone->steer_free_blocks);
++				kfree(zone->steer_wm_region_next);
++			}
++			zone->steer_nm = NULL;
++			zone->steer_free = NULL;
++			zone->steer_free_pages = NULL;
++			zone->steer_free_blocks = NULL;
++			zone->steer_wm_region_next = NULL;
++			zone->steer_nregions = 0;
++		}
++	}
+ 	zone->initialized = 1;
+ }
+ 
+-- 
+2.43.0
+
