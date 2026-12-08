@@ -1,0 +1,134 @@
+From 7c164feb09dcb93192cb748c7b46e7af4ea0c304 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Tue, 8 Dec 2026 19:12:26 +0000
+Subject: [PATCH] mm/page_alloc: a per-zone stamp for a level-1 claim walk that
+ found nothing (steer patch 22)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With the two-level form and r_1 = K_1 a clean block that holds movable
+content cannot be opened below 2 MiB, so a zone with no free labelled unit
+and no wholly free block refuses every non-movable request under
+ALLOC_NOFRAGMENT and the next zone serves it — after the request has
+walked the whole claim path. In the network phase of MM-specs findings/33
+batch P1 that was 105 M refused attempts in 130 s and loopback throughput
+8 % below production form v2; v2 pays the walk once per 2 MiB block
+claimed, the 64 KiB form once per request for as long as the zone stays
+dry.
+
+vm.steer_h bit 16 (off by default, 31 turns it on): when the walk of
+__rmqueue_claim() ends with nothing for a request below pageblock order
+under ALLOC_NOFRAGMENT, the zone is stamped with the jiffy, per start type
+(Unmovable / Reclaimable have different fallbacks). While the stamp is the
+current jiffy the next such request returns NULL at once. steer_mid_set()
+clears the stamp whenever a unit becomes wholly free or a label changes —
+the only events that can make a claim possible — so a stale answer lasts
+at most to the end of the jiffy, and only ever turns a NOFRAGMENT attempt
+into the zone fallback it would have been. Counters dry1_set, dry1_skip.
+
+Also renumber a comment of patch 20 that still said patch 19.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ include/linux/mmzone.h |  1 +
+ mm/page_alloc.c        | 29 +++++++++++++++++++++++++----
+ 2 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 521061cc0e0d..570dee851326 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1185,6 +1185,7 @@ struct zone {
+ 	unsigned long		steer_lv_boot[3];
+ 	unsigned long		steer_wm1_cursor;
+ 	unsigned long		steer_wm1_next;
++	unsigned long		steer_dry1[2];	/* patch 22: jiffies | 1 of a failed level-1 claim walk, per start type */
+ 	unsigned long		steer_wm_region_next[STEER_MAX_REGIONS];
+ 
+ #ifdef CONFIG_UNACCEPTED_MEMORY
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index d3a601c2e62d..9e8e079939c6 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -804,7 +804,7 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_VIOL_1, STEER_VIOL_2, STEER_RELABEL_OK_1, STEER_RELABEL_REFUSED_1,
+        STEER_RELABEL_OK_2, STEER_RELABEL_REFUSED_2, STEER_RELABEL_UNGATED,
+        STEER_MERGE_TAINT_REFUSED, STEER_MERGE_CLEARED, STEER_NM_PARTIAL_MIXED,
+-       STEER_MOV_FRAG_NM, STEER_COMPACT_REFUSED_1,
++       STEER_MOV_FRAG_NM, STEER_COMPACT_REFUSED_1, STEER_DRY1_SET, STEER_DRY1_SKIP,
+        STEER_WM1_RUNS, STEER_WM1_UNITS, STEER_WM1_NOPROGRESS, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+@@ -825,7 +825,7 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"viol_1", "viol_2", "relabel_ok_1", "relabel_refused_1",
+ 	"relabel_ok_2", "relabel_refused_2", "relabel_ungated",
+ 	"merge_taint_refused", "merge_cleared", "nm_partial_mixed",
+-	"mov_frag_nm", "compact_refused_1",
++	"mov_frag_nm", "compact_refused_1", "dry1_set", "dry1_skip",
+ 	"wm1_runs", "wm1_units", "wm1_noprogress" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+@@ -968,6 +968,10 @@ static void steer_mid_set(struct zone *zone, unsigned long m, u32 nm, u32 free,
+ 	u32 t0 = mid->nm | mid->boot, t1 = nm | mid->boot;
+ 	int r;
+ 
++	/* patch 22: a unit became wholly free or a label changed — level 1 may no longer be dry */
++	if ((free & ~mid->free) || nm != mid->nm)
++		zone->steer_dry1[0] = zone->steer_dry1[1] = 0;
++
+ 	if (t0 && mid->free != mask)
+ 		zone->steer_tfree_units -= hweight32(mid->free);
+ 	if (t1 && free != mask)
+@@ -4266,7 +4270,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	int min_order = order;
+ 	struct page *page;
+ 	int fallback_mt;
+-	bool tainted, forced;
++	bool tainted, forced, dry;
+ 
+ 	/*
+ 	 * Do not steal pages from freelists belonging to other pageblocks
+@@ -4276,6 +4280,19 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	if (order < pageblock_order && alloc_flags & ALLOC_NOFRAGMENT)
+ 		min_order = pageblock_order;
+ 
++	/*
++	 * patch 22 (vm.steer_h bit 16): this walk found nothing a request of this
++	 * type may claim under ALLOC_NOFRAGMENT, and since then no unit of the
++	 * zone became wholly free and no label changed (steer_mid_set() clears
++	 * the stamp), within the same jiffy — the answer is still no.
++	 */
++	dry = (steer_h & 16) && min_order == pageblock_order && order < pageblock_order &&
++	      steer_h_on(zone, start_migratetype) && !__this_cpu_read(steer_norefuse);
++	if (dry && zone->steer_dry1[start_migratetype == MIGRATE_RECLAIMABLE] == (jiffies | 1)) {
++		atomic_long_inc(&steer_stat[STEER_DRY1_SKIP]);
++		return NULL;
++	}
++
+ 	/* two-level form: a wholly free unit of a tainted 2 MiB block before any block is opened */
+ 	if (steer_h_on(zone, start_migratetype)) {
+ 		page = steer_h_claim1(zone, order, start_migratetype);
+@@ -4344,6 +4361,10 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 		}
+ 	}
+ 
++	if (dry) {
++		zone->steer_dry1[start_migratetype == MIGRATE_RECLAIMABLE] = jiffies | 1;
++		atomic_long_inc(&steer_stat[STEER_DRY1_SET]);
++	}
+ 	return NULL;
+ }
+ 
+@@ -5365,7 +5386,7 @@ static int nr_pcp_alloc(struct per_cpu_pages *pcp, struct zone *zone, int order)
+ }
+ 
+ /*
+- * Patch 19: does the pcp list type (migratetype, one of the three pcp types)
++ * Patch 20: does the pcp list type (migratetype, one of the three pcp types)
+  * disagree in mobility class with the current label of the page's block?
+  * Blocks without a pcp type of their own (CMA, HIGHATOMIC, ISOLATE) keep the
+  * stock behaviour: their pages sit on the Movable pcp list by design.
+-- 
+2.43.0
+

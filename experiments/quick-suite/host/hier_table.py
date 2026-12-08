@@ -2,7 +2,7 @@
 """hier_table.py — tables of the two-level prototype runs (findings/33).
 
   hier_table.py fastpath DIR...          DIR = results/hier-fastpath/<guest>   (guest/fastpath_bench.sh)
-  hier_table.py runs ARM/runN ...        result dirs of guest/suite_hier.sh, same batch
+  hier_table.py runs [NAME=]ARM/runN ...  result dirs of guest/suite_hier.sh, same batch (NAME = column title)
 
 `runs` prints, per arm, at the end of phase A (the last age sample) and at the end of the suite (snap p5-after-compact):
 units opened per level (the kernel's claim counters), labelled units per level (current / peak / boot), clean units per
@@ -116,8 +116,7 @@ GATE = ['relabel_ok_1', 'relabel_refused_1', 'relabel_ok_2', 'relabel_refused_2'
         'merge_cleared', 'pcp_stale_nm', 'pcp_stale_mov', 'nm_partial_mixed', 'mov_frag_nm', 'open_ungated_1', 'scan1_cap',
         'wm1_runs', 'wm1_units', 'wm1_noprogress']
 COST = ['allocstall_movable', 'allocstall_normal', 'pgscan_direct', 'pgsteal_direct', 'pgscan_kswapd', 'pgsteal_kswapd',
-        'compact_stall', 'compact_fail', 'compact_success', 'pgmigrate_success', 'thp_fault_alloc', 'thp_fault_fallback', 'oom_kill',
-        'pgalloc_normal', 'pgalloc_movable', 'pgalloc_dma']
+        'compact_stall', 'compact_fail', 'compact_success', 'pgmigrate_success', 'thp_fault_alloc', 'thp_fault_fallback', 'oom_kill']
 
 
 def table(title, rows, names):
@@ -129,8 +128,9 @@ def table(title, rows, names):
 
 
 def runs(dirs):
+    names = [d.rsplit('=', 1)[0] if '=' in d else os.path.basename(os.path.dirname(os.path.normpath(d))) for d in dirs]
+    dirs = [d.rsplit('=', 1)[-1] for d in dirs]
     R = [load_run(d) for d in dirs]
-    names = [os.path.basename(os.path.dirname(os.path.normpath(d))) for d in dirs]
     print('arms: ' + ', '.join('%s (%s%s)' % (n, r['dir'], '' if r['done'] else ', NOT DONE') for n, r in zip(names, R)))
     for where, get in (('end of phase A (last churn sample)', lambda r: r['samples'][-1]['steer'] if r['samples'] else None),
                        ('end of the suite (p5-after-compact)', lambda r: r.get('p5-after-compact'))):

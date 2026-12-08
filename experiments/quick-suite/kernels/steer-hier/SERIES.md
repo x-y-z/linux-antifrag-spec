@@ -5,13 +5,14 @@ branch is the prototype of the contract of `findings/25` at more than one contig
 pageblock, the 2 MiB block and the 1 GiB region, so that one mechanism serves the 2 MiB THP target and the 1 GiB target.
 
 Branch `antifrag-2026/steer-hier` of `repos/linux` = `antifrag-2026/steer-rd` (production form v2: patches 1–12 + 15, tip
-`caef0f79dac4`) with two patches on top. Numbers 16–19 are taken by `steer-rd16`, `steer-evac17` and `steer-rd19`; none of
+`caef0f79dac4`) with three patches on top. Numbers 16–19 are taken by `steer-rd16`, `steer-evac17` and `steer-rd19`; none of
 those is under this branch.
 
 | patch | commit | what |
 |---|---|---|
 | `0020` | `55328aea5f87` | the pcp layer (`25` §6.3): the block label is re-read when a page leaves a pcp list; a stale entry goes back to the buddy under its current label. `vm.steer_pcp_recheck` (1). Stolen refills are marked in `page->private` and let through. |
 | `0021` | `bb71cd0aab25` | the middle level: per-2 MiB-block state under the region (`struct steer_mid`), bottom-up claim with whole-run relabelling, the movable up-chain check, the relabel gate, the merge rule, per-level watermarks as fractions, per-level counters. `vm.steer_h` (15), `vm.steer_reserve1` (32), `vm.steer_scan1` (64), `vm.steer_wm1_pct` (0), `vm.steer_wm2_pct` (0). |
+| `0022` | `7c164feb09dc` | a per-zone, per-type jiffy stamp for a level-1 claim walk that found nothing under `ALLOC_NOFRAGMENT`: the next such request is refused at once until a unit becomes wholly free or a label changes (`steer_mid_set()` clears it). `vm.steer_h` bit 16, off by default (`hbits31`). Counters `dry1_set`, `dry1_skip`. Why: `findings/33` §5.3 — 105 M refused attempts and −8 % loopback throughput in the network phase of batch P1. |
 
 Build: the two-level form needs a pageblock smaller than 2 MiB. On arm64 with 4 KiB pages:
 
@@ -32,7 +33,7 @@ Levels and what the kernel enforces at each (the reserve profile is decided in `
 | 2 | 2 MiB block in a 1 GiB region | K_2 = 512 | `vm.steer_reserve` = 32 | exact: v2's per-region index, now in 2 MiB blocks | v2's rules, R4 and R5 strict |
 
 `vm.steer_h` bits: 1 non-movable side (claim + run relabel + level-1 fresh rule), 2 movable side (up-chain check),
-4 relabel gate, 8 merge rule. `vm.steer_h=0` on this build is "64 KiB pageblocks with the region rules only".
+4 relabel gate, 8 merge rule, 16 the dry stamp of patch 22 (not in the default 15). `vm.steer_h=0` on this build is "64 KiB pageblocks with the region rules only".
 
 Counters in `/sys/kernel/debug/steer` — level 1: `claim_tainted_1` (64 KiB unit opened in a tainted block), `claim_fresh_1`
 (2 MiB block opened), `walk_miss_1`, `fresh_reserve_miss_1`, `nm_refused_strict_1`, `mov_picks_1`, `mov_redirect_1`,
@@ -49,3 +50,7 @@ page_owner), `guest/fastpath_bench.sh` + `guest/fault_bench.c` (fast-path cost).
 
 Not in this branch: a level-0 packing rule and index (misses at level 0 are measured, not zero), the per-cpu pageblock
 cache of Johannes Weiner's RFC (it would replace patch 20), a level-1 form of the redirect (patches 16/18).
+
+Builds: batches F, P1 and M1 of `findings/33` ran the image of commit `bb71cd0aab25` (patches 20–21); the image was then rebuilt in
+place at `7c164feb09dc` (patch 22; with `vm.steer_h = 15` the stamp is never set or read), which later batches ran — `kernel.txt` in
+each result directory has the image's sha256 and `env.txt` the `uname`.
