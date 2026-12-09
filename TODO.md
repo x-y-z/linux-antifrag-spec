@@ -296,9 +296,12 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   `GStep` to an `HStep`; zone-boundary units as boot taint per level.
 - [x] **Per-level counters for the measurement rules** *(done 2026-12-08, `33` §3.6: per-level claim, miss, breach and `viol_j` counters, `guest/census_levels.py` for the clean-unit census per level)*: `claim_fresh_j`, `walk_miss_j`, `fresh_reserve_miss_j`, `viol_j` per level, and
   the clean-unit census by `page_owner` per level as the headline (regions opened, not residue, at every level).
-- [ ] **The 64 GiB pair of the two-level prototype** (`33` §5.5): v2 and `hier` r_1 = 32, pilot mix, one batch
-  (`host/hier_big_batch.sh B1 …`, command in `kernels/steer-hier/SERIES.md`); held on 2026-12-08 until `/raid/ziy/cap128.done`.
-  The 1 GiB gain at 8 GiB is one forced region open avoided, in two batches; this is where it becomes a count.
+- [x] **The 64 GiB pair of the two-level prototype** *(done 2026-12-09, `33` §5.5, batch B1: error terms 0 at both levels; regions
+  opened 3 (v2) / 2; clean regions at the end 57 / 58 of 64; clean 2 MiB blocks 30,774 / 30,910 of 32,768; cost +47 % movable
+  allocation stalls, 2.4× THP fallbacks, −6.5 % loopback with no level-1 refusal)*.
+- [ ] **Repeats of the two-level pair at 64 GiB, with a 64 KiB-pageblock control** (`33` §5.5): one pair so far; the 1 GiB gain is
+  one region; 31 / 31 gigantic pages before compaction against v2's 3 / 31 is unexplained; the −6.5 % loopback needs the
+  level-1-off arm (and `basepb4`) at this size.
 - [ ] **A level-0 packing rule and index** (`33` §6 item 5): non-movable pages fill labelled 64 KiB units in free-list order (11–14
   of 16 pages per labelled unit); the page-volume form of the level-1 bound carries that measured fill instead of K_0.
 - [ ] **The level-1 watermark pass needs a per-block movable-page count** (`33` §5.6): 96 % of passes without progress, +35 %

@@ -492,7 +492,234 @@ Loopback iperf3 (phase 3), Gbit/s: v2 191.5, H r1=32 185.5, H r1=8 182.7, H leve
 
 ## §4 Batch B1 — 64 GiB pilot pair
 
-@@B1T@@
+64 GiB / 16 vCPU, pilot mix, run33 of each arm, 2026-12-09; snapshots at phase boundaries only (no churn sampler: those rows are empty). Loopback iperf3: v2 180.0, H r1=32 168.3 Gbit/s. The probe `.trace` files are left out of the commit (30 MB each).
+
+arms: v2 (results/steer10rdpilotcaprsv32wmstrictacct-64g/run33), H r1=32 (results/hierpilotcaprsv32wmstrictacct-64g/run33)
+
+#### level 1 (64 KiB units in 2 MiB blocks) — end of phase A (last churn sample)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| claim_tainted_1 |  | 17993 |
+| claim_fresh_1 |  | 702 |
+| walk_miss_1 |  | 0 |
+| fresh_reserve_miss_1 |  | 0 |
+| nm_refused_strict_1 |  | 0 |
+| mov_refused_strict_1 |  | 193673 |
+| mov_claimback_refused_1 |  | 0 |
+| mov_deferred_1 |  | 1930888 |
+| viol_1 |  | 0 |
+
+#### level 2 (2 MiB blocks in 1 GiB regions) — end of phase A (last churn sample)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| claim_tainted | 719 | 700 |
+| claim_fresh | 3 | 2 |
+| claim_fresh_forced | 3 | 2 |
+| walk_miss | 0 | 0 |
+| fresh_reserve_miss | 0 | 0 |
+| mov_breach | 0 | 0 |
+| nm_refused_strict | 0 | 0 |
+| mov_refused_strict | 7802103 | 12144 |
+| viol_2 |  | 0 |
+
+#### gate, merge rule, pcp — end of phase A (last churn sample)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| relabel_ok_1 |  | 0 |
+| relabel_refused_1 |  | 0 |
+| relabel_ok_2 |  | 1 |
+| relabel_refused_2 |  | 0 |
+| relabel_ungated |  | 0 |
+| merge_taint_refused |  | 2398 |
+| merge_cleared |  | 8 |
+| pcp_stale_nm |  | 0 |
+| pcp_stale_mov |  | 0 |
+| nm_partial_mixed |  | 0 |
+| mov_frag_nm |  | 0 |
+| open_ungated_1 |  | 0 |
+| scan1_cap |  | 7940 |
+| wm1_runs |  | 0 |
+| wm1_units |  | 0 |
+| wm1_noprogress |  | 0 |
+
+#### labelled units per level, all zones — end of phase A (last churn sample)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| labelled units |  | 61076 |
+| labelled units_peak |  | 61844 |
+| labelled units_boot |  | 23020 |
+| labelled blocks |  | 1910 |
+| labelled blocks_peak |  | 1934 |
+| labelled blocks_boot |  | 721 |
+| labelled regions |  | 6 |
+| labelled regions_peak |  | 6 |
+| labelled regions_boot |  | 4 |
+| labelled tfree_units |  | 8450 |
+
+#### consistency and fill — end of phase A (last churn sample)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| checks | index_check=ok | index_check=ok mid_check=ok |
+| mid_fill DMA |  | tainted 85 units 2684 free_units 701 mixed_units 0 cand 24 by_units 1:0 2-7:0 8-15:1 16-31:1 32:83 |
+| mid_fill Normal |  | tainted 1825 units 58392 free_units 9413 mixed_units 0 cand 639 by_units 1:0 2-7:0 8-15:0 16-31:1 32:1824 |
+
+#### level 1 (64 KiB units in 2 MiB blocks) — end of the suite (p5-after-compact)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| claim_tainted_1 |  | 17993 |
+| claim_fresh_1 |  | 702 |
+| walk_miss_1 |  | 0 |
+| fresh_reserve_miss_1 |  | 0 |
+| nm_refused_strict_1 |  | 0 |
+| mov_refused_strict_1 |  | 193673 |
+| mov_claimback_refused_1 |  | 0 |
+| mov_deferred_1 |  | 2034521 |
+| viol_1 |  | 0 |
+
+#### level 2 (2 MiB blocks in 1 GiB regions) — end of the suite (p5-after-compact)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| claim_tainted | 719 | 700 |
+| claim_fresh | 3 | 2 |
+| claim_fresh_forced | 3 | 2 |
+| walk_miss | 0 | 0 |
+| fresh_reserve_miss | 0 | 0 |
+| mov_breach | 0 | 0 |
+| nm_refused_strict | 0 | 0 |
+| mov_refused_strict | 7808639 | 12144 |
+| viol_2 |  | 0 |
+
+#### gate, merge rule, pcp — end of the suite (p5-after-compact)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| relabel_ok_1 |  | 0 |
+| relabel_refused_1 |  | 0 |
+| relabel_ok_2 |  | 1 |
+| relabel_refused_2 |  | 0 |
+| relabel_ungated |  | 0 |
+| merge_taint_refused |  | 2518 |
+| merge_cleared |  | 8 |
+| pcp_stale_nm |  | 0 |
+| pcp_stale_mov |  | 0 |
+| nm_partial_mixed |  | 0 |
+| mov_frag_nm |  | 0 |
+| open_ungated_1 |  | 0 |
+| scan1_cap |  | 7940 |
+| wm1_runs |  | 0 |
+| wm1_units |  | 0 |
+| wm1_noprogress |  | 0 |
+
+#### labelled units per level, all zones — end of the suite (p5-after-compact)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| labelled units |  | 61076 |
+| labelled units_peak |  | 61844 |
+| labelled units_boot |  | 23020 |
+| labelled blocks |  | 1910 |
+| labelled blocks_peak |  | 1934 |
+| labelled blocks_boot |  | 721 |
+| labelled regions |  | 6 |
+| labelled regions_peak |  | 6 |
+| labelled regions_boot |  | 4 |
+| labelled tfree_units |  | 6895 |
+
+#### consistency and fill — end of the suite (p5-after-compact)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| checks | index_check=ok | index_check=ok mid_check=ok |
+| mid_fill DMA |  | tainted 85 units 2684 free_units 701 mixed_units 0 cand 24 by_units 1:0 2-7:0 8-15:1 16-31:1 32:83 |
+| mid_fill Normal |  | tainted 1825 units 58392 free_units 7858 mixed_units 0 cand 664 by_units 1:0 2-7:0 8-15:0 16-31:1 32:1824 |
+
+#### clean units per level by page_owner (census_levels.py)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| boot: clean unit64k | 1005441 / 1048576 | 1005242 / 1048576 |
+| boot: clean block2m | 31013 / 32768 | 31034 / 32768 |
+| boot: clean region1g | 58 / 64 | 58 / 64 |
+| boot: non-movable pages | 333907 | 333907 |
+| boot: pages per tainted unit | 15.93 | 15.82 |
+| boot: units per tainted block | 19.79 | 20.33 |
+| end of phase A: clean unit64k |  |  |
+| end of phase A: clean block2m |  |  |
+| end of phase A: clean region1g |  |  |
+| end of phase A: non-movable pages |  |  |
+| end of phase A: pages per tainted unit |  |  |
+| end of phase A: units per tainted block |  |  |
+| pA-aged: clean unit64k | 1001368 / 1048576 | 1001086 / 1048576 |
+| pA-aged: clean block2m | 30872 / 32768 | 30910 / 32768 |
+| pA-aged: clean region1g | 57 / 64 | 58 / 64 |
+| pA-aged: non-movable pages | 342825 | 343623 |
+| pA-aged: pages per tainted unit | 13.69 | 13.6 |
+| pA-aged: units per tainted block | 20.86 | 21.74 |
+| end of suite: clean unit64k | 995951 / 1048576 | 996020 / 1048576 |
+| end of suite: clean block2m | 30774 / 32768 | 30910 / 32768 |
+| end of suite: clean region1g | 57 / 64 | 58 / 64 |
+| end of suite: non-movable pages | 429430 | 420847 |
+| end of suite: pages per tainted unit | 14.1 | 13.88 |
+| end of suite: units per tainted block | 23.46 | 26.1 |
+
+#### worst churn sample
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| min over churn samples: clean block2m |  |  |
+| min over churn samples: clean region1g |  |  |
+| max over churn samples: non-movable pages |  |  |
+
+#### 2 MiB THP and the 1 GiB probe
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| churn sampler: samples |  |  |
+| churn sampler: THP success mean |  |  |
+| churn sampler: THP success min |  |  |
+| churn sampler: fault p50 median (us) |  |  |
+| churn sampler: fault p99 median (us) |  |  |
+| churn sampler: fault p99 max (us) |  |  |
+| p5-before: THP success | 1.0 | 1.0 |
+| p5-before: hugetlb 2M got/asked | 3968/3968 | 3968/3968 |
+| p5-before: hugetlb 1G got/asked | 3/31 | 31/31 |
+| p5-after-compact: THP success | 1.0 | 1.0 |
+| p5-after-compact: hugetlb 2M got/asked | 3968/3968 | 3968/3968 |
+| p5-after-compact: hugetlb 1G got/asked | 31/31 | 31/31 |
+| whole run: thp_fault_alloc | 3840644 | 3412677 |
+| whole run: thp_fault_fallback | 2715 | 6482 |
+
+#### requester and background cost (same batch only)
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| phase A: allocstall_movable | 12106 | 17749 |
+| phase A: allocstall_normal | 0 | 0 |
+| phase A: pgscan_direct | 5350228 | 8346458 |
+| phase A: pgsteal_direct | 5304796 | 8215937 |
+| phase A: pgscan_kswapd | 616669817 | 520160883 |
+| phase A: pgsteal_kswapd | 615992725 | 519765720 |
+| phase A: compact_stall | 160480 | 159950 |
+| phase A: compact_fail | 25436 | 42326 |
+| phase A: compact_success | 135044 | 117624 |
+| phase A: pgmigrate_success | 7851816 | 10964912 |
+| phase A: thp_fault_alloc | 3455014 | 3190721 |
+| phase A: thp_fault_fallback | 2602 | 6048 |
+| phase A: oom_kill | 0 | 0 |
+| phase A: kswapd0 CPU s | 62.8 | 60.9 |
+| phase A: kcompactd0 CPU s | 10.0 | 15.1 |
+| whole run: allocstall_movable | 12881 | 19067 |
+| whole run: pgscan_direct | 6889627 | 9215583 |
+| whole run: pgsteal_direct | 5797328 | 8861776 |
+| whole run: compact_stall | 171582 | 172694 |
+| whole run: pgmigrate_success | 8421062 | 11768387 |
 
 ## §5 Batches W1 and W2 — 8 GiB pilot, run34 of each arm (run beside M1: eight guests on the host)
 

@@ -55,7 +55,7 @@ Builds: batches F, P1 and M1 of `findings/33` ran the image of commit `bb71cd0aa
 place at `7c164feb09dc` (patch 22; with `vm.steer_h = 15` the stamp is never set or read), which later batches ran — `kernel.txt` in
 each result directory has the image's sha256 and `env.txt` the `uname`.
 
-The 64 GiB pair of `findings/33` §5.5 (two guests of 64 GiB = 4 small-guest equivalents; the script waits for room under 8):
+The 64 GiB pair of `findings/33` §5.5, run 2026-12-09 (two guests of 64 GiB = 4 small-guest equivalents; the script waits for room under 8):
 
     host/hier_big_batch.sh B1 steer10rdpilotcaprsv32wmstrictacct-64g:33:<port>:18000:steer10rd \
                               hierpilotcaprsv32wmstrictacct-64g:33:<port>:18000:hier

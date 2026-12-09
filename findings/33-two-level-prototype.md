@@ -1,6 +1,6 @@
 # 33 — The hierarchical contract in the kernel: reserve profile, the pcp layer, a two-level prototype and its measurement
 
-2026-12-08. Closes the open items of `TODO.md` "From the hierarchical contract (`findings/25`)". Tables: `33-two-level-prototype-tables.md`.
+2026-12-08 (§5.5 added 2026-12-09). Closes the open items of `TODO.md` "From the hierarchical contract (`findings/25`)". Tables: `33-two-level-prototype-tables.md`.
 
 **Goal of the study.** A formalized, specified and bounded anti-fragmentation mechanism for the Linux page allocator: an
 explicit contract between the allocator and a replaceable placement policy, a proved bound on how far non-movable memory
@@ -49,7 +49,11 @@ four Lean follow-ups of §7, and a kernel in which the per-level counters are th
 * **Lean (§7)**: the four follow-ups of `25` §8 — liveness per level, the "clean and within its own reserve" variant,
   the converse lifting, zone-boundary units as boot taint — are proved; `lake build` is clean, `sorry` only in
   `FarachColton.lean`.
-* **Not done**: the 64 GiB pair (§5.5, held for the host ordering). **Not good enough**: the level-1 watermark pass
+* **One 64 GiB pair (§5.5, pilot mix)**: error terms zero at both levels; regions opened 3 (v2) against 2; clean 1 GiB
+  regions at the end 57 against **58** of 64; clean 2 MiB blocks 30,774 against **30,910** of 32,768; tainted blocks
+  1,910 for a minimum of 1,909; at the cost of +47 % movable allocation stalls, 2.4 times the THP fallbacks (0.19 %) and
+  −6.5 % loopback throughput.
+* **Not good enough**: the level-1 watermark pass
   (96 % of its runs make no progress, §5.6). Open items in §8.
 
 ## 1. The per-level reserve profile (decided before the code)
@@ -259,7 +263,7 @@ All four carry v2's sysctls (`…rsv32wmstrictacct`, `lat`), `vm.min_free_kbytes
 (`guest/suite_hier.sh` = `suite_wm28.sh` + the prototype's tokens and the per-level census). The fourth arm separates
 what the small pageblock does by itself from what the level-1 rules do. Batches, each launched within 80 s:
 **P1** = 8 GiB memory-full pilot mix (phase A 1500 s, then the suite's storm, process, network and page-cache phases);
-**M1** = 8 GiB production mix (phase A 3 h); **B1** = 64 GiB pilot pair (v2, H r1=32). **W1**, **W2** = 8 GiB pilot pairs for patch 22 and the watermark fractions (§5.6). Tables §2–§5.
+**M1** = 8 GiB production mix (phase A 3 h); **B1** = 64 GiB pilot pair (v2, H r1=32), run a day later once the host was free. **W1**, **W2** = 8 GiB pilot pairs for patch 22 and the watermark fractions (§5.6). Tables §2–§5.
 
 The shared snapshot readers that hard-code a 2 MiB pageblock count 64 KiB pageblocks as "blocks" on the `hier` kernel;
 every per-level figure below is from `guest/census_levels.py` (page_owner + kpageflags, the same reader on all arms) or
@@ -406,11 +410,52 @@ Three hours of the production mix, then the suite's phases; four guests launched
 
 ### 5.5 Batch B1: one 64 GiB pair
 
-**Not yet run.** The pair (v2 and H r1=32, 64 GiB, pilot mix, `host/hier_big_batch.sh` with `guest/suite_bighier.sh`,
-both committed) is held by the coordinating session's host ordering: no guest of this finding may start until the
-128 GiB batch of the region-cap study has run on an empty host (`/raid/ziy/cap128.done`). The 8 GiB results above do
-hold, so the condition of the TODO item is met and the pair is the first thing to run when the host frees up; this
-section and tables §4 are filled from it then.
+Run on 2026-12-09 after the 128 GiB batch released the host (two 64 GiB / 16 vCPU guests launched 20 s apart beside two
+8 GiB guests of another study; `host/hier_big_batch.sh`, `guest/suite_bighier.sh`; tables §4). 64 regions, 32,768 blocks of
+2 MiB, 1,048,576 units of 64 KiB. The big suite snapshots at phase boundaries only, so there is no churn-time sampler.
+
+| | v2 | H r1=32 |
+|---|---:|---:|
+| 64 KiB units opened inside tainted blocks (`claim_tainted_1`) | — | 17,993 |
+| 2 MiB blocks opened | 719 | 702 |
+| 1 GiB regions opened (`claim_fresh`, all forced) | 3 | **2** |
+| misses and breaches, level 1 / level 2 | — / 0 | 0 / 0 |
+| level-0 mixing, stale pcp entries, ungated relabels | — | 0, 0, 0 |
+| labelled units (peak) / tainted blocks (peak) / ⌈units / 32⌉ at the end | — | 61,076 (61,844) / 1,910 (1,934) / 1,909 |
+| labelled regions: boot → end; level-2 bound boot + ⌈peak blocks / 32⌉ | — | 4 → 6; 4 + 61 |
+| free units stranded in tainted blocks, end of the mix / of the suite | — | 8,450 / 6,895 (0.8 % / 0.7 % of RAM) |
+| **clean 2 MiB blocks: boot / aged / end of suite (of 32,768)** | 31,013 / 30,872 / 30,774 | 31,034 / **30,910 / 30,910** |
+| **clean 1 GiB regions: boot / aged / end of suite (of 64)** | 58 / 57 / 57 | 58 / **58 / 58** |
+| non-movable pages per tainted unit, aged / end (of 16) | 13.7 / 14.1 | 13.6 / 13.9 |
+| 1 GiB hugetlb pages got of 31 asked: before / after compaction | 3 / 31 | **31 / 31** |
+| 2 MiB hugetlb got / asked; THP success at the final probe | 3968 / 3968; 1.0 | 3968 / 3968; 1.0 |
+| THP faults served / fallen back, whole run | 3,840,644 / 2,715 (0.07 %) | 3,412,677 / 6,482 (0.19 %) |
+| `allocstall_movable`, phase A | 12,106 | 17,749 (+47 %) |
+| direct compaction stalls / failures, phase A | 160,480 / 25,436 | 159,950 / 42,326 |
+| pages reclaimed by kswapd; kswapd CPU, phase A | 616 M; 62.8 s | 520 M; 60.9 s |
+| pages migrated; kcompactd CPU, phase A | 7.9 M; 10.0 s | 11.0 M; 15.1 s |
+| movable requests refused at a region's reserve (`mov_refused_strict`) | 7.80 M | 12,144 (+ 193,673 at level 1) |
+| refused level-1 non-movable attempts (`nm_refused_strict_1`) | — | 0 |
+| loopback iperf3 | 180.0 Gbit/s | 168.3 (−6.5 %) |
+| `mid_check`, `index_check` | ok | ok |
+
+* **The 8 GiB result holds at 64 GiB, and the differences are larger.** Both error terms are zero at both levels;
+  tainted blocks are one over the minimum for the labelled units (1,910 against ⌈61,076 / 32⌉ = 1,909, the extra being
+  ZONE_DMA's boot block). The prototype opened 2 regions where v2 opened 3 (all forced, during the mix: this mix does
+  force opens at 64 GiB, with or without the middle level), and by page_owner it ends with **58 clean regions of 64
+  against 57** and **136 more clean 2 MiB blocks** (30,910 against 30,774; +38 when aged) — the block count does not
+  fall during the suite's later phases under the prototype, and falls by 98 under v2.
+* **The 1 GiB probe before compaction**: 31 of 31 gigantic pages under the prototype against 3 of 31 under v2 (both
+  31 of 31 after compaction). One run; the allocation path of the probe was not examined, so this is recorded, not
+  explained.
+* **Cost at 64 GiB**: +47 % movable allocation stalls, two thirds more failed direct compactions, 2.4 times the THP
+  fallbacks (0.19 % of faults), +40 % migration and +5 s kcompactd CPU; kswapd reclaims 16 % less. Loopback throughput
+  is 6.5 % below v2 with **no** level-1 refusal in the run, so the network-phase deficit seen at 8 GiB (§5.3, §5.4) is
+  not, or not only, the refused walk — it is also there when nothing is refused, which again points at the 64 KiB
+  pageblock (the 8 GiB arm with level 1 off lost 0–2 %, so this needs its own control at 64 GiB).
+* **The up-chain check moves the refusals down a level**: movable requests refused at a region's reserve fall from
+  7.8 M to 12 k, with 194 k refused at a block instead — the movable side meets a tainted block's label before it
+  reaches the region's count.
 
 ### 5.6 Batches W1 and W2: the dry stamp and the watermark fractions (8 GiB pilot pairs)
 
@@ -495,7 +540,6 @@ kernel labels at boot (`steer_mid_boot`).
 
 ## 8. What remains
 
-* **The 64 GiB pair** (§5.5): held for the host ordering; scripts committed, command in `kernels/steer-hier/SERIES.md`; the 8 GiB condition for running it is met.
 * **Level-0 packing rule and index**: non-movable pages go to labelled units in free-list order; `misses_0` is measured
   (fill 11–14 of 16), not zero.
 * **Level-1 watermark pass**: needs a per-block movable-page count to choose a block it can pack (96 % of passes without
@@ -506,7 +550,7 @@ kernel labels at boot (`steer_mid_boot`).
 * **Requester cost of the 64 KiB pageblock**: the direction differs between the two mixes (§5.4) and the mechanism is not
   identified; fallbacks and worst-sample THP latency are above v2's in the production mix. A stock v7.3 build with
   64 KiB pageblocks (`basepb4`) is built and unused; it is the control this needs.
-* **One region of eight**: the 1 GiB gain is one forced open avoided, in two batches. It needs the 64 GiB pair and
+* **One region of eight**: the 1 GiB gain is one forced open avoided, in two batches. The 64 GiB pair shows the same direction (58 against 57 of 64, 2 forced opens against 3); it needs
   repeats before it is a result about the product bound rather than about this storm.
 * **No level-1 redirect**: a refused non-movable request falls to the next zone (ZONE_DMA's tainted blocks 85 → 165 in
   M1, → 214 in P1); a form of patches 16/18 at level 1 would keep it in the zone.

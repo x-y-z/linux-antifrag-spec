@@ -520,7 +520,8 @@ no worse than the control's; every default stays. What remains of them is filed 
     at the end in both batches** (no forced open at the storm: the level-1 refusal spills to the other zone's labelled units). The
     costs are the 64 KiB pageblock's, not the rules' (fast path −3 to −6 % on anonymous faults; reclaim and compaction counters
     equal with the level-1 rules off), which points at Johannes' per-cpu pageblock work rather than at the contract. Lean: the four
-    follow-ups of `25` §8 proved. Open: the 64 GiB pair (held), a level-0 packing rule, the level-1 watermark pass, the cost of a
+    follow-ups of `25` §8 proved. One 64 GiB pair (2026-12-09): 58 clean regions of 64 against v2's 57, 136 more clean 2 MiB blocks, +47 % movable allocation
+    stalls. Open: repeats at 64 GiB, a level-0 packing rule, the level-1 watermark pass, the cost of a
     refused level-1 claim.
 
 23. **The region cap removed** (`32`, 2026-12-09; `steer-rd` patch 19 on the v2 tip, kernel `steer19`). The series sized four
