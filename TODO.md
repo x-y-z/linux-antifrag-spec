@@ -329,3 +329,19 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   empty because the suitability test saw the reserve's blocks, and v2's accounting (patch 15) is the fix — no new compaction step)*: one probe of 129 `MADV_HUGEPAGE` faults got 0 THPs with 2.6 GiB free; count
   such refusals per hour (`mov_refused_strict` is per attempt, not per fault) and decide whether a refused THP fault should fall to
   direct compaction before falling back.
+
+## From the swap runs (`findings/35`, 2026-12-09)
+
+- [x] **Does v2's extra kswapd reclaim become swapping and lost performance once the guest has swap?** (`35`: four same-batch 64 GiB
+  pairs against Rik van Riel's tree. Memory-full pilot: +18 % / +36 % anon pages reclaimed, nothing swapped back in during the churn,
+  churn work −5 % … +4 % with no consistent sign; aged mix: the extra reclaim stays on page cache; containment unchanged.)
+- [ ] **A resident, re-touched anonymous working set under v2 with swap** (`35` §6 item 1): the mix's anon is short-lived, so swapping
+  it costs writes only; price the extra anon reclaim where a swapped page is a major fault (creep resident of tens of GiB, or a
+  key-value store), same batch against Rik's tree.
+- [ ] **Phase 4's swap-in under v2** (`35` §4.4): 2 of 4 v2 runs swap in 1.4–2.6 M pages inside the 3 GiB memcg against 0.2–0.45 M in
+  the other six runs (fio −4 % in one); repeat the pair three times with per-second `memory.stat`.
+- [ ] **Why reclaim scans no anon with zswap enabled** (`35` §4.2), on both kernels.
+- [ ] **The pilot at 128 GiB (patch 19), with and without swap** (`35` §2, `32`): needs the whole host; the `34` creep batches hold it
+  until 2026-12-11.
+- [ ] **A stressor without its own `madvise` page-out** (`35` §3) so that `pswpout` reads reclaim directly; kernels with
+  `CONFIG_ZRAM` for a zram variant (zswap stood in).
