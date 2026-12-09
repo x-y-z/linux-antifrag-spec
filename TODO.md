@@ -243,7 +243,11 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   50 regions open in the first 13 s of the churn (4 → 15 → 50 as N goes 8 → 61 → 125), 0 claims at the storm (the 41 regions' typed lists
   serve it), evacuation never ran. Binding it needs ≥ ~160 Normal gigablocks ≈ 192–256 GiB, 6–8 equivalents alone. Our v2 was **not**
   measured there — see the next item)*. Was: a 128 GiB guest (two more equivalents) is the smallest that can bind it.
-- [ ] **`STEER_MAX_REGIONS` = 64 switches the whole mechanism off above 64 regions per zone** (found 2026-11-19, `29` §5.4): `mm/mm_init.c`
+- [x] **`STEER_MAX_REGIONS` = 64 switches the whole mechanism off above 64 regions per zone** *(done 2026-12-09, `32`: `steer-rd` patch 19
+  sizes the four tables per zone and drops the cap; 8 GiB same-batch pair = v2; 128 GiB batch G19 next to `gigaagecap-128g`: 1 region
+  opened against 51, 121 of 128 clean by page_owner against 79, misses 0, breaches 0, requester cost nil on both. Left: the side branches
+  `steer-rd16`, `steer-evac17`, `steer-bpf` (hook ABI) and `steer-hier` still carry the cap; no memory-full pilot at 128 GiB)*
+  (found 2026-11-19, `29` §5.4): `mm/mm_init.c`
   sets `steer_nregions = 0` for a zone that spans more than `STEER_MAX_REGIONS` 1 GiB regions, so on the 128 GiB guest (`ZONE_NORMAL` 125
   regions) v2 ran unsteered in `ZONE_NORMAL` — no index, reserve, watermark or refusal (`nregions 0` in debugfs `steer`, `claim_fresh` 1 340
   unforced, 57 of 128 regions with non-movable pages, 70 clean against his tree's 86). Size `steer_nm`, `steer_free_pages`,

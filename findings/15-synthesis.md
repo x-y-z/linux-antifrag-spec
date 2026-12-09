@@ -344,7 +344,8 @@ no worse than the control's; every default stays. What remains of them is filed 
     production mix with both on is the combination not run. At 128 GiB (125 `ZONE_NORMAL` gigablocks) his tree opens 50
     regions in the first 13 s and his visit budget still cannot bind (it counts mixed gigablocks, at most 55 here); our v2
     turned out not to run there at all — `STEER_MAX_REGIONS` = 64 switches steering off above 64 regions per zone — which is
-    the one implementation gap this note found on our side (`TODO.md`).
+    the one implementation gap this note found on our side; closed by `32` (patch 19: 1 region opened against his 51,
+    121 of 128 clean against 79, both error terms 0, same batch).
 12. **No formal refinement from kernel to model** (added 2026-11-03): slot = whole pageblock, `live` / `mov`
     as blocks, fragments uncounted (§3) is an informal mapping; `peak` in the theorem includes the
     start state's content; `claim_fresh` is not the `freeNever` quantity.
@@ -521,6 +522,16 @@ no worse than the control's; every default stays. What remains of them is filed 
     equal with the level-1 rules off), which points at Johannes' per-cpu pageblock work rather than at the contract. Lean: the four
     follow-ups of `25` §8 proved. Open: the 64 GiB pair (held), a level-0 packing rule, the level-1 watermark pass, the cost of a
     refused level-1 claim.
+
+23. **The region cap removed** (`32`, 2026-12-09; `steer-rd` patch 19 on the v2 tip, kernel `steer19`). The series sized four
+    per-region arrays by `STEER_MAX_REGIONS` = 64 and switched steering off for a larger zone, so v2 had never run above 61
+    regions (`29` §5.4). Patch 19 allocates them per zone at init, as the exact index already was; no rule changes, the fast path
+    stays O(1), the picks and the watermark terms are O(N) reads. 8 GiB same-batch pair: containment identical to v2, cost
+    inside v2's range. **128 GiB (125 `ZONE_NORMAL` regions), same batch as Rik van Riel's tree: 1 region opened beyond boot
+    against 51; clean regions by page_owner 121 of 128 against 79; misses 0, breaches 0**; requester cost nil on both (THP
+    fallback 0.000 %, 528 against 453 stalls in 3 h), kcompactd 27.5 against 40.1 CPU s. The bound has no N in it and now the
+    kernel that enforces it has none either. Open: the cap survives on the side branches (`steer-rd16`, `steer-evac17`,
+    `steer-bpf`'s hook ABI, `steer-hier`); the memory-full pilot at 128 GiB was not run.
 
 ## 9. Reproduce
 
