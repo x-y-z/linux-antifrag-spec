@@ -533,6 +533,14 @@ no worse than the control's; every default stays. What remains of them is filed 
     fallback 0.000 %, 528 against 453 stalls in 3 h), kcompactd 27.5 against 40.1 CPU s. The bound has no N in it and now the
     kernel that enforces it has none either. Open: the cap survives on the side branches (`steer-rd16`, `steer-evac17`,
     `steer-bpf`'s hook ABI, `steer-hier`); the memory-full pilot at 128 GiB was not run.
+24. **The unsteered control and the growing creep** (`34`, 2026-12-11; closes the two opens of `24`). Under `24`'s creep an
+    unsteered v7.3 keeps pageblock pollution at the level of the steered arms (9.5 %, Johannes's hygiene) and its THP rate
+    flat, but taints all 8 regions in the first hour (clean at the end 0 / 2 / 5 of 8 for `base` / `steer4` / v2). With
+    residents that never exit, the live volume reaches 2.8 regions' worth and v2 opens exactly ⌈peak/K⌉ = 3 regions, one
+    per region's worth, never ahead of the volume, with zero breaches (⌈peak/r⌉ = 45); `steer4` taints all 8 and shows
+    Rik's decay (THP success 99.9 % → 37 % at 82 % of blocks polluted, onset at 20–28 %) where v2 holds 93 % at 38 %.
+    kcompactd costs 10–23 CPU s/h more per tainted region; the requester-side cost at 4–5 tainted regions is confounded
+    with memory pressure.
 
 ## 9. Reproduce
 

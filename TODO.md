@@ -315,12 +315,15 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
   which would also replace patch 20.
 - [ ] **Shared readers hard-code a 2 MiB pageblock** (`region_taint.py`, `blockscan.py`, the snapshot summary): wrong on the `hier`
   kernel; only `census_levels.py` is per level.
-- [ ] **The unsteered control under the long creep** (`24` §4 item 6): `base` (v7.3 unpatched) with the same `longcreep60` tokens, 24 h,
+- [x] **The unsteered control under the long creep** *(done 2026-12-11, `34` §3: pollution saturates at 9.5 % on `base` as on the steered arms, no THP decay at that level; regions tainted 8 / 6 / 2, clean at the end 0 / 2 / 5 of 8; the decay appears on `steer4` under the growing creep, onset at 20–28 % of blocks polluted, `34` §4.3)* (`24` §4 item 6): `base` (v7.3 unpatched) with the same `longcreep60` tokens, 24 h,
   in one batch with `steer4` — does pageblock pollution grow without bound when no steering packs it, and at what level does the
   THP rate fall (Rik's 74 % → 42 % comparison)? `24` could not separate the arms' THP rates because both carry steering.
-- [ ] **A growing creep** (`24` §5): lifetimes of days or a rising arrival rate, so that the live non-movable volume keeps growing
+- [x] **A growing creep** *(done 2026-12-11, `34` §4: token `grow90`, volume to 2.8 regions' worth; v2 opens ⌈peak/K⌉ = 3 regions, one per region's worth, breaches 0, 11 reserve misses refused; kcompactd 44.9 / 55.0 / 72.2 / 95.1 CPU s/h at 2 / 3 / 4 / 5 tainted regions; requester-side cost confounded with the creep pinning 35 % of memory — new item below)* (`24` §5): lifetimes of days or a rising arrival rate, so that the live non-movable volume keeps growing
   past one region's claimable capacity several times — the volume term taken repeatedly, and the production form's step cost per
   tainted region (`24` §3.5) measured at 3, 4, 5 regions.
+- [ ] **Step cost per tainted region at constant free memory** (`34` §6): the growing creep pins 35 % of an 8 GiB guest, so direct
+  reclaim (0.35 M → 411 M pages/h) and the fallback share at 4–5 tainted regions mix the region count with memory pressure. Repeat
+  `longgrow90` in a guest sized so that movable memory stays constant (or with a mix that shrinks with the creep), with repeats.
 - [x] **The strict refusal's THP bursts** (`24` §3.2) *(decided 2026-11-19, `28` §6: per-request counters on a debug kernel — a refused
   task counted once at completion by order class and outcome — read 1 752 refused `hi` requests per hour on the 64 GiB production mix
   under v2, 70 per hour failing, of which at most 2 in 3 h were THP faults (vmstat; the rest large-folio page cache retrying smaller);

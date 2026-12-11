@@ -1,0 +1,119 @@
+### n=71 t=64570 up=64573.24
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       52    24636 |       12      2 {'Unmovable': 2} (0)
+     2       16     5430 |      117      5 {'Unmovable': 3, 'Reclaimable': 2} (0)
+     3       62    30861 |      653      3 {'Reclaimable': 2, 'CMA': 1} (0)
+     4      229    91557 |    91051    192 {'Unmovable': 169, 'Reclaimable': 22, 'Movable': 1} (0)
+     5      113    20418 |    20007     56 {'Unmovable': 42, 'Reclaimable': 13, 'Movable': 1} (0)
+     6      167    28370 |    27233     71 {'Reclaimable': 17, 'Unmovable': 54} (0)
+     7      120    15962 |    15001     41 {'Movable': 2, 'Unmovable': 28, 'Reclaimable': 11} (0)
+     8      404    58264 |     6697     16 {'Unmovable': 8, 'Reclaimable': 8} (0)
+regions with content taint: 8 ; with page_owner non-movable pages: 8 ; of 8
+## buddyinfo
+Node 0, zone      DMA     65     62     39     31     26     23     11      8      9      4      6 
+Node 0, zone   Normal   3106   3752   3676   2542   1185    991    566    279     87      0      0 
+## steer
+## meminfo
+MemFree:          812220 kB
+Cached:          2153064 kB
+AnonPages:       4433696 kB
+Slab:             198552 kB
+SReclaimable:     125652 kB
+SUnreclaim:        72900 kB
+KernelStack:       23296 kB
+PageTables:       218164 kB
+SecPageTables:         0 kB
+AnonHugePages:   4038656 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144  129476 (252)   113664     5132    13872
+     2  262144  141707 (276)   115712     4725        0
+     3  262144  118594 (231)   121905     5261    16384
+     4  262144   90962 (177)    77455    93727        0
+     5  262144  122153 (238)   118571    21420        0
+     6  262144  120831 (235)   110545    30768        0
+     7  262144  107315 (209)   138253    16576        0
+     8  262144   56834 (111)   151435    11331    42544
+## vmstat
+nr_free_pages 204114
+nr_free_pages_blocks 7168
+nr_slab_reclaimable 31371
+nr_slab_unreclaimable 18229
+nr_anon_transparent_hugepages 1972
+nr_kernel_stack 17712
+nr_page_table_pages 55387
+pgsteal_kswapd 157372470
+pgsteal_direct 14916190
+pgsteal_khugepaged 456
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 172289116
+pgscan_kswapd 159520955
+pgscan_direct 15172462
+pgscan_khugepaged 585
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 174694002
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 0
+allocstall_movable 68146
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 30268241
+compact_migrate_scanned 577858345
+compact_free_scanned 263751882
+compact_isolated 97745761
+compact_stall 490482
+compact_fail 118723
+compact_success 371759
+compact_daemon_wake 4861
+compact_daemon_migrate_scanned 105416368
+compact_daemon_free_scanned 45611296
+thp_fault_alloc 35561624
+thp_fault_fallback 26382
+thp_fault_fallback_charge 0
+## kcost
+kswapd0 schedstat 22954761472 14591595392 34623 utime_stime 0 2295
+kcompactd0 schedstat 15929455968 25683481472 135471 utime_stime 0 1592
+## thp_probe
+thp_alloc_before=35547539 thp_fallback_before=26382 thp_alloc_after=35548090 thp_fallback_after=26382 thp_alloc_d=551 thp_fallback_d=0 {"regions_2m": 129, "anon_huge_kb": 264192, "rss_kb": 274680, "thp_regions": 129, "thp_success": 1.0, "fault_ns_p50": 116992, "fault_ns_p90": 150368, "fault_ns_p99": 1103488, "total_ms": 21}
+## pagetypeinfo
+Page block order: 9
+Pages per block:  512
+
+Free pages count per migrate type at order       0      1      2      3      4      5      6      7      8      9     10 
+Node    0, zone      DMA, type    Unmovable      9     11      8     11      8      8      5      3      5      0      1 
+Node    0, zone      DMA, type      Movable      3      2      4      5      2      4      2      3      2      0      0 
+Node    0, zone      DMA, type  Reclaimable     13     19     12     11     16     11      4      2      2      0      0 
+Node    0, zone      DMA, type   HighAtomic      0      0      0      0      0      0      0      0      0      0      0 
+Node    0, zone      DMA, type          CMA     40     30     15      4      0      0      0      0      0      3      4 
+Node    0, zone      DMA, type      Isolate      0      0      0      0      0      0      0      0      0      0      0 
+Node    0, zone   Normal, type    Unmovable    418   1674    930    588    125     42     17      6      4      0      0 
+Node    0, zone   Normal, type      Movable      0      1   1788   1825    989    897    542    268     86      1      0 
+Node    0, zone   Normal, type  Reclaimable    626    423    189     86     33     26      7      2      1      0      0 
+Node    0, zone   Normal, type   HighAtomic      0      0      0      0      0      0      0      0      0      0      0 
+Node    0, zone   Normal, type          CMA      0      0      0      0      0      0      0      0      0      0      0 
+Node    0, zone   Normal, type      Isolate      0      0      0      0      0      0      0      0      0      0      0 
+
+Number of blocks type     Unmovable      Movable  Reclaimable   HighAtomic          CMA      Isolate 
+Node 0, zone      DMA            7         1509            4            0           16            0 
+Node 0, zone   Normal          301         2188           71            0            0            0 
+
+Number of mixed blocks    Unmovable      Movable  Reclaimable   HighAtomic          CMA      Isolate 
+Node 0, zone      DMA            0            5            0            0            0            0 
+Node 0, zone   Normal            7            4            0            0            0            0 
+## blocks2m
+{"FREE": 590, "MOVABLE_ONLY": 2446, "HAS_UNMOVABLE": 1060, "blocks": 4096, "unmovable_pages": 246862, "pages": 2097152, "order": 9, "zones": {"DMA": {"FREE": 492, "MOVABLE_ONLY": 968, "HAS_UNMOVABLE": 76}, "Normal": {"FREE": 98, "MOVABLE_ONLY": 1478, "HAS_UNMOVABLE": 984}}, "U": 0.2588, "A_after_compaction": 0.7412, "A_now": 0.144, "unmovable_page_frac": 0.11771, "scatter": 2.2}
+## psi
+some avg10=0.19 avg60=0.07 avg300=0.01 total=26705139
+full avg10=0.19 avg60=0.07 avg300=0.01 total=23421472
+## creep
+ls: cannot access '/proc/1394291': No such file or directory
+ls: cannot access '/proc/1394839': No such file or directory
+residents=188 spawns=1076 open_files=76739 procs=340
+## loadavg
+19.50 19.77 20.05 12/1976 1395038
+## df
+/dev/root       16337788 3832828  11649716  25% /
+/dev/root      1048576 128151 920425   13% /
