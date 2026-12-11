@@ -338,13 +338,28 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [x] **Does v2's extra kswapd reclaim become swapping and lost performance once the guest has swap?** (`35`: four same-batch 64 GiB
   pairs against Rik van Riel's tree. Memory-full pilot: +18 % / +36 % anon pages reclaimed, nothing swapped back in during the churn,
   churn work −5 % … +4 % with no consistent sign; aged mix: the extra reclaim stays on page cache; containment unchanged.)
-- [ ] **A resident, re-touched anonymous working set under v2 with swap** (`35` §6 item 1): the mix's anon is short-lived, so swapping
-  it costs writes only; price the extra anon reclaim where a swapped page is a major fault (creep resident of tens of GiB, or a
-  key-value store), same batch against Rik's tree.
-- [ ] **Phase 4's swap-in under v2** (`35` §4.4): 2 of 4 v2 runs swap in 1.4–2.6 M pages inside the 3 GiB memcg against 0.2–0.45 M in
-  the other six runs (fio −4 % in one); repeat the pair three times with per-second `memory.stat`.
-- [ ] **Why reclaim scans no anon with zswap enabled** (`35` §4.2), on both kernels.
+- [x] **A resident, re-touched anonymous working set under v2 with swap** (`35` §6 item 1 → `37`: at 95 % peak anonymous demand v2
+  swaps in ×1.8–2.1 as much as Rik's tree, the working set misses 1.4–2.4× as many cold touches, cold p99 1.5–5× higher; other
+  work equal in two pairs, halved in one; nothing at 80 %; v2 58–59 clean regions of 64 against 7–20.)
+- [x] **Phase 4's swap-in under v2** (`35` §4.4 → `37` §4.2: sixteen runs; the high-anon-share state of the memcg's limit reclaim
+  occurs on both kernels, fio unchanged in the pilots. The size of the swap-in in that state on v2, 1.4 M and 2.6 M in two runs, is
+  not explained.)
+- [x] **Why reclaim scans no anon with zswap enabled** (`35` §4.2 → `37` §4.1, from `mm/vmscan.c`: the stressor's `MADV_PAGEOUT`
+  completes synchronously under zswap and never reaches the reclaim counters; with a swap file reclaim finishes it and counts it as
+  `pgsteal_anon`. Not confirmed by a dedicated run.)
 - [ ] **The pilot at 128 GiB (patch 19), with and without swap** (`35` §2, `32`): needs the whole host; the `34` creep batches hold it
   until 2026-12-11.
 - [ ] **A stressor without its own `madvise` page-out** (`35` §3) so that `pswpout` reads reclaim directly; kernels with
   `CONFIG_ZRAM` for a zram variant (zswap stood in).
+
+## From the working-set swap runs (`findings/37`, 2026-12-11)
+
+- [ ] **The W36a collapse** (`37` §3.2, §5 item 1): in one of three v2 runs at 95 % peak anonymous demand 11.5 M movable requests
+  walked the whole region index (47 G steps) and found no eligible block; direct reclaim replaced kswapd and the churn's work halved.
+  Repeat for its frequency, record per-region free counts at a walk miss, try a cached "no eligible block" verdict and an earlier
+  kswapd wake on the reserve-excluded watermark.
+- [ ] **Why v2's reclaim hits the resident set harder** (`37` §5 item 2) with fewer anonymous pages reclaimed in total: where the
+  working set's pages sit when taken, and whether kswapd or post-refusal direct reclaim takes them.
+- [ ] **THP probe p99 of 1.2 ms at the end on v2** in all four pairs of `37` (0.1 ms on Rik's tree and in `35`).
+- [ ] **A zswap pair with the working set** (`37` §4.1) to confirm the page-out reading; more base pairs; a key-value store in place
+  of the synthetic working set.
