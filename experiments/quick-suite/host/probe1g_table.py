@@ -23,6 +23,9 @@ for i, a in enumerate(sys.argv):
     if a == '--tags': tags = sys.argv[i + 1].split(',')
 NORMAL_FIRST = 4   # 8 GiB guest: ZONE_DMA = regions 1..3, ZONE_NORMAL = 4..8
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pbsize import po_fixed
+
 def load(p):
     try: return json.load(open(p))
     except (OSError, ValueError): return None
@@ -34,7 +37,7 @@ def row(run, tag):
     b = load(os.path.join(run, 'snap', tag + '.blocks1g.json'))
     nreg = b['blocks'] if b else 8
     t = load(os.path.join(run, 'snap', tag + '.taint.json'))
-    po = load(os.path.join(run, 'snap', tag + '.po.json'))
+    po = po_fixed(load(os.path.join(run, 'snap', tag + '.po.json')), run, tag)
     if t:
         dirty = {o['region'] for o in t if o['po_nm_pages']}
         content = {o['region'] for o in t if o['content_blocks']}
@@ -46,7 +49,7 @@ def row(run, tag):
     elif po and 'nonmovable_alloc' in po:
         # the taint rule excludes migrated records; the older aggregate field includes them (triage A7, 2026-11-03)
         nm = po.get('nonmovable_alloc_excl_migrated') or po['nonmovable_alloc']
-        r['clean'] = '%d / %d' % (nreg - nm['regions_1g'], nreg)
+        r['clean'] = '%d / %d' % (nreg - nm['regions_1g'], nreg) if nm.get('regions_1g') is not None else '-'
         r['clean_normal'] = '-'; r['content_free'] = '%d / %d' % (b['FREE'] + b['MOVABLE_ONLY'], nreg) if b else '-'
     for mode in ('asis', 'drain', 'flush'):
         p = load(os.path.join(run, 'probe', '%s.p1g.%s.json' % (tag, mode)))

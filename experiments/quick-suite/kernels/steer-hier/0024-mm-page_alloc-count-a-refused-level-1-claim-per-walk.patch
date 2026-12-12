@@ -1,0 +1,178 @@
+From 845a7d1d04ddf0cb89d3f2ac52f3289515a19111 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Fri, 11 Dec 2026 16:28:25 +0000
+Subject: [PATCH 24/25] mm/page_alloc: count a refused level-1 claim per walk
+ and per request, and time it (steer patch 24)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+nm_refused_strict_1 counts attempts: one request tries several orders in
+the claim loop, and a pcp refill tries once for a whole batch. What a
+refusal costs was therefore known only as 105 M attempts next to a loopback
+throughput 8 % below production form v2 in one run (MM-specs findings/33
+§5.3), and the per-zone stamp of patch 22 could not be judged.
+
+nm_ref1_walks: claim walks that ended with nothing after at least one
+level-1 refusal. nm_ref1_req: requests that left the zone empty-handed
+after one — the unit the question is asked in — including a request the
+stamp of patch 22 turned away without a walk; nm_ref1_req_served: requests
+the zone still served although a refill of theirs was cut short.
+vm.steer_refuse_timing (default 0) reads local_clock() around the claim
+walk of a non-movable request in a two-level zone: nm_ref1_walk_ns is the
+time of the refused walks, nm_claim_walks / nm_claim_walk_ns the same for
+walks that claimed. The walk moves into __rmqueue_claim_walk(); no rule
+changes.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 70 ++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 67 insertions(+), 3 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 86c71e4e2b03..e3b44de667dc 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -44,6 +44,7 @@
+ #include <linux/mmu_notifier.h>
+ #include <linux/migrate.h>
+ #include <linux/sched/mm.h>
++#include <linux/sched/clock.h>
+ #include <linux/page_owner.h>
+ #include <linux/debugfs.h>
+ #include <linux/page_table_check.h>
+@@ -741,6 +742,21 @@ int steer_wm2_pct __read_mostly;
+  * pick expected is added to wm1_expect, to be read against wm1_units.
+  */
+ int steer_wm1_count __read_mostly = 1;
++/*
++ * Patch 24 (MM-specs findings/33 §5.3, §5.6; findings/36): what a refused
++ * level-1 claim costs, counted per request and timed. nm_refused_strict_1
++ * counts attempts (one per order the claim loop tried). nm_ref1_walks counts
++ * claim walks that ended with nothing after a level-1 refusal;
++ * nm_ref1_req counts requests that left the zone empty-handed after one (a
++ * skip by patch 22's stamp included) and nm_ref1_req_served those the zone
++ * still served (a pcp refill cut short by the refusal). vm.steer_refuse_timing
++ * (default 0): two local_clock() reads around the claim walk of a non-movable
++ * request in a two-level zone; the time of refused walks goes to
++ * nm_ref1_walk_ns, of walks that claimed to nm_claim_walk_ns / nm_claim_walks.
++ */
++int steer_refuse_timing __read_mostly;
++static DEFINE_PER_CPU(bool, steer_nm_ref1);	/* a level-1 refusal in the current claim walk */
++static DEFINE_PER_CPU(bool, steer_nm_ref1_req);	/* ... in the current request's visit to the zone */
+ static DEFINE_PER_CPU(bool, steer_in_take);	/* steer_h_take() is relabelling: the open is accounted there */
+ static DEFINE_PER_CPU(bool, steer_gated);	/* a non-movable label is being cleared through the relabel gate */
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+@@ -820,7 +836,9 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_MERGE_TAINT_REFUSED, STEER_MERGE_CLEARED, STEER_NM_PARTIAL_MIXED,
+        STEER_MOV_FRAG_NM, STEER_COMPACT_REFUSED_1, STEER_DRY1_SET, STEER_DRY1_SKIP,
+        STEER_WM1_RUNS, STEER_WM1_UNITS, STEER_WM1_NOPROGRESS,
+-       STEER_WM1_SKIP_NOGAIN, STEER_WM1_EXPECT, STEER_WM1_MOV_PAGES, NR_STEER_STATS };
++       STEER_WM1_SKIP_NOGAIN, STEER_WM1_EXPECT, STEER_WM1_MOV_PAGES,
++       STEER_NM_REF1_WALKS, STEER_NM_REF1_WALK_NS, STEER_NM_REF1_REQ, STEER_NM_REF1_REQ_SERVED,
++       STEER_NM_CLAIM_WALKS, STEER_NM_CLAIM_WALK_NS, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -842,7 +860,9 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"merge_taint_refused", "merge_cleared", "nm_partial_mixed",
+ 	"mov_frag_nm", "compact_refused_1", "dry1_set", "dry1_skip",
+ 	"wm1_runs", "wm1_units", "wm1_noprogress",
+-	"wm1_skip_nogain", "wm1_expect", "wm1_mov_pages" };
++	"wm1_skip_nogain", "wm1_expect", "wm1_mov_pages",
++	"nm_ref1_walks", "nm_ref1_walk_ns", "nm_ref1_req", "nm_ref1_req_served",
++	"nm_claim_walks", "nm_claim_walk_ns" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -4306,6 +4326,7 @@ static struct page *steer_h_open(struct zone *zone, struct page *page, int curre
+ 	    hweight32(steer_units_mask() & ~mid->free) + steer_reserve1 > STEER_UNITS) {
+ 		if ((alloc_flags & ALLOC_NOFRAGMENT) && steer_r4_on(zone)) {
+ 			atomic_long_inc(&steer_stat[STEER_NM_REFUSED_STRICT_1]);
++			__this_cpu_write(steer_nm_ref1, true);
+ 			return NULL;
+ 		}
+ 		atomic_long_inc(&steer_stat[STEER_FRESH_RESERVE_MISS_1]);
+@@ -4331,7 +4352,7 @@ static struct page *steer_h_open(struct zone *zone, struct page *page, int curre
+  * condition simpler.
+  */
+ static __always_inline struct page *
+-__rmqueue_claim(struct zone *zone, int order, int start_migratetype,
++__rmqueue_claim_walk(struct zone *zone, int order, int start_migratetype,
+ 						unsigned int alloc_flags)
+ {
+ 	struct free_area *area;
+@@ -4359,6 +4380,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	      steer_h_on(zone, start_migratetype) && !__this_cpu_read(steer_norefuse);
+ 	if (dry && zone->steer_dry1[start_migratetype == MIGRATE_RECLAIMABLE] == (jiffies | 1)) {
+ 		atomic_long_inc(&steer_stat[STEER_DRY1_SKIP]);
++		__this_cpu_write(steer_nm_ref1_req, true);
+ 		return NULL;
+ 	}
+ 
+@@ -4437,6 +4459,34 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
+ 	return NULL;
+ }
+ 
++/* Patch 24: the claim walk, with the level-1 refusal counted per walk and, on request, timed. */
++static __always_inline struct page *
++__rmqueue_claim(struct zone *zone, int order, int start_migratetype,
++		unsigned int alloc_flags)
++{
++	bool two = steer_two_level(zone) && steer_mt_nonmovable(start_migratetype);
++	u64 t0 = (two && steer_refuse_timing) ? local_clock() : 0;
++	struct page *page;
++
++	if (two)
++		__this_cpu_write(steer_nm_ref1, false);
++	page = __rmqueue_claim_walk(zone, order, start_migratetype, alloc_flags);
++	if (!two)
++		return page;
++	if (page) {
++		if (t0) {
++			atomic_long_inc(&steer_stat[STEER_NM_CLAIM_WALKS]);
++			atomic_long_add(local_clock() - t0, &steer_stat[STEER_NM_CLAIM_WALK_NS]);
++		}
++	} else if (__this_cpu_read(steer_nm_ref1)) {
++		atomic_long_inc(&steer_stat[STEER_NM_REF1_WALKS]);
++		if (t0)
++			atomic_long_add(local_clock() - t0, &steer_stat[STEER_NM_REF1_WALK_NS]);
++		__this_cpu_write(steer_nm_ref1_req, true);
++	}
++	return page;
++}
++
+ /*
+  * Try to steal a single page from some fallback migratetype. Leave the rest of
+  * the block as its current migratetype, potentially causing fragmentation.
+@@ -5595,6 +5645,11 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 		clear_bit(ZONE_BOOSTED_WATERMARK, &zone->flags);
+ 		wakeup_kswapd(zone, 0, 0, zone_idx(zone));
+ 	}
++	/* Patch 24: a level-1 refusal on this request's visit to the zone, counted per request */
++	if (unlikely(raw_cpu_read(steer_nm_ref1_req))) {
++		raw_cpu_write(steer_nm_ref1_req, false);
++		atomic_long_inc(&steer_stat[page ? STEER_NM_REF1_REQ_SERVED : STEER_NM_REF1_REQ]);
++	}
+ 	/* R5 watermark: a movable pick met the reserve under zone->lock; wake kcompactd now */
+ 	if (unlikely(test_bit(ZONE_STEER_WM_LOW, &zone->flags))) {
+ 		clear_bit(ZONE_STEER_WM_LOW, &zone->flags);
+@@ -9305,6 +9360,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
++	{
++		.procname	= "steer_refuse_timing",
++		.data		= &steer_refuse_timing,
++		.maxlen		= sizeof(steer_refuse_timing),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "steer_wm2_pct",
+ 		.data		= &steer_wm2_pct,
+-- 
+2.43.0
+

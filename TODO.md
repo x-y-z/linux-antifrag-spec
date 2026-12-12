@@ -299,21 +299,21 @@ Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15
 - [x] **The 64 GiB pair of the two-level prototype** *(done 2026-12-09, `33` §5.5, batch B1: error terms 0 at both levels; regions
   opened 3 (v2) / 2; clean regions at the end 57 / 58 of 64; clean 2 MiB blocks 30,774 / 30,910 of 32,768; cost +47 % movable
   allocation stalls, 2.4× THP fallbacks, −6.5 % loopback with no level-1 refusal)*.
-- [ ] **Repeats of the two-level pair at 64 GiB, with a 64 KiB-pageblock control** (`33` §5.5): one pair so far; the 1 GiB gain is
+- [x] **Repeats of the two-level pair at 64 GiB, with a 64 KiB-pageblock control** *(done 2026-12-12, `36` §2.1: three batches, two with the control `steer10rdpb4`; regions opened v2 3 / 3 / 3, prototype 2 / 2 / 2, control 2 / 2; the region, the 31 / 31 probe and the cost are the pageblock's; the middle level adds +119 / +114 clean 2 MiB blocks over the control and keeps the error terms at 0 (control: 40 walk misses once); the −6.5 % loopback is within v2's spread)* (`33` §5.5): one pair so far; the 1 GiB gain is
   one region; 31 / 31 gigantic pages before compaction against v2's 3 / 31 is unexplained; the −6.5 % loopback needs the
   level-1-off arm (and `basepb4`) at this size.
-- [ ] **A level-0 packing rule and index** (`33` §6 item 5): non-movable pages fill labelled 64 KiB units in free-list order (11–14
+- [x] **A level-0 packing rule and index** *(done 2026-12-12, `36` §5, patch 25 (`vm.steer_h` bit 32): units opened at level 0 −20 % / −31 % over a run, tainted units, clean 2 MiB blocks and clean regions unchanged under profile A, loopback −9 % in a paired bench — not adopted, bit off; fill for the page-volume bound 15.1 of 16 (kernel), 13.5 (`page_owner`))* (`33` §6 item 5): non-movable pages fill labelled 64 KiB units in free-list order (11–14
   of 16 pages per labelled unit); the page-volume form of the level-1 bound carries that measured fill instead of K_0.
-- [ ] **The level-1 watermark pass needs a per-block movable-page count** (`33` §5.6): 96 % of passes without progress, +35 %
+- [x] **The level-1 watermark pass needs a per-block movable-page count** *(done 2026-12-12, `36` §4, patch 23 (`vm.steer_wm1_count`): passes 15,330 → 7,939, no-progress share 93 % → 83 %, units freed 1,928 → 2,538, kcompactd 34.0 → 30.3 CPU s against 27.8 without the pass; the pass stays optional)* (`33` §5.6): 96 % of passes without progress, +35 %
   kcompactd CPU for 1,940 units.
-- [ ] **What a refused level-1 claim costs, and patch 22** (`33` §5.3, §5.6): 105 M refused attempts and −8 % loopback in one pilot
+- [x] **What a refused level-1 claim costs, and patch 22** *(done 2026-12-12, `36` §3, patch 24: 0.69 µs per refused request (2.0 walks of 346 ns, 5 attempts each); in a zone held dry loopback −18 %, with the stamp −12 % (+17 % over dry, 10 of 12 rounds): patch 22 stays, `vm.steer_h` = 31 recommended as the default. The level-1 redirect is still open)* (`33` §5.3, §5.6): 105 M refused attempts and −8 % loopback in one pilot
   run, 2.3–2.5 M in two others; the dry stamp answers 11 M walks in O(1) but no run yet shows the throughput effect. Count
   requests, not attempts. A level-1 form of the redirect (patches 16/18) would keep the request in its zone.
-- [ ] **The 64 KiB pageblock's own cost** (`33` §5.4): direct-reclaim stalls ÷10 in the pilot mix, ×2.3 in the production mix,
+- [x] **The 64 KiB pageblock's own cost** *(done 2026-12-12, `36` §2 with the control `steer10rdpb4` (v2 at 64 KiB pageblocks, not stock `basepb4`): at 64 GiB the prototype's cost equals the control's (stalls about ×2 over v2); pilot mix at 8 GiB: stalls ÷7 in both; production mix at 8 GiB: control ×8.3 stalls and 8 forced region opens, prototype ×2.6 and 0)* (`33` §5.4): direct-reclaim stalls ÷10 in the pilot mix, ×2.3 in the production mix,
   direct compaction stalls ×2, migration ×0.39, with or without the level-1 rules; control = stock v7.3 with
   `CONFIG_PAGE_BLOCK_MAX_ORDER=4` (`basepb4`, built, not run). Ask it in the form of Johannes Weiner's per-cpu pageblock cache,
   which would also replace patch 20.
-- [ ] **Shared readers hard-code a 2 MiB pageblock** (`region_taint.py`, `blockscan.py`, the snapshot summary): wrong on the `hier`
+- [x] **Shared readers hard-code a 2 MiB pageblock** *(done 2026-12-11, `36` §1: `pageowner_agg.py`, `region_taint.py`, `blockscan.py` and four host readers read the pageblock size; no figure of `33` was affected)* (`region_taint.py`, `blockscan.py`, the snapshot summary): wrong on the `hier`
   kernel; only `census_levels.py` is per level.
 - [x] **The unsteered control under the long creep** *(done 2026-12-11, `34` §3: pollution saturates at 9.5 % on `base` as on the steered arms, no THP decay at that level; regions tainted 8 / 6 / 2, clean at the end 0 / 2 / 5 of 8; the decay appears on `steer4` under the growing creep, onset at 20–28 % of blocks polluted, `34` §4.3)* (`24` §4 item 6): `base` (v7.3 unpatched) with the same `longcreep60` tokens, 24 h,
   in one batch with `steer4` — does pageblock pollution grow without bound when no steering packs it, and at what level does the

@@ -6,6 +6,8 @@ the page_owner view (snap/<tag>.taint.json, po_nm_pages == 0; older runs without
 page_owner aggregate, migrated records excluded where the field exists), as host/probe1g_table.py computes it. The hugetlb
 1 GiB got/asked column is the old metric (the kpageflags content view: refused by one batch-held or journal-pinned page)."""
 import json, sys, glob, os, statistics, re, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pbsize import po_fixed
 root = sys.argv[1]
 pat = sys.argv[2] if len(sys.argv) > 2 else 'run[0-9]*'
 TAGS = ['p0-boot', 'p0-after-probe', 'pA-aged', 'p1-slab', 'p2-proc', 'p3-net', 'p4-cache', 'p5-before', 'p5-after-compact']
@@ -49,9 +51,10 @@ def clean_regions(run, tag):
         dirty = {o['region'] for o in t if o['po_nm_pages']}
         nnorm = max(0, nreg - (NORMAL_FIRST - 1))
         return nreg - len(dirty), nreg, (nnorm - len([x for x in dirty if x >= NORMAL_FIRST])) if nreg > NORMAL_FIRST - 1 else None
-    po = load(os.path.join(run, 'snap', tag + '.po.json'))
+    po = po_fixed(load(os.path.join(run, 'snap', tag + '.po.json')), run, tag)
     if po and 'nonmovable_alloc' in po:
         nm = po.get('nonmovable_alloc_excl_migrated') or po['nonmovable_alloc']
+        if nm.get('regions_1g') is None: return None
         return nreg - nm['regions_1g'], nreg, None
     return None
 
@@ -87,9 +90,10 @@ for arm in arms:
         out.append('| phase | U_po (blocks with allocated non-movable pages / all) | allocated non-movable pages | 1G regions with allocated non-movable | of those blocks: labelled Movable / Unmovable / Reclaimable |')
         out.append('|---|---|---|---|---|')
         for tag in TAGS:
-            pos = [load(os.path.join(r, 'snap', tag + '.po.json')) for r in runs]
+            pos = [po_fixed(load(os.path.join(r, 'snap', tag + '.po.json')), r, tag) for r in runs]
             b2 = [load(os.path.join(r, 'snap', tag + '.blocks2m.json')) for r in runs]
-            pairs = [(p_['nonmovable_alloc'], b) for p_, b in zip(pos, b2) if p_ and b]
+            # a pre-2026-12-11 po.json of a 64 KiB-pageblock run has no 2 MiB count in the migrated-including view: skip it
+            pairs = [(p_['nonmovable_alloc'], b) for p_, b in zip(pos, b2) if p_ and b and p_['nonmovable_alloc'].get('blocks') is not None]
             if not pairs: continue
             out.append('| %s | %s | %s | %s | %s / %s / %s |' % (
                 tag, fmt(med([n['blocks'] / b['blocks'] for n, b in pairs])), fmt(med([n['pages'] for n, _ in pairs]), 0),

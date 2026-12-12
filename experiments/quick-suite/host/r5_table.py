@@ -7,6 +7,8 @@ Usage: r5_table.py RESULTS_DIR ARM... [--series] [--trace]
   --trace : non-movable claims per 1 GiB region per phase from extfrag.raw.gz (cached in extfrag_by_region.json)
 """
 import json, sys, os, glob, re, gzip, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pbsize import po_fixed
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 root, arms = args[0], args[1:]
 MODE = 'series' if '--series' in sys.argv else 'trace' if '--trace' in sys.argv else 'summary' if '--summary' in sys.argv else 'main'
@@ -103,9 +105,9 @@ def main_table(arm, run):
             for o in mv:
                 if o['region'] in tainted: cells.append(f"{o['region']}: {o['movable'] // 1024} MiB mov, {o['free_blocks']} free blk")
             rows.setdefault('movable content / free blocks in label-tainted `ZONE_NORMAL` regions', []).append('; '.join(cells) or '—')
-        po = jload(os.path.join(run, 'snap', t + '.po.json')); b2 = jload(os.path.join(run, 'snap', t + '.blocks2m.json'))
+        po = po_fixed(jload(os.path.join(run, 'snap', t + '.po.json')), run, t); b2 = jload(os.path.join(run, 'snap', t + '.blocks2m.json'))
         rows.setdefault('page_owner non-movable pages / blocks (`U_po`) ; `U_2M`', []).append(
-            f"{po['nonmovable_alloc']['pages'] // 1000}k / {po['nonmovable_alloc']['blocks']} ({po['nonmovable_alloc']['blocks'] / b2['blocks']:.3f}) ; {b2['U']:.3f}" if po and b2 else '—')
+            f"{po['nonmovable_alloc']['pages'] // 1000}k / {po['nonmovable_alloc']['blocks']} ({po['nonmovable_alloc']['blocks'] / b2['blocks']:.3f}) ; {b2['U']:.3f}" if po and b2 and po['nonmovable_alloc'].get('blocks') is not None else '—')
         hp = jload(os.path.join(run, 'probe', t + '.hugetlb.json')); th = jload(os.path.join(run, 'probe', t + '.thp.json'))
         rows.setdefault('hugetlb 1 GiB got / asked ; THP success / p99 µs', []).append(
             f"{hp['hugetlb_1g_got_of_4']} / {hp['hugetlb_1g_asked']} ; {th['thp_success']:.3f} / {th['fault_ns_p99'] // 1000}" if hp and th else '—')

@@ -560,3 +560,27 @@ kernel labels at boot (`steer_mid_boot`).
   `hier` kernel only `census_levels.py` is right.
 * **Lean**: liveness per level has no pinned pages and no `Sweeps` analogue; the variant is not shown to refine `HStep`
   (§7, last column).
+
+## 9. Addendum (2026-12-12): what `36` settles
+
+`36-two-level-followups.md` worked the items of §8 with a control this finding lacked — production form v2 built with
+64 KiB pageblocks and no two-level logic (`steer10rdpb4`) — and three more patches (23–25). Read with this finding:
+
+* **No figure here is affected by the reader defect** (§8, last-but-one item): every table came from `census_levels.py`
+  and the kernel counters. The readers are fixed (`36` §1).
+* **§5.5 (64 GiB)**: with two more batches and the control, regions opened are v2 3 / 3 / 3, prototype 2 / 2 / 2,
+  control 2 / 2. The region avoided, the 31 / 31 gigantic pages before compaction and the whole cost (stalls, THP
+  fallbacks, kcompactd time) are the 64 KiB pageblock's: the control has them too. The −6.5 % loopback is inside v2's
+  own spread (173–207 Gbit/s over three batches). The middle level's own contribution at this size is +119 / +114
+  clean 2 MiB blocks over the control and error terms that stay zero (`36` §2.1).
+* **§5.4 (8 GiB)**: the ÷10 of stalls in the pilot mix is the pageblock's (control = prototype). In the production mix
+  the control stalls 8.3× as often as v2 and opens eight regions by forced claims; the prototype stalls 2.6× and opens
+  none — there the level-1 rules recover about two thirds of the pageblock's cost (`36` §2.2).
+* **§5.3, §5.6 (refusal, patch 22)**: a refused request costs 0.69 µs (2.0 walks of 346 ns); in a zone held dry,
+  loopback throughput is −18 % and the stamp returns it to −12 %. Patch 22 stays and `vm.steer_h` = 31 is the
+  recommended default (`36` §3).
+* **§5.6 (level-1 pass)**: with the movable-page count of patch 23 the passes halve and the no-progress share goes from
+  93 % to 83 %; the pass remains optional (`36` §4).
+* **§6 item 5 (level 0)**: a packing rule and index (patch 25) lower the units opened at level 0 by 20–31 % over a run
+  and change no tainted-unit, clean-block or clean-region count under profile A, for −9 % loopback; not adopted. The
+  fill for the page-volume bound: 15.1 of 16 by the kernel's counts, 13.5 by `page_owner` (`36` §5).

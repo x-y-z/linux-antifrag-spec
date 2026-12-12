@@ -28,7 +28,7 @@ Levels and what the kernel enforces at each (the reserve profile is decided in `
 
 | level | unit | fan-out | reserve | index | rules enforced |
 |---|---|---|---|---|---|
-| 0 | 4 KiB page in a 64 KiB pageblock | K_0 = 16 | none (counted) | none (free-list order) | the label only: type-follows-content, patch 20 |
+| 0 | 4 KiB page in a 64 KiB pageblock | K_0 = 16 | none (counted) | none (free-list order); with bit 32 the partial-unit maps of patch 25 | the label only: type-follows-content, patch 20; with bit 32 fullest-unit-first |
 | 1 | 64 KiB unit in a 2 MiB block | K_1 = 32 | `vm.steer_reserve1` = 32 (a tainted block takes no movable content) | exact: `steer_mid_cand` bitmap + per-block free-unit bitmap | (i) bottom-up claim, (ii) fresh rule, (iii) movable check, relabel gate, merge rule |
 | 2 | 2 MiB block in a 1 GiB region | K_2 = 512 | `vm.steer_reserve` = 32 | exact: v2's per-region index, now in 2 MiB blocks | v2's rules, R4 and R5 strict |
 
@@ -48,7 +48,23 @@ Suite: `guest/suite_hier.sh` (tokens `hbits<N>`, `lv1r<N>`, `w1p<N>`, `w2p<N>`, 
 2 MiB-pageblock value), `host/hier_batch.sh` (pass `KERNEL=hier`), `guest/census_levels.py` (clean units per level by
 page_owner), `guest/fastpath_bench.sh` + `guest/fault_bench.c` (fast-path cost). Results: `findings/33`.
 
-Not in this branch: a level-0 packing rule and index (misses at level 0 are measured, not zero), the per-cpu pageblock
+Patches 23–25 (2026-12-11, `findings/36`; tip `fa70ce91a05a`, build stem `hier25`, `KBUILD=/raid/ziy/build/linux-hier25`; the
+`hier` image stays at patch 22 for the repeats of `findings/33`):
+
+| patch | what | switch | counters |
+|---|---|---|---|
+| 23 | the level-1 watermark pick predicts, from the per-unit free counts, how many units packing a block's movable pages can empty, and skips blocks where the answer is none | `vm.steer_wm1_count` (1; 0 = patch 21's pick) | `wm1_skip_nogain`, `wm1_expect`, `wm1_mov_pages` |
+| 24 | a refused level-1 claim counted per walk and per request, and timed | `vm.steer_refuse_timing` (0) | `nm_ref1_walks`, `nm_ref1_req`, `nm_ref1_req_served`, `nm_ref1_walk_ns`, `nm_claim_walks`, `nm_claim_walk_ns` |
+| 25 | level-0 packing rule and index: a non-movable request below the pageblock order takes its page from the fullest partly free labelled unit of its type (per-block `part` bitmap, per-zone candidate bitmap, a cache of 8 units per type, scan capped) | `vm.steer_h` bit 32 (off in the default 15), `vm.steer_scan0` (64) | `open_0` (on every setting: a wholly free labelled unit takes its first non-movable page), `l0_picks`, `l0_served`, `l0_cache_hits`, `l0_scans`, `l0_scan_blocks`, `l0_scan_empty`, `scan0_cap`; per zone `l0_fill:` and `l0_check` |
+
+Suite for these: `guest/suite_hier36.sh` (= `suite_hier.sh` + tokens `w1c0`, `rtime`, `sc0n<N>`); level 0 is switched with
+`hbits47`. The dry-zone bench: `guest/dry_bench36.sh` with `guest/dry_pin36.c`. Tables: `host/f36_table.py`.
+
+Control for the pageblock size alone: production form v2 (`/raid/ziy/src/linux-steer-rd` at `caef0f79dac4`, no patch 20) built
+with this branch's `.config` (`CONFIG_PAGE_BLOCK_MAX_ORDER=4`), build stem `steer10rdpb4`; its reserve and watermark count
+pageblocks, so the arm carries `rsv1024 wm1024` (64 MiB per tainted region, the bytes of `rsv32` at 2 MiB).
+
+Not in this branch: the per-cpu pageblock
 cache of Johannes Weiner's RFC (it would replace patch 20), a level-1 form of the redirect (patches 16/18).
 
 Builds: batches F, P1 and M1 of `findings/33` ran the image of commit `bb71cd0aab25` (patches 20–21); the image was then rebuilt in

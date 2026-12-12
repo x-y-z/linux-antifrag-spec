@@ -1,11 +1,15 @@
 #!/usr/bin/env python3 -I
 """Classify every pageblock (or 1G region with --order 18) of the system as
 FREE / MOVABLE_ONLY / HAS_UNMOVABLE from /proc/kpageflags, and count unmovable
-pages. Output: one JSON line. Bits per Documentation/admin-guide/mm/pagemap.rst."""
+pages. Output: one JSON line. Bits per Documentation/admin-guide/mm/pagemap.rst.
+The default unit is the 2 MiB block by pfn (order 9) on every kernel; `--order pageblock` scans the kernel's own
+pageblock, whose order is read from /proc/pagetypeinfo and recorded as `pageblock_order` (2026-12-11)."""
 import struct, re, sys, json
+try: KPB = int(re.search(r'Page block order:\s*(\d+)', open('/proc/pagetypeinfo').read()).group(1))
+except Exception: KPB = 9
 order = 9
 if len(sys.argv) > 2 and sys.argv[1] == '--order':
-    order = int(sys.argv[2])
+    order = KPB if sys.argv[2] == 'pageblock' else int(sys.argv[2])
 LRU, SLAB, BUDDY, MMAP, ANON, SWAPBACKED, NOPAGE, PGTABLE = 5, 7, 10, 11, 12, 14, 20, 26
 MOVABLE_MASK = (1 << LRU) | (1 << ANON) | (1 << SWAPBACKED) | (1 << MMAP)
 zi = open('/proc/zoneinfo').read()
@@ -18,7 +22,7 @@ for m in re.finditer(r'Node\s+(\d+), zone\s+(\w+)\n(.*?)(?=Node\s+\d+, zone|\Z)'
         zones.append((m.group(2), int(s.group(1)), int(n.group(1))))
 f = open('/proc/kpageflags', 'rb')
 tot = {'FREE': 0, 'MOVABLE_ONLY': 0, 'HAS_UNMOVABLE': 0, 'blocks': 0,
-       'unmovable_pages': 0, 'pages': 0, 'order': order}
+       'unmovable_pages': 0, 'pages': 0, 'order': order, 'pageblock_order': KPB}
 per_zone = {}
 step = 1 << order
 for zname, s, n in zones:

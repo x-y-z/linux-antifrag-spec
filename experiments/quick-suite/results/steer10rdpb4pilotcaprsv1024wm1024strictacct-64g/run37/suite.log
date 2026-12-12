@@ -1,0 +1,49 @@
+=== [17:24:23 up=3s] suite start arm=steer10rdpb4pilotcaprsv1024wm1024strictacct-64g scale=1 kernel=7.3.0-kdev-00013-gcaef0f79dac4
+vm.defrag_mode = 0
+vm.min_free_kbytes = 45056
+vm.steer_nonmovable = 65545
+vm.steer_reserve = 1024
+vm.steer_reserve_strict = 1
+vm.steer_wm_blocks = 1024
+vm.steer_wm_account = 1
+vm.steer_refuse_kswapd = 1
+=== [17:24:25 up=5s] phase 0: baseline
+[snap p0-boot] 2M: U=0.0542 A_now=0.9416 A_comp=0.9458 unm_pages=692123 scatter=1.31  1G: FREE=57 MOV=0 UNM=7 of 64  po: nm_pages=334095 nm_blocks=1058 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 379, 'Unmovable': 20466}
+[probe p0-boot] thp(15G): {"regions_2m": 7681, "anon_huge_kb": 15730688, "rss_kb": 15741480, "thp_regions": 7681, "thp_success": 1.0, "fault_ns_p50": 105184, "fault_ns_p90": 120864, "fault_ns_p99": 139520, "total_ms": 1230} hugetlb: 2M 3968/3968 1G 31/31 (vmstat thp alloc +7681 fallback +0)
+[probe_1g p0-boot] 1G got 31/31 as is, 31/31 after lru_add_drain_all, 31/31 after journal flush + drain; asis: candidates 64: allocated 8, last refused by pfn_range_valid_contig 0, isolation failed 0, migration failed 0, test_pages_isolated failed 1, not reached 55; hugetlb attempts 8; got 31 of 31 (asis)
+[snap p0-after-probe] 2M: U=0.0544 A_now=0.9416 A_comp=0.9456 unm_pages=685063 scatter=1.33  1G: FREE=56 MOV=0 UNM=8 of 64  po: nm_pages=334387 nm_blocks=1058 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 374, 'Unmovable': 20490}
+=== [17:25:53 up=93s] phase A: aging churn 1500s pilot=1 (anon rounds of 40 70 55 65 45 60 % of RAM, fork/pthread + compile loop, file-tree slab churn, page-cache file 3/8 of RAM + drop_caches; sample every 150s)
+age workers: vm 8, tree dirs 313 (x 500 files), page-cache file 24055 MB
+age compiles: 19307
+age tree cycles: 60
+age page-cache passes: 305
+age anon rounds: 31
+=== [17:51:20 up=1620s] phase A done
+[snap pA-aged] 2M: U=0.0595 A_now=0.9311 A_comp=0.9405 unm_pages=691204 scatter=1.44  1G: FREE=2 MOV=42 UNM=20 of 64  po: nm_pages=338711 nm_blocks=1190 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 999, 'Unmovable': 23206}
+=== [17:51:47 up=1647s] phase 1: slab/dentry storm 240s (memcg-capped 512M)
+[snap p1-slab] 2M: U=0.0623 A_now=0.9292 A_comp=0.9377 unm_pages=755115 scatter=1.38  1G: FREE=2 MOV=27 UNM=35 of 64  po: nm_pages=428955 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6956, 'Unmovable': 23130}
+=== [17:56:18 up=1918s] phase 2: process churn 300s
+stress-ng: info:  [2645953] stressor terminated with unexpected signal 4 'SIGILL'
+stress-ng: warn:  [2645936] pthread: WARNING: finished prematurely after just 0.50 sec
+compiles: 7729
+[snap p2-proc] 2M: U=0.063 A_now=0.9292 A_comp=0.937 unm_pages=753842 scatter=1.4  1G: FREE=2 MOV=34 UNM=28 of 64  po: nm_pages=427782 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6949, 'Unmovable': 23266}
+=== [18:01:48 up=2247s] phase 3: network buffers 120s
+[snap p3-net] 2M: U=0.061 A_now=0.9292 A_comp=0.939 unm_pages=759276 scatter=1.35  1G: FREE=2 MOV=41 UNM=21 of 64  po: nm_pages=433352 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6949, 'Unmovable': 23719}
+=== [18:04:19 up=2399s] phase 4: page-cache churn under memcg pressure 300s
+memcg limit 3072M anon 2764M
+[snap p4-cache] 2M: U=0.0609 A_now=0.9258 A_comp=0.9391 unm_pages=759222 scatter=1.35  1G: FREE=1 MOV=31 UNM=32 of 64  po: nm_pages=433352 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6943, 'Unmovable': 23695}
+=== [18:10:45 up=2785s] phase 5: probes before/after compaction
+[probe p5-before] thp(15G): {"regions_2m": 7681, "anon_huge_kb": 15730688, "rss_kb": 15741484, "thp_regions": 7681, "thp_success": 1.0, "fault_ns_p50": 65632, "fault_ns_p90": 84896, "fault_ns_p99": 102752, "total_ms": 529} hugetlb: 2M 3968/3968 1G 31/31 (vmstat thp alloc +7681 fallback +0)
+[probe_1g p5-before] 1G got 31/31 as is, 31/31 after lru_add_drain_all, 31/31 after journal flush + drain; asis: candidates 64: allocated 2, last refused by pfn_range_valid_contig 0, isolation failed 0, migration failed 0, test_pages_isolated failed 15, not reached 47; hugetlb attempts 1; got 31 of 31 (asis)
+[snap p5-before] 2M: U=0.061 A_now=0.9334 A_comp=0.939 unm_pages=759204 scatter=1.35  1G: FREE=43 MOV=10 UNM=11 of 64  po: nm_pages=433342 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6943, 'Unmovable': 23702}
+[probe p5-after-compact] thp(15G): {"regions_2m": 7681, "anon_huge_kb": 15730688, "rss_kb": 15741468, "thp_regions": 7681, "thp_success": 1.0, "fault_ns_p50": 58784, "fault_ns_p90": 73632, "fault_ns_p99": 87584, "total_ms": 470} hugetlb: 2M 3968/3968 1G 31/31 (vmstat thp alloc +7681 fallback +0)
+[probe_1g p5-after-compact] 1G got 31/31 as is, 31/31 after lru_add_drain_all, 31/31 after journal flush + drain; asis: candidates 64: allocated 7, last refused by pfn_range_valid_contig 0, isolation failed 0, migration failed 0, test_pages_isolated failed 1, not reached 56; hugetlb attempts 7; got 31 of 31 (asis)
+[snap p5-after-compact] 2M: U=0.0609 A_now=0.9335 A_comp=0.9391 unm_pages=759202 scatter=1.35  1G: FREE=43 MOV=11 UNM=10 of 64  po: nm_pages=433379 nm_blocks=1256 nm_regions=4 by_label={'CMA': 128, 'Reclaimable': 6943, 'Unmovable': 23712}
+=== [18:12:49 up=2909s] phase 6: attribution
+page_owner: {'Unmovable in Unmovable block': 365588, 'Reclaimable in Reclaimable block': 65730, 'Movable in Movable block': 49634, 'Unmovable in CMA block': 2048}
+extfrag raw lines: 448
+              dd-619     [012] d..3.    93.305377: mm_page_alloc_extfrag: page=0000000045f77860 pfn=0xf6bc00 alloc_order=0 fallback_order=10 pageblock_order=4 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+              dd-619     [012] d..3.    93.382080: mm_page_alloc_extfrag: page=0000000005c3ec00 pfn=0xf6b800 alloc_order=0 fallback_order=10 pageblock_order=4 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+              dd-619     [012] d..3.    93.382157: mm_page_alloc_extfrag: page=0000000086079226 pfn=0xf6b400 alloc_order=0 fallback_order=10 pageblock_order=4 alloc_migratetype=2 fallback_migratetype=1 fragmenting=0 change_ownership=1
+extfrag events: 448 (top: 168 claim-wholeblock[1<-2] order9;132 claim-wholeblock[2<-1] order0;60 claim-wholeblock[2<-0] order0;)
+=== [18:12:57 up=2916s] suite done

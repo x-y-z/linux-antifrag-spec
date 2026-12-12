@@ -13,7 +13,9 @@ import sys, os, re, gzip, json, collections, statistics
 
 run = sys.argv[1]
 SZ = 64                      # sizeof(struct page)
-PB = 9                       # pageblock_order
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pbsize import run_pb_order
+PB = run_pb_order(run)        # pageblock_order of the kernel the run booted (snap/*.txt: `Page block order`)
 MT = {0: 'Unmovable', 1: 'Movable', 2: 'Reclaimable', 3: 'HighAtomic', 4: 'CMA', 5: 'Isolate'}
 NONMOV = ('Unmovable', 'Reclaimable', 'HighAtomic')
 SKIP = re.compile(r'^(get_page_from_freelist|__alloc_frozen_pages|__alloc_pages|alloc_pages|alloc_frozen_pages|folio_alloc|__folio_alloc|vma_alloc_folio|alloc_pages_mpol|folio_alloc_mpol|__get_free_pages|___slab_alloc|__slab_alloc|allocate_slab|new_slab|__kmalloc|kmalloc|kmem_cache_alloc|__kmem_cache_alloc|slab_alloc|kvmalloc|__vmalloc|vmalloc|__vmalloc_node|vm_area_alloc_pages|alloc_pages_bulk|__pte_alloc|pte_alloc_one|__pmd_alloc|alloc_slab_page|refill_objects|refill_sheaf|__pcs_replace_empty_main|alloc_from_pcs|__refill_objects|kmem_cache_alloc_bulk|__kmem_cache_alloc_bulk|kmalloc_sheaf|__kmalloc_node|__kmalloc_large_node|___kmalloc_large_node|__kvmalloc_node|kmalloc_large|slab_alloc_node|__do_kmalloc_node|kmem_cache_alloc_noprof|kmem_cache_alloc_node_noprof|kmalloc_node_track_caller|__kmalloc_cache_noprof|__kmalloc_noprof|kmalloc_noprof|kvmalloc_node_noprof|__vmalloc_node_range_noprof|__vmalloc_node_noprof|vmalloc_noprof|vzalloc_noprof|__vmalloc_area_node)')

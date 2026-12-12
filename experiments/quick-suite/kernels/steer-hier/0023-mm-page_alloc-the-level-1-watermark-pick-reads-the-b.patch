@@ -1,0 +1,162 @@
+From 4ab4674df2f3f8fcc2290069fddc943c8b67fe70 Mon Sep 17 00:00:00 2001
+From: Zi Yan <ziy@nvidia.com>
+Date: Fri, 11 Dec 2026 16:25:42 +0000
+Subject: [PATCH 23/25] mm/page_alloc: the level-1 watermark pick reads the
+ block's movable pages (steer patch 23)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The level-1 pass of patch 21 (vm.steer_wm1_pct) chose a tainted 2 MiB block by
+its count of wholly free units and then, in 96 % of its runs, found nothing
+it could pack (MM-specs findings/33 §5.6): a block whose movable units are
+full has no room to pack into.
+
+vm.steer_wm1_count (default 1): the pick also reads the block's movable
+pages — for every unit that is neither labelled nor wholly free,
+pageblock_nr_pages minus the unit's exact free count (zone->block_free of
+patch 3, one entry per 64 KiB unit on this build) — and predicts what a pass
+confined to the block can do: the migrate scanner comes up from the block's
+start, the free scanner down from its end, so the k lowest such units empty
+iff their pages fit into the free pages of the units above them. A block with
+k = 0 is skipped (wm1_skip_nogain). wm1_expect accumulates the predicted
+units, to be read against wm1_units; wm1_mov_pages the movable pages of the
+blocks taken. No new per-block state: the count the pass needed is a sum of
+counts the series already keeps exact.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ mm/page_alloc.c | 82 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 80 insertions(+), 2 deletions(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 9e8e079939c6..86c71e4e2b03 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -727,6 +727,20 @@ int steer_reserve1 __read_mostly = 32;
+ int steer_scan1 __read_mostly = 64;
+ int steer_wm1_pct __read_mostly;
+ int steer_wm2_pct __read_mostly;
++/*
++ * Patch 23 (MM-specs findings/33 §5.6, findings/36): the level-1 watermark
++ * pass chose a block by its free-unit count alone and then found nothing it
++ * could pack (96 % of the passes). vm.steer_wm1_count (default 1): the pick
++ * also reads the movable pages of the block — per unit that is neither
++ * labelled nor wholly free, pageblock_nr_pages minus the unit's exact free
++ * count (zone->block_free, patch 3) — and takes the block only when packing
++ * them can free at least one unit: with the migrate scanner coming up from
++ * the block's start and the free scanner down from its end, the k lowest
++ * such units empty iff their pages fit into the free pages of the units above
++ * them. A block that fails the test is skipped (wm1_skip_nogain); the gain the
++ * pick expected is added to wm1_expect, to be read against wm1_units.
++ */
++int steer_wm1_count __read_mostly = 1;
+ static DEFINE_PER_CPU(bool, steer_in_take);	/* steer_h_take() is relabelling: the open is accounted there */
+ static DEFINE_PER_CPU(bool, steer_gated);	/* a non-movable label is being cleared through the relabel gate */
+ #define STEER_WM_BACKOFF_MIN	(HZ / 2)
+@@ -805,7 +819,8 @@ enum { STEER_CLAIM_TAINTED, STEER_CLAIM_FRESH, STEER_STEAL_TAINTED,
+        STEER_RELABEL_OK_2, STEER_RELABEL_REFUSED_2, STEER_RELABEL_UNGATED,
+        STEER_MERGE_TAINT_REFUSED, STEER_MERGE_CLEARED, STEER_NM_PARTIAL_MIXED,
+        STEER_MOV_FRAG_NM, STEER_COMPACT_REFUSED_1, STEER_DRY1_SET, STEER_DRY1_SKIP,
+-       STEER_WM1_RUNS, STEER_WM1_UNITS, STEER_WM1_NOPROGRESS, NR_STEER_STATS };
++       STEER_WM1_RUNS, STEER_WM1_UNITS, STEER_WM1_NOPROGRESS,
++       STEER_WM1_SKIP_NOGAIN, STEER_WM1_EXPECT, STEER_WM1_MOV_PAGES, NR_STEER_STATS };
+ static atomic_long_t steer_stat[NR_STEER_STATS];
+ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"claim_tainted", "claim_fresh", "steal_tainted", "steal_fresh", "steal_refused",
+@@ -826,7 +841,8 @@ static const char * const steer_stat_name[NR_STEER_STATS] = {
+ 	"relabel_ok_2", "relabel_refused_2", "relabel_ungated",
+ 	"merge_taint_refused", "merge_cleared", "nm_partial_mixed",
+ 	"mov_frag_nm", "compact_refused_1", "dry1_set", "dry1_skip",
+-	"wm1_runs", "wm1_units", "wm1_noprogress" };
++	"wm1_runs", "wm1_units", "wm1_noprogress",
++	"wm1_skip_nogain", "wm1_expect", "wm1_mov_pages" };
+ 
+ static inline bool steer_mt_nonmovable(int mt)
+ {
+@@ -1483,6 +1499,47 @@ bool steer_wm1_on(struct zone *zone)
+  * within itself, so it takes no other block and cannot touch level 2's
+  * reserve. Returns the block's free units before the pass, -1 when none.
+  */
++/*
++ * Patch 23: the movable pages of block m (units in mixed: neither labelled nor
++ * wholly free) and the units a pass confined to the block can make wholly
++ * free. Lockless reads of exact counts; a stale read costs one futile pass.
++ */
++static int steer_mid_pack_gain(struct zone *zone, unsigned long m, u32 mixed,
++			       unsigned int *mov_pages)
++{
++	unsigned long base = zone->steer_mid_base + (m << STEER_MID_ORDER);
++	unsigned int used[32], n = 0, u, lo, hi, room, need, total = 0;
++	int gain = 0;
++
++	for (u = 0; u < STEER_UNITS && u < 32; u++) {
++		unsigned short *bf;
++		unsigned int f;
++
++		if (!(mixed & (1U << u)))
++			continue;
++		bf = block_free_slot(zone, base + ((unsigned long)u << pageblock_order));
++		f = bf ? READ_ONCE(*bf) : 0;
++		used[n] = f < pageblock_nr_pages ? pageblock_nr_pages - f : 0;
++		total += used[n++];
++	}
++	*mov_pages = total;
++	/* sources from the low end, targets from the high end, until they meet */
++	lo = 0;
++	hi = n;
++	room = 0;
++	while (lo < hi) {
++		need = used[lo];
++		while (room < need && hi > lo + 1)
++			room += pageblock_nr_pages - used[--hi];
++		if (room < need)
++			break;
++		room -= need;
++		lo++;
++		gain++;
++	}
++	return gain;
++}
++
+ int steer_wm1_pick(struct zone *zone, unsigned long *lo, unsigned long *hi)
+ {
+ 	unsigned int w = DIV_ROUND_UP(steer_wm1_pct * STEER_UNITS, 100);
+@@ -1499,6 +1556,18 @@ int steer_wm1_pick(struct zone *zone, unsigned long *lo, unsigned long *hi)
+ 		t = READ_ONCE(mid->nm) | READ_ONCE(mid->boot);
+ 		f = READ_ONCE(mid->free);
+ 		if (t && hweight32(f) < w && (steer_units_mask() & ~t & ~f)) {
++			if (steer_wm1_count && zone->block_free) {
++				unsigned int mov;
++				int gain = steer_mid_pack_gain(zone, m, steer_units_mask() & ~t & ~f,
++							       &mov);
++
++				if (gain < 1) {
++					atomic_long_inc(&steer_stat[STEER_WM1_SKIP_NOGAIN]);
++					continue;
++				}
++				atomic_long_add(gain, &steer_stat[STEER_WM1_EXPECT]);
++				atomic_long_add(mov, &steer_stat[STEER_WM1_MOV_PAGES]);
++			}
+ 			*lo = max(zone->zone_start_pfn,
+ 				  zone->steer_mid_base + (m << STEER_MID_ORDER));
+ 			*hi = min(zone_end_pfn(zone),
+@@ -9227,6 +9296,15 @@ static const struct ctl_table page_alloc_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE_HUNDRED,
+ 	},
++	{
++		.procname	= "steer_wm1_count",
++		.data		= &steer_wm1_count,
++		.maxlen		= sizeof(steer_wm1_count),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "steer_wm2_pct",
+ 		.data		= &steer_wm2_pct,
+-- 
+2.43.0
+
