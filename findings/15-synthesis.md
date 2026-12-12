@@ -541,6 +541,17 @@ no worse than the control's; every default stays. What remains of them is filed 
     Rik's decay (THP success 99.9 % → 37 % at 82 % of blocks polluted, onset at 20–28 %) where v2 holds 93 % at 38 %.
     kcompactd costs 10–23 CPU s/h more per tainted region; the requester-side cost at 4–5 tainted regions is confounded
     with memory pressure.
+25. **The two-level prototype against its pageblock-size control** (`36`, 2026-12-12; `steer-hier` patches 23–25, kernels
+    `hier25` and `steer10rdpb4`; closes the opens of `33` and `34` §6). With production form v2 rebuilt at 64 KiB pageblocks
+    as the control, the prototype's gain of one region at 64 GiB and its cost (stalls about ×2) turn out to be the
+    pageblock's; what the middle level of the contract adds is +119 / +114 clean 2 MiB blocks and error terms that stay
+    zero — and, at 8 GiB under the production mix, the difference between 8 forced region opens with 8.3× v2's stalls
+    (control) and none with 2.6× (prototype). A refused level-1 claim costs 0.69 µs; in a dry zone that is −18 % loopback
+    and patch 22's stamp returns two thirds of it (kept, `vm.steer_h` = 31). The level-1 pass with a movable-page count
+    still fails to progress in 83 % of runs; a level-0 packing rule changes nothing the contract counts under profile A
+    and is not adopted. With a ballast holding the mix's memory constant while the creep taints 2 → 5 regions, v2's
+    requester-side cost shows no step per tainted region (the rise of `34` was shrinking memory) and kcompactd at most
+    about +10 CPU s/h per region, under pressure only.
 
 ## 9. Reproduce
 

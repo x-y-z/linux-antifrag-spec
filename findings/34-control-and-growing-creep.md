@@ -208,3 +208,13 @@ python3 -I host/creep34_table.py results steer4agecaplonggrow90/run1 steer10rdag
 
 `--opens`, `--levels` and `--thp` give the other tables; `host/probe1g_table.py results 'longgrow90|longcreep60' --md`
 gives the clean regions by page_owner.
+
+## 8. Addendum (2026-12-12): the step cost at constant free memory (`36` §7)
+
+The confound of §6 (second item) is removed in `36` §7: the same growing creep with a movable ballast that is handed
+back as the residents pin memory, so the mix keeps its memory while v2's tainted regions go 2 → 5. Regions opened are
+again ⌈peak/K⌉ = 3 with 0 breaches. The requester-side figures of §4.2 do not recur: without pressure, allocation stalls
+stay at 0.6–1.2 k per hour and the THP probe at 100 % at every region count (here: 0.8 k → 3.6 M and 100 % → 69 %);
+under constant pressure they are flat from 2 to 4 regions. kcompactd shows no step without pressure (50.8 / 61.3 /
+54.0 / 45.2 CPU s/h) and about +10 s/h per region with it. §4.2's requester-side rise is therefore the shrinking
+movable memory; its kcompactd step (10–23 s/h) holds only under pressure.
