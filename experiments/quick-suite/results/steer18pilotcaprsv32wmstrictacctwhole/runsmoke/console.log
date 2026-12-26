@@ -1,0 +1,925 @@
+kernel=/raid/ziy/build/linux-steer18/arch/arm64/boot/Image img=/raid/ziy/vmrun/steer18pilotcaprsv32wmstrictacctwhole-runsmoke.qcow2 share=/home/scratch.ziy_research_1/workspace1/repos/MM-specs/experiments/quick-suite ssh: ssh -p 2499 root@localhost (password: root)
+exit QEMU with: Ctrl-a x
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x410fd4f0]
+[    0.000000] Linux version 7.3.0-kdev-00015-g16b1d461421a (ziy@pmgb300ws-0622) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #1 SMP PREEMPT Thu Nov 19 07:08:21 UTC 2026
+[    0.000000] random: crng init done
+[    0.000000] Machine model: linux,dummy-virt
+[    0.000000] earlycon: pl11 MMIO:0x0000000009000000 (options '')
+[    0.000000] printk: legacy bootconsole [pl11] enabled
+[    0.000000] efi: UEFI not found.
+[    0.000000] OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+[    0.000000] NUMA: Faking a node at [mem 0x0000000040000000-0x000000023fffffff]
+[    0.000000] NODE_DATA(0) allocated [mem 0x23efe5180-0x23efe9cff]
+[    0.000000] cma: Reserved 32 MiB at 0x00000000fe000000
+[    0.000000] psci: probing for conduit method from DT.
+[    0.000000] psci: PSCIv1.3 detected in firmware.
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+[    0.000000] psci: Trusted OS migration not required
+[    0.000000] psci: SMC Calling Convention v1.1
+[    0.000000] smccc: KVM: hypervisor services detected (0x00000000 0x00000000 0x00000000 0x00000003)
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000040000000-0x00000000ffffffff]
+[    0.000000]   DMA32    empty
+[    0.000000]   Normal   [mem 0x0000000100000000-0x000000023fffffff]
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000040000000-0x000000023fffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000040000000-0x000000023fffffff]
+[    0.000000] percpu: Embedded 36 pages/cpu s106712 r8192 d32552 u147456
+[    0.000000] Detected PIPT I-cache on CPU0
+[    0.000000] CPU features: detected: Address authentication (architected QARMA5 algorithm)
+[    0.000000] CPU features: detected: GICv3 CPU interface
+[    0.000000] CPU features: detected: Spectre-v4
+[    0.000000] CPU features: detected: Spectre-BHB
+[    0.000000] CPU features: detected: Broken broadcast TLBI completion
+[    0.000000] CPU features: detected: SSBS not fully self-synchronizing
+[    0.000000] alternatives: applying boot alternatives
+[    0.000000] Kernel command line: root=/dev/vda rw rootfstype=ext4 console=ttyAMA0,115200 earlycon=pl011,0x9000000 loglevel=7 page_owner=on transparent_hugepage=madvise
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 1048576 (order: 11, 8388608 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+[    0.000000] software IO TLB: area num 8.
+[    0.000000] software IO TLB: mapped [mem 0x00000000fa000000-0x00000000fe000000] (64MB)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 2097152
+[    0.000000] Policy zone: Normal
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] stackdepot: allocating hash table via alloc_large_system_hash
+[    0.000000] stackdepot hash table entries: 524288 (order: 11, 8388608 bytes, linear)
+[    0.000000] stackdepot: allocating space for 8192 stack pools via memblock
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=8, Nodes=1
+[    0.000000] allocated 150994944 bytes of page_ext
+[    0.000000] Node 0, zone      DMA: page owner found early allocated 0 pages
+[    0.000000] Node 0, zone   Normal: page owner found early allocated 36940 pages
+[    0.000000] ftrace: allocating 69694 entries in 274 pages
+[    0.000000] ftrace: allocated 274 pages with 3 groups
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU event tracing is enabled.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=512 to nr_cpu_ids=8.
+[    0.000000] 	Trampoline variant of Tasks RCU enabled.
+[    0.000000] 	Rude variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=8
+[    0.000000] RCU Tasks: Setting shift to 3 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=8.
+[    0.000000] RCU Tasks Rude: Setting shift to 3 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=8.
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] GICv3: 256 SPIs implemented
+[    0.000000] GICv3: 0 Extended SPIs implemented
+[    0.000000] Root IRQ handler: gic_handle_irq
+[    0.000000] GICv3: GICv3 features: 16 PPIs, DirectLPI
+[    0.000000] GICv3: GICD_CTLR.DS=1, SCR_EL3.FIQ=0
+[    0.000000] GICv3: CPU0: found redistributor 0 region 0:0x00000000080a0000
+[    0.000000] ITS [mem 0x08080000-0x0809ffff]
+[    0.000000] ITS@0x0000000008080000: allocated 8192 Devices @234270000 (indirect, esz 8, psz 64K, shr 1)
+[    0.000000] ITS@0x0000000008080000: allocated 8192 Interrupt Collections @233e40000 (flat, esz 8, psz 64K, shr 1)
+[    0.000000] GICv3: using LPI property table @0x0000000233e50000
+[    0.000000] GICv3: CPU0: using allocated LPI pending table @0x0000000233e60000
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.000000] arch_timer: cp15 timer running at 1000.00MHz (virt).
+[    0.000000] clocksource: arch_sys_counter: mask: 0x1fffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.000000] sched_clock: 61 bits at 1000MHz, resolution 1ns, wraps every 4398046511103ns
+[    0.001088] arm-pv: using stolen time PV
+[    0.001754] Console: colour dummy device 80x25
+[    0.002430] Calibrating delay loop (skipped), value calculated using timer frequency.. 2000.00 BogoMIPS (lpj=4000000)
+[    0.003732] pid_max: default: 32768 minimum: 301
+[    0.004574] Mount-cache hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    0.005523] Mountpoint-cache hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    0.006737] VFS: Finished mounting rootfs on nullfs
+[    0.008049] rcu: Hierarchical SRCU implementation.
+[    0.008668] rcu: 	Max phase no-delay instances is 1000.
+[    0.009378] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.010883] EFI services will not be available.
+[    0.011624] smp: Bringing up secondary CPUs ...
+[    0.012443] Detected PIPT I-cache on CPU1
+[    0.012501] GICv3: CPU1: found redistributor 1 region 0:0x00000000080c0000
+[    0.012544] GICv3: CPU1: using allocated LPI pending table @0x0000000233e70000
+[    0.012597] CPU1: Booted secondary processor 0x0000000001 [0x410fd4f0]
+[    0.013027] Detected PIPT I-cache on CPU2
+[    0.013067] GICv3: CPU2: found redistributor 2 region 0:0x00000000080e0000
+[    0.013096] GICv3: CPU2: using allocated LPI pending table @0x0000000233a40000
+[    0.013131] CPU2: Booted secondary processor 0x0000000002 [0x410fd4f0]
+[    0.013495] Detected PIPT I-cache on CPU3
+[    0.013534] GICv3: CPU3: found redistributor 3 region 0:0x0000000008100000
+[    0.013566] GICv3: CPU3: using allocated LPI pending table @0x0000000233a50000
+[    0.013599] CPU3: Booted secondary processor 0x0000000003 [0x410fd4f0]
+[    0.013882] Detected PIPT I-cache on CPU4
+[    0.013925] GICv3: CPU4: found redistributor 4 region 0:0x0000000008120000
+[    0.013957] GICv3: CPU4: using allocated LPI pending table @0x0000000233a60000
+[    0.013991] CPU4: Booted secondary processor 0x0000000004 [0x410fd4f0]
+[    0.014277] Detected PIPT I-cache on CPU5
+[    0.014318] GICv3: CPU5: found redistributor 5 region 0:0x0000000008140000
+[    0.014349] GICv3: CPU5: using allocated LPI pending table @0x0000000233a70000
+[    0.014384] CPU5: Booted secondary processor 0x0000000005 [0x410fd4f0]
+[    0.014646] Detected PIPT I-cache on CPU6
+[    0.014689] GICv3: CPU6: found redistributor 6 region 0:0x0000000008160000
+[    0.014721] GICv3: CPU6: using allocated LPI pending table @0x0000000233640000
+[    0.014756] CPU6: Booted secondary processor 0x0000000006 [0x410fd4f0]
+[    0.015009] Detected PIPT I-cache on CPU7
+[    0.015053] GICv3: CPU7: found redistributor 7 region 0:0x0000000008180000
+[    0.015082] GICv3: CPU7: using allocated LPI pending table @0x0000000233650000
+[    0.015116] CPU7: Booted secondary processor 0x0000000007 [0x410fd4f0]
+[    0.015208] smp: Brought up 1 node, 8 CPUs
+[    0.037473] SMP: Total of 8 processors activated.
+[    0.038061] CPU: All CPU(s) started at EL1
+[    0.038577] CPU features: detected: Branch Target Identification
+[    0.039311] CPU features: detected: ARMv8.4 Translation Table Level
+[    0.040084] CPU features: detected: Instruction cache invalidation not required for I/D coherence
+[    0.041188] CPU features: detected: Data cache clean to the PoU not required for I/D coherence
+[    0.042352] CPU features: detected: Common not Private translations
+[    0.043155] CPU features: detected: CRC32 instructions
+[    0.043818] CPU features: detected: Data independent timing control (DIT)
+[    0.044691] CPU features: detected: E0PD
+[    0.045188] CPU features: detected: Enhanced Privileged Access Never
+[    0.045994] CPU features: detected: Enhanced Virtualization Traps
+[    0.046831] CPU features: detected: Generic authentication (architected QARMA5 algorithm)
+[    0.047860] CPU features: detected: RCpc load-acquire (LDAPR)
+[    0.048577] CPU features: detected: LSE atomic instructions
+[    0.049261] CPU features: detected: Privileged Access Never
+[    0.049951] CPU features: detected: PMUv3
+[    0.050446] CPU features: detected: RAS Extension Support
+[    0.051134] CPU features: detected: RASv1p1 Extension Support
+[    0.051842] CPU features: detected: Speculation barrier (SB)
+[    0.052553] CPU features: detected: Stage-2 Force Write-Back
+[    0.053265] CPU features: detected: TLB range maintenance instructions
+[    0.054086] CPU features: detected: XNX
+[    0.054574] CPU features: detected: Speculative Store Bypassing Safe (SSBS)
+[    0.055492] CPU features: detected: Scalable Vector Extension
+[    0.056307] alternatives: applying system-wide alternatives
+[    0.060529] CPU features: detected: Hardware dirty bit management on CPU0-7
+[    0.061423] SVE: maximum available vector length 16 bytes per vector
+[    0.062207] SVE: default vector length 16 bytes per vector
+[    0.063222] Memory: 7887452K/8388608K available (21824K kernel code, 7402K rwdata, 24228K rodata, 17920K init, 740K bss, 309136K reserved, 32768K cma-reserved)
+[    0.065787] devtmpfs: initialized
+[    0.067398] posixtimers hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.068436] futex hash table entries: 2048 (131072 bytes on 1 NUMA nodes, total 128 KiB, linear).
+[    0.069787] 14672 pages in range for non-PLT usage
+[    0.069788] 506192 pages in range for PLT usage
+[    0.071050] DMI: not present or invalid.
+[    0.074655] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.076005] DMA: preallocated 1024 KiB GFP_KERNEL pool for atomic allocations
+[    0.077001] DMA: preallocated 1024 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    0.078148] audit: initializing netlink subsys (disabled)
+[    0.078920] audit: type=2000 audit(0.072:1): state=initialized audit_enabled=0 res=1
+[    0.092134] thermal_sys: Registered thermal governor 'step_wise'
+[    0.092138] thermal_sys: Registered thermal governor 'power_allocator'
+[    0.093022] cpuidle: using governor menu
+[    0.094442] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
+[    0.095472] ASID allocator initialised with 65536 entries
+[    0.096961] Serial: AMBA PL011 UART driver
+[    0.100127] 9000000.pl011: ttyAMA0 MMIO:0x0000000009000000 (irq = 13, base_baud = 0) is a PL011 rev1
+[    0.101318] printk: console [ttyAMA0] enabled
+[    0.101318] printk: console [ttyAMA0] enabled
+[    0.102299] printk: legacy bootconsole [pl11] disabled
+[    0.102299] printk: legacy bootconsole [pl11] disabled
+[    0.105997] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    0.106000] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
+[    0.106001] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
+[    0.106002] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
+[    0.106002] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    0.106003] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
+[    0.106004] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+[    0.106004] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+[    0.106796] ACPI: Interpreter disabled.
+[    0.107469] iommu: Default domain type: Translated
+[    0.107471] iommu: DMA domain TLB invalidation policy: strict mode
+[    0.112994] SCSI subsystem initialized
+[    0.113163] usbcore: registered new interface driver usbfs
+[    0.113171] usbcore: registered new interface driver hub
+[    0.113179] usbcore: registered new device driver usb
+[    0.113370] pps_core: LinuxPPS API ver. 1 registered
+[    0.113372] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    0.113374] PTP clock support registered
+[    0.113401] EDAC MC: Ver: 3.0.0
+[    0.113499] scmi_core: SCMI protocol bus registered
+[    0.113722] FPGA manager framework
+[    0.114012] vgaarb: loaded
+[    0.114208] clocksource: Switched to clocksource arch_sys_counter
+[    0.114422] VFS: Disk quotas dquot_6.6.0
+[    0.114427] VFS: Dquot-cache hash table entries: 512 (4096 bytes)
+[    0.114777] pnp: PnP ACPI: disabled
+[    0.116153] NET: Registered PF_INET protocol family
+[    0.116218] IP idents hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.117268] tcp_listen_portaddr_hash hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.117291] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.117298] TCP established hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.117438] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.117986] TCP: Hash tables configured (established 65536 bind 65536)
+[    0.118037] UDP hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.118151] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.118299] RPC: Registered named UNIX socket transport module.
+[    0.118300] RPC: Registered udp transport module.
+[    0.118300] RPC: Registered tcp transport module.
+[    0.118300] RPC: Registered tcp-with-tls transport module.
+[    0.118301] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    0.118306] PCI: CLS 0 bytes, default 64
+[    0.122368] kvm [1]: HYP mode not available
+[    0.122806] Initialise system trusted keyrings
+[    0.122879] workingset: timestamp_bits=42 (anon: 37) max_order=21 bucket_order=0 (anon: 0)
+[    0.123052] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    0.123154] NFS: Registering the id_resolver key type
+[    0.123158] Key type id_resolver registered
+[    0.123159] Key type id_legacy registered
+[    0.123165] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[    0.123167] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[    0.123229] fuse: init (API version 7.46)
+[    0.123262] 9p: Installing v9fs 9p2000 file system support
+[    0.123338] Key type asymmetric registered
+[    0.123340] Asymmetric key parser 'x509' registered
+[    0.123360] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 243)
+[    0.123361] io scheduler mq-deadline registered
+[    0.123363] io scheduler kyber registered
+[    0.123382] io scheduler bfq registered
+[    0.126214] pl061_gpio 9030000.pl061: PL061 GPIO chip registered
+[    0.143527] ledtrig-cpu: registered to indicate activity on CPUs
+[    0.143859] pci-host-generic 4010000000.pcie: host bridge /pcie@10000000 ranges:
+[    0.143870] pci-host-generic 4010000000.pcie:       IO 0x003eff0000..0x003effffff -> 0x0000000000
+[    0.143881] pci-host-generic 4010000000.pcie:      MEM 0x0010000000..0x003efeffff -> 0x0010000000
+[    0.143883] pci-host-generic 4010000000.pcie:      MEM 0x8000000000..0xffffffffff -> 0x8000000000
+[    0.143894] pci-host-generic 4010000000.pcie: Memory resource size exceeds max for 32 bits
+[    0.143911] pci-host-generic 4010000000.pcie: ECAM at [mem 0x4010000000-0x401fffffff] for [bus 00-ff]
+[    0.143957] pci-host-generic 4010000000.pcie: PCI host bridge to bus 0000:00
+[    0.143959] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.143960] pci_bus 0000:00: root bus resource [io  0x0000-0xffff]
+[    0.143961] pci_bus 0000:00: root bus resource [mem 0x10000000-0x3efeffff]
+[    0.143962] pci_bus 0000:00: root bus resource [mem 0x8000000000-0xffffffffff]
+[    0.144015] pci 0000:00:00.0: [1b36:0008] type 00 class 0x060000 conventional PCI endpoint
+[    0.144266] pci 0000:00:01.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    0.144350] pci 0000:00:01.0: BAR 0 [io  0x0000-0x007f]
+[    0.144353] pci 0000:00:01.0: BAR 1 [mem 0x00000000-0x00000fff]
+[    0.144363] pci 0000:00:01.0: BAR 4 [mem 0x00000000-0x00003fff 64bit pref]
+[    0.144588] pci 0000:00:02.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    0.144671] pci 0000:00:02.0: BAR 0 [io  0x0000-0x001f]
+[    0.144674] pci 0000:00:02.0: BAR 1 [mem 0x00000000-0x00000fff]
+[    0.144683] pci 0000:00:02.0: BAR 4 [mem 0x00000000-0x00003fff 64bit pref]
+[    0.144686] pci 0000:00:02.0: ROM [mem 0x00000000-0x0007ffff pref]
+[    0.144899] pci 0000:00:03.0: [1af4:1009] type 00 class 0x000200 conventional PCI endpoint
+[    0.144979] pci 0000:00:03.0: BAR 0 [io  0x0000-0x003f]
+[    0.144982] pci 0000:00:03.0: BAR 1 [mem 0x00000000-0x00000fff]
+[    0.144991] pci 0000:00:03.0: BAR 4 [mem 0x00000000-0x00003fff 64bit pref]
+[    0.145200] pci 0000:00:04.0: [1af4:1005] type 00 class 0x00ff00 conventional PCI endpoint
+[    0.145281] pci 0000:00:04.0: BAR 0 [io  0x0000-0x001f]
+[    0.145284] pci 0000:00:04.0: BAR 1 [mem 0x00000000-0x00000fff]
+[    0.145293] pci 0000:00:04.0: BAR 4 [mem 0x00000000-0x00003fff 64bit pref]
+[    0.145585] pci 0000:00:02.0: ROM [mem 0x10000000-0x1007ffff pref]: assigned
+[    0.145588] pci 0000:00:01.0: BAR 4 [mem 0x8000000000-0x8000003fff 64bit pref]: assigned
+[    0.145608] pci 0000:00:02.0: BAR 4 [mem 0x8000004000-0x8000007fff 64bit pref]: assigned
+[    0.145627] pci 0000:00:03.0: BAR 4 [mem 0x8000008000-0x800000bfff 64bit pref]: assigned
+[    0.145644] pci 0000:00:04.0: BAR 4 [mem 0x800000c000-0x800000ffff 64bit pref]: assigned
+[    0.145660] pci 0000:00:01.0: BAR 1 [mem 0x10080000-0x10080fff]: assigned
+[    0.145665] pci 0000:00:02.0: BAR 1 [mem 0x10081000-0x10081fff]: assigned
+[    0.145670] pci 0000:00:03.0: BAR 1 [mem 0x10082000-0x10082fff]: assigned
+[    0.145675] pci 0000:00:04.0: BAR 1 [mem 0x10083000-0x10083fff]: assigned
+[    0.145679] pci 0000:00:01.0: BAR 0 [io  0x1000-0x107f]: assigned
+[    0.145685] pci 0000:00:03.0: BAR 0 [io  0x1080-0x10bf]: assigned
+[    0.145689] pci 0000:00:02.0: BAR 0 [io  0x10c0-0x10df]: assigned
+[    0.145694] pci 0000:00:04.0: BAR 0 [io  0x10e0-0x10ff]: assigned
+[    0.145701] pci_bus 0000:00: resource 4 [io  0x0000-0xffff]
+[    0.145702] pci_bus 0000:00: resource 5 [mem 0x10000000-0x3efeffff]
+[    0.145703] pci_bus 0000:00: resource 6 [mem 0x8000000000-0xffffffffff]
+[    0.153026] virtio-pci 0000:00:01.0: enabling device (0000 -> 0003)
+[    0.154691] virtio-pci 0000:00:02.0: enabling device (0000 -> 0003)
+[    0.156103] virtio-pci 0000:00:03.0: enabling device (0000 -> 0003)
+[    0.157585] virtio-pci 0000:00:04.0: enabling device (0000 -> 0003)
+[    0.160828] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    0.162024] msm_serial: driver initialized
+[    0.162149] SuperH (H)SCI(F) driver initialized
+[    0.162186] STM32 USART driver initialized
+[    0.167674] loop: module loaded
+[    0.168019] virtio_blk virtio0: 8/0/0 default/read/poll queues
+[    0.170836] virtio_blk virtio0: [vda] 33554432 512-byte logical blocks (17.2 GB/16.0 GiB)
+[    0.173071] megasas: 07.734.00.00-rc1
+[    0.173534] physmap-flash 0.flash: physmap platform flash device: [mem 0x00000000-0x03ffffff]
+[    0.175311] 0.flash: Found 2 x16 devices at 0x0 in 32-bit bank. Manufacturer ID 0x000000 Chip ID 0x000000
+[    0.175319] Intel/Sharp Extended Query Table at 0x0031
+[    0.176389] Using buffer write method
+[    0.176414] physmap-flash 0.flash: physmap platform flash device: [mem 0x04000000-0x07ffffff]
+[    0.177555] 0.flash: Found 2 x16 devices at 0x0 in 32-bit bank. Manufacturer ID 0x000000 Chip ID 0x000000
+[    0.177563] Intel/Sharp Extended Query Table at 0x0031
+[    0.178628] Using buffer write method
+[    0.178639] Concatenating MTD devices:
+[    0.178640] (0): "0.flash"
+[    0.178641] (1): "0.flash"
+[    0.178641] into device "0.flash"
+[    0.183601] tun: Universal TUN/TAP device driver, 1.6
+[    0.185634] VFIO - User Level meta-driver version: 0.3
+[    0.186681] usbcore: registered new interface driver usb-storage
+[    0.187783] rtc-pl031 9010000.pl031: registered as rtc0
+[    0.187822] rtc-pl031 9010000.pl031: setting system clock to 2026-11-19T07:09:58 UTC (1795072198)
+[    0.188074] i2c_dev: i2c /dev entries driver
+[    0.191816] usbcore: registered new interface driver usbhid
+[    0.191819] usbhid: USB HID core driver
+[    0.194649] hw perfevents: enabled with armv8_pmuv3 PMU driver, 7 (0,8000003f) counters available
+[    0.196053] NET: Registered PF_INET6 protocol family
+[    0.196342] Segment Routing with IPv6
+[    0.196348] In-situ OAM (IOAM) with IPv6
+[    0.196361] NET: Registered PF_PACKET protocol family
+[    0.196389] 9pnet: Installing 9P2000 support
+[    0.197450] Key type dns_resolver registered
+[    0.197549] NET: Registered PF_VSOCK protocol family
+[    0.202737] registered taskstats version 1
+[    0.202982] Loading compiled-in X.509 certificates
+[    0.206168] Demotion targets for Node 0: null
+[    0.207096] input: gpio-keys as /devices/platform/gpio-keys/input/input0
+[    0.207709] clk: Disabling unused clocks
+[    0.207714] PM: genpd: Disabling unused power domains
+[    0.788805] EXT4-fs (vda): 9 orphan inodes deleted
+[    0.788814] EXT4-fs (vda): recovery complete
+[    0.801333] EXT4-fs (vda): mounted filesystem a89a0c58-3ecd-45db-996e-b48540e92541 r/w with ordered data mode. Quota mode: none.
+[    0.801403] VFS: Mounted root (ext4 filesystem) on device 254:0.
+[    0.802644] devtmpfs: mounted
+[    0.803553] VFS: Pivoted into new rootfs
+[    0.807611] Freeing unused kernel memory: 17920K
+[    0.807706] Run /sbin/init as init process
+[!p]104[?7h[    0.985669] systemd[1]: systemd 257.13-1~deb13u1 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +SYSVINIT +LIBARCHIVE)
+[    0.985678] systemd[1]: Detected virtualization qemu.
+[    0.985683] systemd[1]: Detected architecture arm64.
+
+[0;1;39mWelcome to [0m[1mDebian GNU/Linux 13 (trixie)[0m[0;1;39m![0m
+
+[    0.992971] systemd[1]: Hostname set to <kdev>.
+[    1.030509] systemd[1]: bpf-restrict-fs: BPF LSM hook not enabled in the kernel, BPF LSM not supported.
+[    1.059065] systemd-ssh-generator[115]: Failed to query local AF_VSOCK CID: Cannot assign requested address
+[    1.073954] (sd-exec-[107]: /usr/lib/systemd/system-generators/systemd-ssh-generator failed with exit status 1.
+[    1.130588] systemd[1]: Queued start job for default target graphical.target.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-getty.slice[0m - Slice /system/getty.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-modprobe.slice[0m - Slice /system/modprobe.
+[    1.147574] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+[    1.149042] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+[    1.150449] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-serial\x2dget…slice[0m - Slice /system/serial-getty.
+[    1.154186] systemd[1]: Created slice user.slice - User and Session Slice.
+[[0;32m  OK  [0m] Created slice [0;1;39muser.slice[0m - User and Session Slice.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-conso…[0mequests to Console Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-wall.…[0md Requests to Wall Directory Watch.
+[    1.155967] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
+[    1.157096] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[    1.158260] systemd[1]: proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point skipped, unmet condition check ConditionPathExists=/proc/sys/fs/binfmt_misc
+         Expecting device [0;1;39mdev-hvc0.device[0m - /dev/hvc0...[    1.158289] systemd[1]: Expecting device dev-hvc0.device - /dev/hvc0...
+
+         Expecting device [0;1;39mdev-ttyAMA0.device[0m - /dev/ttyAMA0...
+[[0;32m  OK  [0m] Reached target [0;1;39mpaths.target[0m - Path Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mremote-fs.target[0m - Remote File Systems.[    1.163933] systemd[1]: Expecting device dev-ttyAMA0.device - /dev/ttyAMA0...
+[    1.164779] systemd[1]: Reached target paths.target - Path Units.
+
+[    1.165585] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+[[0;32m  OK  [0m] Reached target [0;1;39mslices.target[0m - Slice Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mswap.target[0m - Swaps.
+[    1.168712] systemd[1]: Reached target slices.target - Slice Units.
+[    1.169528] systemd[1]: Reached target swap.target - Swaps.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-creds.socket[0m - Credential Encryption/Decryption.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-initctl.socke…[0m- initctl Compatibility Named Pipe.[    1.172288] systemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.
+[    1.173480] systemd[1]: Listening on systemd-initctl.socket - initctl Compatibility Named Pipe.
+
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald-dev-…socket[0m - Journal Socket (/dev/log).
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald.socket[0m - Journal Sockets.[    1.176563] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[    1.177758] systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
+
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-networkd.socket[0m - Network Service Netlink Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-control.socket[0m - udev Control Socket.[    1.180624] systemd[1]: Listening on systemd-networkd.socket - Network Service Netlink Socket.
+
+[    1.181700] systemd[1]: systemd-pcrextend.socket - TPM PCR Measurements skipped, unmet condition check ConditionSecurity=measured-uki
+[    1.181714] systemd[1]: systemd-pcrlock.socket - Make TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    1.181835] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+[    1.186425] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-kernel.socket[0m - udev Kernel Socket.
+         Mounting [0;1;39mdev-hugepages.mount[0m - Huge Pages File System...
+         Mounting [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System...
+[    1.191073] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
+[    1.192764] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
+[    1.194524] systemd[1]: Mounting run-lock.mount - Legacy Locks Directory /run/lock...
+         Mounting [0;1;39mrun-lock.mount[0m - Legacy Locks Directory /run/lock...
+         Mounting [0;1;39msys-kernel-debug.mount[0m - Kernel Debug File System...
+         Mounting [0;1;39msys-kernel-tracing.mount[0m - Kernel Trace File System...
+[    1.206704] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
+[    1.208625] systemd[1]: Mounting sys-kernel-tracing.mount - Kernel Trace File System...
+[    1.210614] systemd[1]: Mounting tmp.mount - Temporary Directory /tmp...
+         Mounting [0;1;39mtmp.mount[0m - Temporary Directory /tmp...
+[    1.213551] systemd[1]: kmod-static-nodes.service - Create List of Static Device Nodes skipped, unmet condition check ConditionFileNotEmpty=/lib/modules/7.3.0-kdev-00015-g16b1d461421a/modules.devname
+[    1.214542] systemd[1]: Starting modprobe@configfs.service - Load Kernel Module configfs...
+         Starting [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs...
+         Starting [0;1;39mmodprobe@drm.service[0m - Load Kernel Module drm...
+         Starting [0;1;39mmodprobe@efi_pstore.servi…[0m - Load Kernel Module efi_pstore...
+[    1.218876] systemd[1]: Starting modprobe@drm.service - Load Kernel Module drm...
+[    1.220626] systemd[1]: Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+[    1.222507] systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+         Starting [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse...
+[    1.225774] systemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathIsReadWrite=!/
+[    1.225806] systemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
+         Starting [0;1;39msystemd-journald.service[0m - Journal Service...
+         Starting [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules...
+[    1.230687] systemd[1]: Starting systemd-journald.service - Journal Service...
+[    1.232706] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[    1.234395] systemd[1]: Starting systemd-network-generator.service - Generate Network Units from Kernel Command Line...
+         Starting [0;1;39msystemd-network-generator…[0mk Units from Kernel Command Line...
+[    1.237996] systemd[1]: systemd-pcrmachine.service - TPM PCR Machine ID Measurement skipped, unmet condition check ConditionSecurity=measured-uki
+[    1.238960] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+         Starting [0;1;39msystemd-remount-fs.servic…[0munt Root and Kernel File Systems...
+         Starting [0;1;39msystemd-tmpfiles-setup-de…[0m Device Nodes in /dev gracefully...
+         Starting [0;1;39msystemd-udev-load-credent…[0mLoad udev Rules from Credentials...
+         Starting [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices...
+[    1.242523] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-hugepages.mount[0m - Huge Pages File System.[    1.243670] systemd[1]: systemd-tpm2-setup-early.service - Early TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+[    1.244386] systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+
+[    1.246118] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[    1.248498] systemd[1]: Mounted dev-hugepages.mount - Huge Pages File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mrun-lock.mount[0m - Legacy Locks Directory /run/lock.
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-debug.mount[0m - Kernel Debug File System.[    1.254354] EXT4-fs (vda): re-mounted a89a0c58-3ecd-45db-996e-b48540e92541.
+
+[    1.254645] systemd-journald[132]: Collecting audit messages is disabled.
+[    1.254881] systemd[1]: Mounted dev-mqueue.mount - POSIX Message Queue File System.
+[    1.256500] systemd[1]: Mounted run-lock.mount - Legacy Locks Directory /run/lock.
+[    1.257713] systemd[1]: Mounted sys-kernel-debug.mount - Kernel Debug File System.
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-tracing.mount[0m - Kernel Trace File System.[    1.261615] systemd[1]: Mounted sys-kernel-tracing.mount - Kernel Trace File System.
+
+[[0;32m  OK  [0m] Started [0;1;39msystemd-journald.service[0m - Journal Service.
+[    1.264931] systemd[1]: Started systemd-journald.service - Journal Service.
+[[0;32m  OK  [0m] Mounted [0;1;39mtmp.mount[0m - Temporary Directory /tmp.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@drm.service[0m - Load Kernel Module drm.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@efi_pstore.service[0m - Load Kernel Module efi_pstore.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-network-generator…[0mork Units from Kernel Command Line.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-remount-fs.servic…[0mmount Root and Kernel File Systems.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mic Device Nodes in /dev gracefully.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-udev-load-credent…[0m- Load udev Rules from Credentials.
+[[0;32m  OK  [0m] Reached target [0;1;39mnetwork-pre.target[0m - Preparation for Network.
+         Starting [0;1;39msystemd-journal-flush.ser…[0msh Journal to Persistent Storage...
+         Starting [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed...
+         Starting [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables...
+         Starting [0;1;39msystemd-tmpfiles-setup-de…[0meate Static Device Nodes in /dev...
+[    1.320427] systemd-journald[132]: Received client request to flush runtime journal.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mCreate Static Device Nodes in /dev.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs-pre.target[0m…Preparation for Local File Systems.
+[    1.327825] systemd-journald[132]: File /var/log/journal/d9100698549d4b9c990be2070e96f795/system.journal corrupted or uncleanly shut down, renaming and replacing.
+[[0;32m  OK  [0m] Set up automount [0;1;39mmnt-host.automount[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs.target[0m - Local File Systems.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-sysext.socket[0m… System Extension Image Management.
+         Starting [0;1;39msystemd-resolved.service[0m - Network Name Resolution...
+         Starting [0;1;39msystemd-udevd.service[0m - R…ager for Device Events and Files...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-journal-flush.ser…[0mlush Journal to Persistent Storage.
+         Starting [0;1;39msystemd-tmpfiles-setup.se…[0mate System Files and Directories...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup.se…[0mreate System Files and Directories.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-udevd.service[0m - Ru…anager for Device Events and Files.
+         Starting [0;1;39msystemd-networkd.service[0m - Network Configuration...
+[[0;32m  OK  [0m] Started [0;1;39msystemd-resolved.service[0m - Network Name Resolution.
+[[0;32m  OK  [0m] Reached target [0;1;39mnss-lookup.target[0m - Host and Network Name Lookups.
+         Starting [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs...
+         Starting [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse...
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-networkd.service[0m - Network Configuration.
+[[0;32m  OK  [0m] Reached target [0;1;39mnetwork.target[0m - Network.
+         Starting [0;1;39msystemd-networkd-persiste…[0mtent Storage in systemd-networkd...[    1.505857] virtio_net virtio1 enp0s2: renamed from eth0
+
+[[0;32m  OK  [0m] Found device [0;1;39mdev-ttyAMA0.device[0m - /dev/ttyAMA0.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-networkd-persiste…[0mistent Storage in systemd-networkd.
+         Mounting [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System...
+         Mounting [0;1;39msys-kernel-config.mount[0m - Kernel Configuration File System...
+[[0;32m  OK  [0m] Mounted [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System.
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-config.mount[0m - Kernel Configuration File System.
+[[0;32m  OK  [0m] Reached target [0;1;39msysinit.target[0m - System Initialization.
+[[0;32m  OK  [0m] Started [0;1;39mapt-daily.timer[0m - Daily apt download activities.
+[[0;32m  OK  [0m] Started [0;1;39mapt-daily-upgrade.timer[0m - …y apt upgrade and clean activities.
+[[0;32m  OK  [0m] Started [0;1;39mdpkg-db-backup.timer[0m - Daily dpkg database backup timer.
+[[0;32m  OK  [0m] Started [0;1;39me2scrub_all.timer[0m - Period…Metadata Check for All Filesystems.
+[[0;32m  OK  [0m] Started [0;1;39mfstrim.timer[0m - Discard unused filesystem blocks once a week.
+[[0;32m  OK  [0m] Started [0;1;39mman-db.timer[0m - Daily man-db regeneration.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-tmpfiles-clean.tim…[0my Cleanup of Temporary Directories.
+[[0;32m  OK  [0m] Reached target [0;1;39mtimers.target[0m - Timer Units.
+[[0;32m  OK  [0m] Listening on [0;1;39mdbus.socket[0m - D-Bus System Message Bus Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msshd-unix-local.socke…[0mtemd-ssh-generator, AF_UNIX Local).
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-hostnamed.socket[0m - Hostname Service Socket.
+[[0;32m  OK  [0m] Reached target [0;1;39msockets.target[0m - Socket Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mbasic.target[0m - Basic System.
+         Starting [0;1;39mdbus.service[0m - D-Bus System Message Bus...
+         Starting [0;1;39me2scrub_reap.service[0m - Re…ne ext4 Metadata Check Snapshots...
+         Starting [0;1;39mssh.service[0m - OpenBSD Secure Shell server...
+         Starting [0;1;39msystemd-logind.service[0m - User Login Management...
+         Starting [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions...
+         Starting [0;1;39mdpkg-db-backup.service[0m - …ily dpkg database backup service...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions.
+[[0;32m  OK  [0m] Started [0;1;39mgetty@tty1.service[0m - Getty on tty1.
+[[0;32m  OK  [0m] Started [0;1;39mserial-getty@ttyAMA0.service[0m - Serial Getty on ttyAMA0.
+[[0;32m  OK  [0m] Started [0;1;39mdbus.service[0m - D-Bus System Message Bus.
+[[0;32m  OK  [0m] Finished [0;1;39me2scrub_reap.service[0m - Re…line ext4 Metadata Check Snapshots.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-logind.service[0m - User Login Management.
+[[0;32m  OK  [0m] Started [0;1;39mssh.service[0m - OpenBSD Secure Shell server.
+[[0;32m  OK  [0m] Finished [0;1;39mdpkg-db-backup.service[0m - Daily dpkg database backup service.
+         Mounting [0;1;39mmnt-host.mount[0m - /mnt/host...
+[[0;32m  OK  [0m] Mounted [0;1;39mmnt-host.mount[0m - /mnt/host.
+[!p]104[?7h[6n[32766;32766H[6n[!p]104[?7h[6n[32766;32766H[6n
+Debian GNU/Linux 13 kdev ttyAMA0
+
+kdev login: root (automatic login)
+
+Linux kdev 7.3.0-kdev-00015-g16b1d461421a #1 SMP PREEMPT Thu Nov 19 07:08:21 UTC 2026 aarch64
+
+The programs included with the Debian GNU/Linux system are free software;
+the exact distribution terms for each program are described in the
+individual files in /usr/share/doc/*/copyright.
+
+Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent
+permitted by applicable law.
+[?2004h[1;32mroot@kdev[0m:[1;34m~[0m# [   21.354055] bash (18463): drop_caches: 3
+[   23.201292] bash (18463): drop_caches: 3
+[   25.107286] bash (18463): drop_caches: 3
+[   27.165874] bash (18463): drop_caches: 3
+[   29.165008] bash (18463): drop_caches: 3
+[   31.232260] bash (18463): drop_caches: 3
+[   33.271930] bash (18463): drop_caches: 3
+[   35.264218] bash (18463): drop_caches: 3
+[   37.142737] bash (18463): drop_caches: 3
+[   38.824011] bash (18463): drop_caches: 3
+[   40.566451] bash (18463): drop_caches: 3
+[   42.165894] bash (18463): drop_caches: 3
+[   43.829488] bash (18463): drop_caches: 3
+[   46.189323] bash (18463): drop_caches: 3
+[   47.848210] bash (18463): drop_caches: 3
+[   49.332177] bash (18463): drop_caches: 3
+[   50.921334] bash (18463): drop_caches: 3
+[   52.575629] bash (18463): drop_caches: 3
+[   54.172920] bash (18463): drop_caches: 3
+[   55.763205] bash (18463): drop_caches: 3
+[   57.331040] bash (18463): drop_caches: 3
+[   58.978483] bash (18463): drop_caches: 3
+[   60.843316] bash (18463): drop_caches: 3
+[   62.636657] bash (18463): drop_caches: 3
+[   64.919577] bash (18463): drop_caches: 3
+[   68.672862] bash (18463): drop_caches: 3
+[   71.686775] bash (18463): drop_caches: 3
+[   74.236709] bash (18463): drop_caches: 3
+[   77.893367] bash (18463): drop_caches: 3
+[   85.506109] bash (18463): drop_caches: 3
+[   94.505539] bash (18463): drop_caches: 3
+[   98.219936] bash (18463): drop_caches: 3
+[  102.008558] bash (18463): drop_caches: 3
+[  105.112959] bash (18463): drop_caches: 3
+[  106.543256] bash (18463): drop_caches: 3
+[  108.065303] bash (18463): drop_caches: 3
+[  109.735216] bash (18463): drop_caches: 3
+[  111.468740] bash (18463): drop_caches: 3
+[  113.331058] bash (18463): drop_caches: 3
+[  115.126065] bash (18463): drop_caches: 3
+[  117.357559] bash (18463): drop_caches: 3
+[  119.844901] bash (18463): drop_caches: 3
+[  121.715955] bash (18463): drop_caches: 3
+[  123.771968] bash (18463): drop_caches: 3
+[  125.814553] bash (18463): drop_caches: 3
+[  127.842038] bash (18463): drop_caches: 3
+[  129.783341] bash (18463): drop_caches: 3
+[  131.526534] bash (18463): drop_caches: 3
+[  133.284449] bash (18463): drop_caches: 3
+[  135.664398] bash (18463): drop_caches: 3
+[  137.279111] bash (18463): drop_caches: 3
+[  139.762240] bash (18463): drop_caches: 3
+[  142.259332] bash (18463): drop_caches: 3
+[  143.977352] bash (18463): drop_caches: 3
+[  145.633248] bash (18463): drop_caches: 3
+[  147.606956] bash (18463): drop_caches: 3
+[  149.491039] bash (18463): drop_caches: 3
+[  151.129881] bash (18463): drop_caches: 3
+[  153.803928] bash (18463): drop_caches: 3
+[  155.513308] bash (18463): drop_caches: 3
+[  157.437745] bash (18463): drop_caches: 3
+[  159.833998] bash (18463): drop_caches: 3
+[  162.005875] bash (18463): drop_caches: 3
+[  163.925912] bash (18463): drop_caches: 3
+[  166.258031] bash (18463): drop_caches: 3
+[  168.857550] bash (18463): drop_caches: 3
+[  171.212431] bash (18463): drop_caches: 3
+[  172.882788] bash (18463): drop_caches: 3
+[  175.552449] bash (18463): drop_caches: 3
+[  178.084629] bash (18463): drop_caches: 3
+[  180.767206] bash (18463): drop_caches: 3
+[  183.886559] bash (18463): drop_caches: 3
+[  186.412197] bash (18463): drop_caches: 3
+[  188.808388] bash (18463): drop_caches: 3
+[  191.209871] bash (18463): drop_caches: 3
+[  192.994917] bash (18463): drop_caches: 3
+[  194.825134] bash (18463): drop_caches: 3
+[  196.186232] bash (18463): drop_caches: 3
+[  197.710831] bash (18463): drop_caches: 3
+[  199.501428] bash (18463): drop_caches: 3
+[  200.878198] bash (18463): drop_caches: 3
+[  202.618564] bash (18463): drop_caches: 3
+[  204.217149] bash (18463): drop_caches: 3
+[  206.136324] bash (18463): drop_caches: 3
+[  207.865915] bash (18463): drop_caches: 3
+[  209.628286] bash (18463): drop_caches: 3
+[  211.509582] bash (18463): drop_caches: 3
+[  213.273365] bash (18463): drop_caches: 3
+[  215.267507] bash (18463): drop_caches: 3
+[  217.145400] bash (18463): drop_caches: 3
+[  219.133213] bash (18463): drop_caches: 3
+[  221.001212] bash (18463): drop_caches: 3
+[  222.784285] bash (18463): drop_caches: 3
+[  224.511429] bash (18463): drop_caches: 3
+[  226.586699] bash (18463): drop_caches: 3
+[  228.107609] bash (18463): drop_caches: 3
+[  229.962665] bash (18463): drop_caches: 3
+[  232.436897] bash (18463): drop_caches: 3
+[  234.112550] bash (18463): drop_caches: 3
+[  235.612492] bash (18463): drop_caches: 3
+[  237.269434] bash (18463): drop_caches: 3
+[  238.924210] bash (18463): drop_caches: 3
+[  240.553548] bash (18463): drop_caches: 3
+[  242.207365] bash (18463): drop_caches: 3
+[  243.860719] bash (18463): drop_caches: 3
+[  245.493108] bash (18463): drop_caches: 3
+[  247.161575] bash (18463): drop_caches: 3
+[  248.798660] bash (18463): drop_caches: 3
+[  251.303620] bash (18463): drop_caches: 3
+[  253.595537] bash (18463): drop_caches: 3
+[  255.543521] bash (18463): drop_caches: 3
+[  258.385958] bash (18463): drop_caches: 3
+[  260.487703] bash (18463): drop_caches: 3
+[  262.376506] bash (18463): drop_caches: 3
+[  264.368664] bash (18463): drop_caches: 3
+[  266.137484] bash (18463): drop_caches: 3
+[  268.290508] bash (18463): drop_caches: 3
+[  270.766319] bash (18463): drop_caches: 3
+[  273.448220] bash (18463): drop_caches: 3
+[  275.991382] bash (18463): drop_caches: 3
+[  278.194293] bash (18463): drop_caches: 3
+[  280.134894] bash (18463): drop_caches: 3
+[  282.237029] bash (18463): drop_caches: 3
+[  283.447528] bash (18463): drop_caches: 3
+[  284.772736] bash (18463): drop_caches: 3
+[  286.342816] bash (18463): drop_caches: 3
+[  288.144374] bash (18463): drop_caches: 3
+[  289.930838] bash (18463): drop_caches: 3
+[  291.905592] bash (18463): drop_caches: 3
+[  293.340712] bash (18463): drop_caches: 3
+[  295.186595] bash (18463): drop_caches: 3
+[  297.065541] bash (18463): drop_caches: 3
+[  298.652542] bash (18463): drop_caches: 3
+[  300.613420] bash (18463): drop_caches: 3
+[  302.515427] bash (18463): drop_caches: 3
+[  304.312054] bash (18463): drop_caches: 3
+[  306.043936] bash (18463): drop_caches: 3
+[  308.068785] bash (18463): drop_caches: 3
+[  309.999854] bash (18463): drop_caches: 3
+[  311.835028] bash (18463): drop_caches: 3
+[  313.697798] bash (18463): drop_caches: 3
+[  315.483066] bash (18463): drop_caches: 3
+[  317.500143] bash (18463): drop_caches: 3
+[  319.173529] bash (18463): drop_caches: 3
+[  320.927013] bash (18463): drop_caches: 3
+[  322.889262] bash (18463): drop_caches: 3
+[  324.472120] bash (18463): drop_caches: 3
+[  326.059255] bash (18463): drop_caches: 3
+[  327.628289] bash (18463): drop_caches: 3
+[  329.317364] bash (18463): drop_caches: 3
+[  330.669708] bash (18463): drop_caches: 3
+[  332.314919] bash (18463): drop_caches: 3
+[  334.105381] bash (18463): drop_caches: 3
+[  336.104709] bash (18463): drop_caches: 3
+[  337.965382] bash (18463): drop_caches: 3
+[  341.864661] bash (18463): drop_caches: 3
+[  346.920193] bash (18463): drop_caches: 3
+[  350.366120] bash (18463): drop_caches: 3
+[  354.573298] bash (18463): drop_caches: 3
+[  357.491797] bash (18463): drop_caches: 3
+[  360.301903] bash (18463): drop_caches: 3
+[  363.208868] bash (18463): drop_caches: 3
+[  365.571470] bash (18463): drop_caches: 3
+[  368.683137] bash (18463): drop_caches: 3
+[  371.219770] bash (18463): drop_caches: 3
+[  372.872830] bash (18463): drop_caches: 3
+[  375.116503] bash (18463): drop_caches: 3
+[  378.036823] bash (18463): drop_caches: 3
+[  380.328966] bash (18463): drop_caches: 3
+[  382.906129] bash (18463): drop_caches: 3
+[  384.580070] bash (18463): drop_caches: 3
+[  386.016427] bash (18463): drop_caches: 3
+[  387.508142] bash (18463): drop_caches: 3
+[  389.313528] bash (18463): drop_caches: 3
+[  391.588915] bash (18463): drop_caches: 3
+[  393.706957] bash (18463): drop_caches: 3
+[  395.619667] bash (18463): drop_caches: 3
+[  397.671387] bash (18463): drop_caches: 3
+[  399.752478] bash (18463): drop_caches: 3
+[  401.761071] bash (18463): drop_caches: 3
+[  404.047083] bash (18463): drop_caches: 3
+[  405.682083] bash (18463): drop_caches: 3
+[  407.696279] bash (18463): drop_caches: 3
+[  410.059888] bash (18463): drop_caches: 3
+[  412.320515] bash (18463): drop_caches: 3
+[  414.119924] bash (18463): drop_caches: 3
+[  416.396813] bash (18463): drop_caches: 3
+[  418.940531] bash (18463): drop_caches: 3
+[  421.044743] bash (18463): drop_caches: 3
+[  422.643773] bash (18463): drop_caches: 3
+[  424.261147] bash (18463): drop_caches: 3
+[  425.642560] bash (18463): drop_caches: 3
+[  427.318617] bash (18463): drop_caches: 3
+[  428.872443] bash (18463): drop_caches: 3
+[  431.400780] bash (18463): drop_caches: 3
+[  433.570055] bash (18463): drop_caches: 3
+[  435.453532] bash (18463): drop_caches: 3
+[  437.752401] bash (18463): drop_caches: 3
+[  439.727774] bash (18463): drop_caches: 3
+[  442.747596] bash (18463): drop_caches: 3
+[  445.356777] bash (18463): drop_caches: 3
+[  447.218065] bash (18463): drop_caches: 3
+[  449.320598] bash (18463): drop_caches: 3
+[  451.529778] bash (18463): drop_caches: 3
+[  453.871554] bash (18463): drop_caches: 3
+[  456.287689] bash (18463): drop_caches: 3
+[  459.147904] bash (18463): drop_caches: 3
+[  461.945596] bash (18463): drop_caches: 3
+[  463.935882] bash (18463): drop_caches: 3
+[  466.296324] bash (18463): drop_caches: 3
+[  468.142171] bash (18463): drop_caches: 3
+[  469.752486] bash (18463): drop_caches: 3
+[  471.078529] bash (18463): drop_caches: 3
+[  472.827941] bash (18463): drop_caches: 3
+[  474.508776] bash (18463): drop_caches: 3
+[  476.017301] bash (18463): drop_caches: 3
+[  477.617680] bash (18463): drop_caches: 3
+[  479.402010] bash (18463): drop_caches: 3
+[  480.846553] bash (18463): drop_caches: 3
+[  482.723743] bash (18463): drop_caches: 3
+[  484.248354] bash (18463): drop_caches: 3
+[  486.197364] bash (18463): drop_caches: 3
+[  487.802918] bash (18463): drop_caches: 3
+[  489.630633] bash (18463): drop_caches: 3
+[  491.022924] bash (18463): drop_caches: 3
+[  493.064183] bash (18463): drop_caches: 3
+[  495.008896] bash (18463): drop_caches: 3
+[  496.712834] bash (18463): drop_caches: 3
+[  498.440778] bash (18463): drop_caches: 3
+[  500.722680] bash (18463): drop_caches: 3
+[  502.851659] bash (18463): drop_caches: 3
+[  504.862242] bash (18463): drop_caches: 3
+[  506.673309] bash (18463): drop_caches: 3
+[  508.917801] bash (18463): drop_caches: 3
+[  510.903305] bash (18463): drop_caches: 3
+[  512.517969] bash (18463): drop_caches: 3
+[  514.230825] bash (18463): drop_caches: 3
+[  515.827459] bash (18463): drop_caches: 3
+[  517.535728] bash (18463): drop_caches: 3
+[  519.401966] bash (18463): drop_caches: 3
+[  521.286147] bash (18463): drop_caches: 3
+[  523.037722] bash (18463): drop_caches: 3
+[  525.378760] bash (18463): drop_caches: 3
+[  527.778654] bash (18463): drop_caches: 3
+[  530.005282] bash (18463): drop_caches: 3
+[  532.291752] bash (18463): drop_caches: 3
+[  535.234230] bash (18463): drop_caches: 3
+[  537.279711] bash (18463): drop_caches: 3
+[  539.510539] bash (18463): drop_caches: 3
+[  541.705806] bash (18463): drop_caches: 3
+[  543.788637] bash (18463): drop_caches: 3
+[  546.259780] bash (18463): drop_caches: 3
+[  548.573708] bash (18463): drop_caches: 3
+[  551.299846] bash (18463): drop_caches: 3
+[  553.600989] bash (18463): drop_caches: 3
+[  555.376986] bash (18463): drop_caches: 3
+[  556.892422] bash (18463): drop_caches: 3
+[  558.757175] bash (18463): drop_caches: 3
+[  560.085467] bash (18463): drop_caches: 3
+[  561.927030] bash (18463): drop_caches: 3
+[  563.570508] bash (18463): drop_caches: 3
+[  565.475548] bash (18463): drop_caches: 3
+[  566.868222] bash (18463): drop_caches: 3
+[  568.596545] bash (18463): drop_caches: 3
+[  570.171503] bash (18463): drop_caches: 3
+[  572.084912] bash (18463): drop_caches: 3
+[  573.701340] bash (18463): drop_caches: 3
+[  575.283602] bash (18463): drop_caches: 3
+[  577.073069] bash (18463): drop_caches: 3
+[  578.785732] bash (18463): drop_caches: 3
+[  580.604218] bash (18463): drop_caches: 3
+[  582.645447] bash (18463): drop_caches: 3
+[  584.528822] bash (18463): drop_caches: 3
+[  586.435851] bash (18463): drop_caches: 3
+[  588.258853] bash (18463): drop_caches: 3
+[  589.874597] bash (18463): drop_caches: 3
+[  591.733410] bash (18463): drop_caches: 3
+[  593.616159] bash (18463): drop_caches: 3
+[  595.347209] bash (18463): drop_caches: 3
+[  596.995491] bash (18463): drop_caches: 3
+[  598.941764] bash (18463): drop_caches: 3
+[  600.733987] bash (18463): drop_caches: 3
+[  602.312375] bash (18463): drop_caches: 3
+[  603.882029] bash (18463): drop_caches: 3
+[  605.471187] bash (18463): drop_caches: 3
+[  607.181961] bash (18463): drop_caches: 3
+[  609.142407] bash (18463): drop_caches: 3
+[  610.813578] bash (18463): drop_caches: 3
+[  613.569825] bash (18463): drop_caches: 3
+[  618.667573] bash (18463): drop_caches: 3
+[  621.250160] bash (18463): drop_caches: 3
+[  625.733142] bash (18463): drop_caches: 3
+[  630.161218] bash (18463): drop_caches: 3
+[  633.571643] bash (18463): drop_caches: 3
+[  636.192445] bash (18463): drop_caches: 3
+[  639.416642] bash (18463): drop_caches: 3
+[  642.110581] bash (18463): drop_caches: 3
+[  644.845248] bash (18463): drop_caches: 3
+[  648.366283] bash (18463): drop_caches: 3
+[  649.868091] bash (18463): drop_caches: 3
+[  654.401386] bash (18463): drop_caches: 3
+[  655.940387] bash (18463): drop_caches: 3
+[  657.136460] bash (18463): drop_caches: 3
+[  658.622182] bash (18463): drop_caches: 3
+[  660.293166] bash (18463): drop_caches: 3
+[  662.088012] bash (18463): drop_caches: 3
+[  664.091811] bash (18463): drop_caches: 3
+[  666.254038] bash (18463): drop_caches: 3
+[  668.277170] bash (18463): drop_caches: 3
+[  670.684879] bash (18463): drop_caches: 3
+[  672.979555] bash (18463): drop_caches: 3
+[  675.002342] bash (18463): drop_caches: 3
+[  677.330044] bash (18463): drop_caches: 3
+[  679.441482] bash (18463): drop_caches: 3
+[  681.222941] bash (18463): drop_caches: 3
+[  683.012672] bash (18463): drop_caches: 3
+[  685.226969] bash (18463): drop_caches: 3
+[  687.274877] bash (18463): drop_caches: 3
+[  689.461728] bash (18463): drop_caches: 3
+[  691.421264] bash (18463): drop_caches: 3
+[  693.917267] bash (18463): drop_caches: 3
+[  696.295176] bash (18463): drop_caches: 3
+[  698.052322] bash (18463): drop_caches: 3
+[  699.463881] bash (18463): drop_caches: 3
+[  700.706085] bash (18463): drop_caches: 3
+[  702.474018] bash (18463): drop_caches: 3
+[  704.356218] bash (18463): drop_caches: 3
+[  706.695630] bash (18463): drop_caches: 3
+[  709.069082] bash (18463): drop_caches: 3
+[  711.049454] bash (18463): drop_caches: 3
+[  713.523709] bash (18463): drop_caches: 3
+[  715.718184] bash (18463): drop_caches: 3
+[  720.464715] bash (18463): drop_caches: 3
+[  722.157751] bash (18463): drop_caches: 3
+[  724.174301] bash (18463): drop_caches: 3
+[  725.730158] bash (18463): drop_caches: 3
+[  727.683397] bash (18463): drop_caches: 3
+[  730.122692] bash (18463): drop_caches: 3
+[  732.388102] bash (18463): drop_caches: 3
+[  735.069774] bash (18463): drop_caches: 3
+[  738.982587] bash (18463): drop_caches: 3
+[  740.358853] bash (18463): drop_caches: 3
+[  741.978276] bash (18463): drop_caches: 3
+[  744.062632] bash (18463): drop_caches: 3
+[  746.369483] bash (18463): drop_caches: 3
+[  747.581849] bash (18463): drop_caches: 3
+[  749.154197] bash (18463): drop_caches: 3
+[  750.620739] bash (18463): drop_caches: 3
+[  752.239235] bash (18463): drop_caches: 3
+[  754.114826] bash (18463): drop_caches: 3
+[  755.489187] bash (18463): drop_caches: 3
+[  757.038889] bash (18463): drop_caches: 3
+[  759.004765] bash (18463): drop_caches: 3
+[  760.797041] bash (18463): drop_caches: 3
+[  762.487225] bash (18463): drop_caches: 3
+[  764.106752] bash (18463): drop_caches: 3
+[  765.994725] bash (18463): drop_caches: 3
+[  767.666191] bash (18463): drop_caches: 3
+[  769.725735] bash (18463): drop_caches: 3
+[  771.624419] bash (18463): drop_caches: 3
+[  773.315283] bash (18463): drop_caches: 3
+[  775.082944] bash (18463): drop_caches: 3
+[  776.956319] bash (18463): drop_caches: 3
+[  778.761350] bash (18463): drop_caches: 3
+[  780.647967] bash (18463): drop_caches: 3
+[  781.917958] bash (18463): drop_caches: 3
+[  783.726702] bash (18463): drop_caches: 3
+[  786.003886] bash (18463): drop_caches: 3
+[  787.673079] bash (18463): drop_caches: 3
+[  789.180794] bash (18463): drop_caches: 3
+[  790.770962] bash (18463): drop_caches: 3
+[  792.410537] bash (18463): drop_caches: 3
+[  794.901539] bash (18463): drop_caches: 3
+[  797.379574] bash (18463): drop_caches: 3
+[  799.017274] bash (18463): drop_caches: 3
+[  801.003771] bash (18463): drop_caches: 3
+[  803.604313] bash (18463): drop_caches: 3
+[  805.806153] bash (18463): drop_caches: 3
+[  808.063353] bash (18463): drop_caches: 3
+[  810.318351] bash (18463): drop_caches: 3
+[  812.625412] bash (18463): drop_caches: 3
+[  814.792125] bash (18463): drop_caches: 3
+[  817.020094] bash (18463): drop_caches: 3
+[  819.005376] bash (18463): drop_caches: 3
+[  821.173169] bash (18463): drop_caches: 3
+[  823.340960] bash (18463): drop_caches: 3
+[  825.255165] bash (18463): drop_caches: 3
+[  827.946595] bash (18463): drop_caches: 3
+[  829.395827] bash (18463): drop_caches: 3
+[  831.103419] bash (18463): drop_caches: 3
+[  833.331303] bash (18463): drop_caches: 3
+[  835.614024] bash (18463): drop_caches: 3
+[  837.340455] bash (18463): drop_caches: 3
+[  838.583495] bash (18463): drop_caches: 3
+qemu-system-aarch64: terminating on signal 15 from pid 1769879 (timeout)

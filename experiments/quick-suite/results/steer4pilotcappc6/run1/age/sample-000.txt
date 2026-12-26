@@ -1,0 +1,97 @@
+### n=0 t=18 up=21.67
+region  content: blocks pages | page_owner non-movable: pages blocks labels(migrated pages)
+     1       39    14957 |      512      2 {'Reclaimable': 1, 'Movable': 1} (0)
+     3       77    25822 |     8074     42 {'Unmovable': 17, 'Reclaimable': 21, 'Movable': 3, 'CMA': 1} (8)
+     4       36     2892 |     2095     14 {'Unmovable': 2, 'Reclaimable': 7, 'Movable': 5} (0)
+     5       35      125 |        0      0 {} (0)
+     6       26      213 |       14      1 {'Movable': 1} (0)
+     7       29       86 |        0      0 {} (0)
+     8      305   123423 |    70184    198 {'Unmovable': 150, 'Movable': 26, 'Reclaimable': 22} (0)
+regions with content taint: 7 ; with page_owner non-movable pages: 5 ; of 7
+## buddyinfo
+Node 0, zone      DMA     93     82    114     79     81     68     43     22      0      0      0 
+Node 0, zone   Normal    219    768    494    468    110     89     74     18     16      3     14 
+## steer
+steer_nonmovable 1 scan 4096 pack_scan 16 region_order 18 index 1
+claim_tainted 151
+claim_fresh 6
+steal_tainted 0
+steal_fresh 0
+steal_refused 0
+claim_fresh_forced 6
+claim_deferred 4
+walk_miss 0
+walk_steps 5819
+picks 166
+zone DMA node 0 first_region 1 nregions 3 nm_blocks: 37 0 66
+zone DMA nm_fill: 0:0 1-127:0 128-255:0 256-383:0 384-511:18 512:0 free_in_nm:8727
+zone DMA region 0 Movable free_buddies: 0 0 0 0 1 2 2 2 0 0 0
+zone DMA region 2 Unmovable free_buddies: 23 22 52 52 42 31 20 10 0 0 0
+zone DMA region 2 Movable free_buddies: 20 23 20 13 7 8 3 3 0 0 0
+zone DMA region 2 Reclaimable free_buddies: 50 37 42 14 31 27 18 7 0 0 0
+zone DMA index_check ok buddies 582 outside 0 bad_slots 0
+zone Normal node 0 first_region 4 nregions 5 nm_blocks: 5 0 0 1 256
+zone Normal nm_fill: 0:76 1-127:74 128-255:20 256-383:6 384-511:2 512:0 free_in_nm:10187
+zone Normal region 0 Unmovable free_buddies: 4 19 0 16 4 4 4 2 0 0 0
+zone Normal region 0 Movable free_buddies: 1 0 6 1 2 11 8 3 10 0 2
+zone Normal region 0 Reclaimable free_buddies: 0 1 7 0 0 4 5 0 0 0 0
+zone Normal region 1 Movable free_buddies: 1 1 10 0 0 4 13 5 4 1 6
+zone Normal region 2 Movable free_buddies: 1 5 26 0 1 7 13 1 2 0 4
+zone Normal region 3 Unmovable free_buddies: 1 6 0 3 0 2 2 1 0 0 0
+zone Normal region 3 Movable free_buddies: 2 5 5 0 0 8 6 0 0 0 2
+zone Normal region 4 Unmovable free_buddies: 149 495 1 234 64 33 6 1 0 0 0
+zone Normal region 4 Movable free_buddies: 2 2 21 0 0 2 1 0 0 0 1
+zone Normal region 4 Reclaimable free_buddies: 39 58 124 6 2 15 15 5 0 0 0
+zone Normal index_check ok buddies 1538 outside 0 bad_slots 0
+## meminfo
+MemFree:          132200 kB
+Cached:          4230980 kB
+AnonPages:       3401664 kB
+Slab:              79932 kB
+SReclaimable:      34832 kB
+AnonHugePages:         0 kB
+## movable
+region   pages    free (blocks)  movable    other reserved
+     1  262144     464 (  0)   247808        0    13872
+     2  262144       0 (  0)   262144        0        0
+     3  262144    9925 ( 19)   234677     1158    16384
+     4  262144    4974 (  9)   255113     2057        0
+     5  262144    1045 (  2)   260377      722        0
+     6  262144    4042 (  7)   257692      410        0
+     7  262144     849 (  1)   261100      195        0
+     8  262144    8234 ( 16)   134898    76466    42546
+## vmstat
+pgsteal_kswapd 8519977
+pgsteal_direct 47689
+pgsteal_khugepaged 0
+pgsteal_proactive 0
+pgsteal_anon 0
+pgsteal_file 8567666
+pgscan_kswapd 8568047
+pgscan_direct 48252
+pgscan_khugepaged 0
+pgscan_proactive 0
+pgscan_anon 0
+pgscan_file 8616299
+allocstall_dma 0
+allocstall_dma32 0
+allocstall_normal 19
+allocstall_movable 297
+pgscan_direct_throttle 0
+oom_kill 0
+pgmigrate_success 190442
+compact_migrate_scanned 891815
+compact_free_scanned 2731988
+compact_isolated 1269762
+compact_stall 925
+compact_fail 250
+compact_success 675
+compact_daemon_wake 492
+compact_daemon_migrate_scanned 178029
+compact_daemon_free_scanned 1593219
+thp_fault_alloc 2089
+thp_fault_fallback 0
+thp_fault_fallback_charge 0
+## kcost
+kswapd0 schedstat 1126043488 526321824 1131 utime_stime 0 112
+kcompactd0 schedstat 145135392 117602496 560 utime_stime 0 14

@@ -1,5 +1,7 @@
 # TODO
 
+> **2026-12-26: host 0622 and `/raid` are gone.** See `HANDOVER.md` for the state at shutdown, what was copied to scratch, and how to resume.
+
 Follow-ups noticed while running experiments; check off or move into a findings note when done.
 Reconciled 2026-11-02 with `findings/13` §8, `findings/14` §6 and `findings/15` §8; the batch
 `DONE` markers under `results/logs/` are run bookkeeping, not items here.
